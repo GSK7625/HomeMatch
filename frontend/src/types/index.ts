@@ -560,6 +560,7 @@ export interface TariffItemBody {
 }
 
 export interface SetPropertyTariffsBody {
+  roomId?: number | null;
   tariffs: TariffItemBody[];
 }
 
@@ -1090,4 +1091,207 @@ export interface CreateLeasingContractPayload {
   documentSnapshot?: string;
   signatureExpiresAt?: string;
   handoverDueAt?: string;
+}
+
+// ============================================================================
+// Billing Module DTOs (/api/v1/billing)
+// ============================================================================
+export type BillingInvoiceStatus = "UNPAID" | "OVERDUE" | "PAID" | "CANCELLED" | string;
+export type BillingPaymentStatus = "PENDING" | "SUCCESS" | "FAILED" | "EXPIRED" | string;
+export type BillingPaymentMethod = "VNPAY" | "BANK_TRANSFER" | "CASH" | "MOMO" | string;
+
+export interface BillingInvoiceDto {
+  id: number;
+  invoiceCode: string;
+  contractId: number;
+  landlordId: number;
+  tenantId: number;
+  roomId: number;
+  propertyId: number;
+  billingMonth: number;
+  billingYear: number;
+  rentAmount: number;
+  electricityAmount: number;
+  waterAmount: number;
+  serviceAmount: number;
+  discountAmount: number;
+  totalAmount: number;
+  paidAmount: number;
+  dueDate: string;
+  paidAt?: string | null;
+  status: BillingInvoiceStatus;
+  cancelReason?: string | null;
+  cancelledAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BillingPaymentDto {
+  id: number;
+  paymentCode: string;
+  invoiceId: number;
+  amount: number;
+  paymentMethod: BillingPaymentMethod;
+  gatewayTransactionNo?: string | null;
+  bankCode?: string | null;
+  cardType?: string | null;
+  gatewayResponseCode?: string | null;
+  paymentUrl?: string | null;
+  status: BillingPaymentStatus;
+  expiredAt: string;
+  completedAt?: string | null;
+  createdAt: string;
+}
+
+export interface BillingUtilityReadingDto {
+  id: number;
+  propertyId: number;
+  roomId: number;
+  contractId: number;
+  landlordId: number;
+  tenantId: number;
+  recordedBy: number;
+  billingMonth: number;
+  billingYear: number;
+  electricityOld: number;
+  electricityNew: number;
+  electricityUsage: number;
+  electricityUnitPrice: number;
+  electricityCost: number;
+  waterOld: number;
+  waterNew: number;
+  waterUsage: number;
+  waterUnitPrice: number;
+  waterCost: number;
+  serviceCost: number;
+  readingDate: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RecordUtilityReadingPayload {
+  contractId: number;
+  billingMonth: number;
+  billingYear: number;
+  electricityOld: number;
+  electricityNew: number;
+  waterOld: number;
+  waterNew: number;
+  electricityUnitPriceOverride?: number | null;
+  waterUnitPriceOverride?: number | null;
+  serviceCostOverride?: number | null;
+  readingDate?: string | null;
+}
+
+export interface BillingInvoiceDetailDto extends BillingInvoiceDto {
+  contractCode?: string | null;
+  payments: BillingPaymentDto[];
+  utilityReading?: BillingUtilityReadingDto | null;
+}
+
+export interface BillingPagedInvoicesDto {
+  items: BillingInvoiceDto[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+}
+
+export interface BillingDebtAgingGroupDto {
+  groupCode: string;
+  groupName: string;
+  invoiceCount: number;
+  totalAmount: number;
+}
+
+export interface BillingDebtSummaryDto {
+  totalUnpaidDebt: number;
+  totalOverdueDebt: number;
+  totalUnpaidInvoices: number;
+  totalOverdueInvoices: number;
+  agingGroups: BillingDebtAgingGroupDto[];
+}
+
+export interface BillingDebtInvoiceDto {
+  id: number;
+  invoiceCode: string;
+  contractId: number;
+  landlordId: number;
+  tenantId: number;
+  roomId: number;
+  propertyId: number;
+  billingMonth: number;
+  billingYear: number;
+  totalAmount: number;
+  dueDate: string;
+  daysOverdue: number;
+  agingGroup: string;
+  status: BillingInvoiceStatus;
+  createdAt: string;
+}
+
+export interface BillingPagedDebtInvoicesDto {
+  items: BillingDebtInvoiceDto[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+}
+
+export interface VNPayIpnResult {
+  rspCode: string;
+  message: string;
+}
+
+// ============================================================================
+// Messaging Leads DTOs (/api/v1/messaging/leads)
+// ============================================================================
+export type LeadStatus =
+  | "NEW"
+  | "CONTACTED"
+  | "VIEWING_SCHEDULED"
+  | "CONTRACT_SIGNED"
+  | "LOST";
+
+export interface LandlordLeadDto {
+  id: number;
+  tenantId: number;
+  tenantName: string;
+  tenantPhone?: string | null;
+  tenantEmail?: string | null;
+  listingId: number;
+  listingTitle: string;
+  roomId?: number | null;
+  roomNumber?: string | null;
+  propertyId?: number | null;
+  propertyName?: string | null;
+  status: LeadStatus;
+  source: string;
+  notes?: string | null;
+  conversationId?: number | null;
+  createdAt: string;
+}
+
+export interface LandlordLeadFilterOptionDto {
+  listingId: number;
+  listingTitle: string;
+  roomId?: number | null;
+  roomNumber?: string | null;
+  propertyName?: string | null;
+}
+
+export interface LandlordLeadStatusSummaryDto {
+  total: number;
+  newCount: number;
+  contactedCount: number;
+  viewingScheduledCount: number;
+  contractSignedCount: number;
+  lostCount: number;
+}
+
+export interface LandlordLeadsResponseDto {
+  items: LandlordLeadDto[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  summary: LandlordLeadStatusSummaryDto;
+  listingOptions: LandlordLeadFilterOptionDto[];
 }

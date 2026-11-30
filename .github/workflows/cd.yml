@@ -4,7 +4,14 @@ on:
   push:
     branches:
       - main
+    tags:
+      - 'v*.*.*'
   workflow_dispatch:
+    inputs:
+      deploy:
+        description: 'Run automated VPS deployment after pushing images'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -15,8 +22,11 @@ env:
 
 jobs:
   build-and-push:
-    name: Build & Push Production Images to GHCR
+    name: Build, Scan & Push Images to GHCR
     runs-on: ubuntu-latest
+    outputs:
+      image_prefix: ${{ steps.repo_name.outputs.image_prefix }}
+      sha_tag: ${{ steps.repo_name.outputs.sha_tag }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -31,9 +41,14 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Lowercase repository name for Docker tags
+      - name: Compute image prefix and SHA tag
         id: repo_name
-        run: echo "IMAGE_PREFIX=${GITHUB_REPOSITORY,,}" >> $GITHUB_ENV
+        run: |
+          IMAGE_PREFIX="${GITHUB_REPOSITORY,,}"
+          SHA_TAG="sha-$(git rev-parse --short=7 HEAD)"
+          echo "IMAGE_PREFIX=${IMAGE_PREFIX}" >> "$GITHUB_ENV"
+          echo "image_prefix=${IMAGE_PREFIX}" >> "$GITHUB_OUTPUT"
+          echo "sha_tag=${SHA_TAG}" >> "$GITHUB_OUTPUT"
 
       # --- Backend Container ---
       - name: Extract metadata for Backend
@@ -42,8 +57,9 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/backend
           tags: |
-            type=raw,value=latest
-            type=sha,format=short
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,prefix=sha-,format=short
+            type=semver,pattern={{version}}
 
       - name: Build and push Backend Docker image
         uses: docker/build-push-action@v6
@@ -53,8 +69,8 @@ jobs:
           push: true
           tags: ${{ steps.meta_backend.outputs.tags }}
           labels: ${{ steps.meta_backend.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
 
       # --- Frontend Container ---
       - name: Extract metadata for Frontend
@@ -63,8 +79,9 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/frontend
           tags: |
-            type=raw,value=latest
-            type=sha,format=short
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,prefix=sha-,format=short
+            type=semver,pattern={{version}}
 
       - name: Build and push Frontend Docker image
         uses: docker/build-push-action@v6
@@ -74,16 +91,95 @@ jobs:
           push: true
           tags: ${{ steps.meta_frontend.outputs.tags }}
           labels: ${{ steps.meta_frontend.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
 
-      - name: Deployment Summary
+      # --- Container Security Scans (Trivy) ---
+      - name: Scan Backend image with Trivy
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/backend:${{ steps.repo_name.outputs.sha_tag }}
+          format: 'table'
+          severity: 'CRITICAL,HIGH'
+          ignore-unfixed: true
+          exit-code: '0'
+
+      - name: Scan Frontend image with Trivy
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/frontend:${{ steps.repo_name.outputs.sha_tag }}
+          format: 'table'
+          severity: 'CRITICAL,HIGH'
+          ignore-unfixed: true
+          exit-code: '0'
+
+      - name: Build Summary
         run: |
-          echo "=========================================================="
-          echo "Production images successfully built & pushed to GHCR!"
-          echo "Backend:  ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/backend:latest"
-          echo "Frontend: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/frontend:latest"
-          echo "To deploy on your VPS/server, simply run:"
-          echo "  docker compose pull"
-          echo "  docker compose up -d"
-          echo "=========================================================="
+          {
+            echo "### Production Images Pushed to GHCR"
+            echo "- **Backend:** \`${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/backend:${{ steps.repo_name.outputs.sha_tag }}\`"
+            echo "- **Frontend:** \`${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/frontend:${{ steps.repo_name.outputs.sha_tag }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy to Production VPS
+    needs: build-and-push
+    if: github.event_name != 'workflow_dispatch' || inputs.deploy == true
+    runs-on: ubuntu-latest
+    concurrency:
+      group: cd-production-deploy
+      cancel-in-progress: false
+    steps:
+      - name: Check VPS deployment secrets
+        id: check_secrets
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          if [ -n "$VPS_HOST" ] && [ -n "$VPS_USER" ] && [ -n "$VPS_SSH_KEY" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Automated VPS Deployment Skipped"
+              echo "Configure repository secrets \`VPS_HOST\`, \`VPS_USER\`, \`VPS_SSH_KEY\` (and optional \`VPS_APP_DIR\`, \`VPS_PORT\`, \`GHCR_READ_TOKEN\`) to enable automatic deployment."
+              echo ""
+              echo "To deploy manually on your VPS:"
+              echo "\`\`\`bash"
+              echo "IMAGE_TAG=${{ needs.build-and-push.outputs.sha_tag }} ./infrastructure/scripts/deploy.sh"
+              echo "\`\`\`"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Deploy via SSH with healthcheck & auto-rollback
+        if: steps.check_secrets.outputs.configured == 'true'
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || '22' }}
+          envs: IMAGE_TAG,VPS_APP_DIR,GHCR_USER,GHCR_TOKEN
+          script: |
+            set -euo pipefail
+            APP_DIR="${VPS_APP_DIR:-~/HomeMatch}"
+            cd "$APP_DIR"
+
+            if [ -n "${GHCR_TOKEN:-}" ]; then
+              echo "$GHCR_TOKEN" | docker login ghcr.io -u "${GHCR_USER}" --password-stdin
+            fi
+
+            if [ -d .git ]; then
+              git fetch origin main
+              git checkout main
+              git pull --ff-only origin main
+            fi
+
+            chmod +x ./infrastructure/scripts/deploy.sh ./infrastructure/scripts/backup.sh
+            IMAGE_TAG="${IMAGE_TAG}" ./infrastructure/scripts/deploy.sh
+        env:
+          IMAGE_TAG: ${{ needs.build-and-push.outputs.sha_tag }}
+          VPS_APP_DIR: ${{ secrets.VPS_APP_DIR }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN || secrets.GITHUB_TOKEN }}

@@ -53,7 +53,7 @@ jobs:
       # --- Backend Container ---
       - name: Extract metadata for Backend
         id: meta_backend
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/backend
           tags: |
@@ -75,7 +75,7 @@ jobs:
       # --- Frontend Container ---
       - name: Extract metadata for Frontend
         id: meta_frontend
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/frontend
           tags: |

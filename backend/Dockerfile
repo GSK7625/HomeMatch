@@ -35,4 +35,6 @@ ENV ASPNETCORE_ENVIRONMENT=Production
 
 COPY --from=build /app/publish .
 
+USER app
+
 ENTRYPOINT ["dotnet", "HomeMatch.Api.dll"]

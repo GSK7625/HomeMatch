@@ -54,31 +54,38 @@ flowchart TD
   - Mọi `pull_request` mở vào: `main`, `dev`.
 - **Concurrency:** Tự động hủy (cancel) các lượt build cũ nếu có commit mới được đẩy lên cùng một nhánh/PR để tiết kiệm tài nguyên.
 - **Các Jobs thực thi đồng thời (Parallel Jobs):**
-  1. **`backend-ci`:**
-     - Setup .NET 10 SDK (tự động fallback sang Docker image `mcr.microsoft.com/dotnet/sdk:10.0` nếu runner chưa cập nhật).
+  1. **`backend-ci` (`Backend (.NET 10) Build & Tests`):**
+     - Setup .NET 10 SDK (có cache NuGet `~/.nuget/packages` và fallback sang Docker image `mcr.microsoft.com/dotnet/sdk:10.0`).
      - Biên dịch toàn bộ Solution: `dotnet build backend/HomeMatch.sln --configuration Release`.
-     - Chạy bộ kiểm thử tự động: `dotnet test backend/HomeMatch.sln` cho cả `HomeMatch.UnitTests` và `HomeMatch.IntegrationTests`.
-  2. **`frontend-ci`:**
-     - Setup môi trường Node.js 22 với bộ nhớ đệm (npm cache).
-     - Cài đặt dependencies: `npm ci`.
-     - Build tối ưu hóa production Next.js 15: `npm run build` (kiểm tra toàn bộ Typescript types và ESLint).
-  3. **`docker-compose-validate`:**
-     - Kiểm tra cú pháp và cấu trúc file [compose.yaml](file:///c:/Users/dotru/Documents/HomeMatch/compose.yaml) bằng lệnh `docker compose config`.
+     - Chạy bộ kiểm thử tự động: `dotnet test backend/HomeMatch.sln` và upload `backend-test-results` (`test_results.trx`) lên GitHub Actions Artifacts.
+     - Kiểm tra gói NuGet có lỗ hổng (`dotnet list package --vulnerable --include-transitive`, dạng cảnh báo tham khảo).
+  2. **`frontend-ci` (`Frontend (Next.js 15) Build & Lint`):**
+     - Setup môi trường Node.js 22 với npm cache.
+     - Cài đặt dependencies nghiêm ngặt theo lockfile: `npm ci`.
+     - Kiểm tra TypeScript: `npx tsc --noEmit`, kiểm tra `npm audit --audit-level=high` (tham khảo), và build production Next.js 15: `npm run build`.
+  3. **`docker-compose-validate` (`Validate Docker Compose`):**
+     - Kiểm tra cú pháp cho cả [`compose.yaml`](file:///c:/Users/dotru/Documents/HomeMatch/compose.yaml) (dev/local) và [`compose.prod.yaml`](file:///c:/Users/dotru/Documents/HomeMatch/compose.prod.yaml) (production override).
+  4. **`docker-build-check` (`Docker Images Build Check`):**
+     - Chạy build thử cả `backend/Dockerfile` và `frontend/Dockerfile` (`push: false`, có Buildx GHA cache tách riêng `scope=backend` / `scope=frontend`) để phát hiện lỗi Dockerfile ngay trên PR trước khi merge vào `main`.
 
 ---
 
-### 2.2. Continuous Delivery Workflow (`.github/workflows/cd.yml`)
+### 2.2. Continuous Delivery & Deployment Workflow (`.github/workflows/cd.yml`)
 - **Kích hoạt (Triggers):**
-  - Khi có commit mới hoặc Pull Request được merge vào nhánh **`main`**.
-  - Hoặc kích hoạt thủ công qua giao diện GitHub (nút **Run workflow**).
-- **Cơ chế đóng gói & lưu trữ Container:**
-  - Sử dụng **GitHub Container Registry (GHCR - `ghcr.io`)**:
-    - Tích hợp 100% trong hệ sinh thái GitHub.
-    - Miễn phí và không giới hạn lưu trữ cho public repository.
-    - Không cần cài đặt tài khoản hay secret bên ngoài vì sử dụng trực tiếp token bảo mật tạm thời `secrets.GITHUB_TOKEN`.
-  - Đóng gói 2 images:
-    - `ghcr.io/<tên-tài-khoản>/homematch/backend:latest`
-    - `ghcr.io/<tên-tài-khoản>/homematch/frontend:latest`
+  - Khi có commit mới / Pull Request merge vào nhánh **`main`**, hoặc đẩy tag phát hành **`v*.*.*`**.
+  - Hoặc kích hoạt thủ công qua nút **Run workflow** (có tùy chọn bật/tắt bước `deploy`).
+- **Job 1 — `build-and-push` (Đóng gói, Quét bảo mật & Push lên GHCR):**
+  - Đóng gói 2 images và gắn tag `latest`, `sha-<7 ký tự>` và semver (`v*.*.*`):
+    - `ghcr.io/<tên-tài-khoản>/homematch/backend`
+    - `ghcr.io/<tên-tài-khoản>/homematch/frontend`
+  - Quét lỗ hổng container image bằng **Trivy** (`CRITICAL,HIGH`, bỏ qua lỗ hổng chưa có bản vá).
+- **Job 2 — `deploy` (Tự động triển khai lên VPS + Healthcheck + Auto-Rollback):**
+  - Tự động SSH vào VPS khi đã cấu hình đủ GitHub Secrets (`VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`). Nếu chưa cấu hình secrets, job sẽ tự bỏ qua an toàn kèm hướng dẫn chạy tay.
+  - Chạy [`infrastructure/scripts/deploy.sh`](file:///c:/Users/dotru/Documents/HomeMatch/infrastructure/scripts/deploy.sh) với đúng `IMAGE_TAG=sha-...`:
+    1. Lưu lại Image ID đang chạy trước đó để phục vụ rollback.
+    2. Tự động sao lưu database qua [`infrastructure/scripts/backup.sh`](file:///c:/Users/dotru/Documents/HomeMatch/infrastructure/scripts/backup.sh).
+    3. Kéo image đã build sẵn từ GHCR và khởi động lại bằng `compose.yaml` + `compose.prod.yaml` với `--no-build` (không build lại trên VPS).
+    4. Kiểm tra `/health` của backend; nếu thất bại sẽ tự động **rollback** về Image ID trước đó.
 
 ---
 
@@ -135,12 +142,18 @@ Tạo một GitHub Personal Access Token (PAT) có quyền `read:packages` và c
 echo "<YOUR_GITHUB_PAT>" | docker login ghcr.io -u <YOUR_GITHUB_USERNAME> --password-stdin
 ```
 
-### Bước 2: Kéo và khởi động phiên bản mới nhất
-Tại thư mục chứa `compose.yaml` trên VPS:
-```bash
-# Kéo phiên bản mới nhất từ Registry
-docker compose pull
+### Bước 2: Cấu hình GitHub Secrets để bật Auto-Deploy (Khuyên dùng)
+Vào **Settings -> Secrets and variables -> Actions -> New repository secret** và thêm:
+- `VPS_HOST`: IP hoặc domain của VPS.
+- `VPS_USER`: Tài khoản SSH trên VPS (có quyền chạy `docker`).
+- `VPS_SSH_KEY`: Private SSH key dùng để đăng nhập VPS.
+- `VPS_APP_DIR` *(tùy chọn, mặc định `~/HomeMatch`)*: Thư mục chứa repo trên VPS.
+- `VPS_PORT` *(tùy chọn, mặc định `22`)*: Cổng SSH của VPS.
+- `GHCR_READ_TOKEN` *(tùy chọn nếu repo private)*: PAT có quyền `read:packages`.
 
-# Khởi động lại dịch vụ không làm gián đoạn
-docker compose up -d --remove-orphans
+### Bước 3: Triển khai thủ công trên VPS (nếu không dùng Auto-Deploy)
+Tại thư mục chứa `compose.yaml` và `compose.prod.yaml` trên VPS (đảm bảo đã có file `.env` chứa đầy đủ `POSTGRES_PASSWORD` và `Jwt__Secret`):
+```bash
+# Chạy script triển khai production (tự backup DB, pull image GHCR, kiểm tra /health và auto-rollback)
+IMAGE_TAG=latest ./infrastructure/scripts/deploy.sh
 ```

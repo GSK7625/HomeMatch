@@ -30,23 +30,50 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('backend/**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
       - name: Restore, Build and Test
         run: |
+          mkdir -p backend/TestResults
           if [ "${{ steps.setup_dotnet.outcome }}" = "success" ]; then
             echo "Building and testing with host .NET SDK..."
             dotnet restore backend/HomeMatch.sln
             dotnet build backend/HomeMatch.sln --no-restore --configuration Release
-            dotnet test backend/HomeMatch.sln --no-build --configuration Release --verbosity normal --logger "trx;LogFileName=test_results.trx"
+            dotnet test backend/HomeMatch.sln --no-build --configuration Release --verbosity normal \
+              --results-directory backend/TestResults \
+              --logger "trx;LogFileName=test_results.trx"
           else
             echo "Falling back to official .NET 10 container..."
             docker run --rm \
               -v "$GITHUB_WORKSPACE:/workspace" \
+              -v "$HOME/.nuget/packages:/root/.nuget/packages" \
               -w /workspace \
               mcr.microsoft.com/dotnet/sdk:10.0 \
               sh -c "dotnet restore backend/HomeMatch.sln && \
                      dotnet build backend/HomeMatch.sln --no-restore --configuration Release && \
-                     dotnet test backend/HomeMatch.sln --no-build --configuration Release --verbosity normal"
+                     dotnet test backend/HomeMatch.sln --no-build --configuration Release --verbosity normal \
+                       --results-directory backend/TestResults \
+                       --logger 'trx;LogFileName=test_results.trx'"
           fi
+
+      - name: Check NuGet package vulnerabilities (informational)
+        if: steps.setup_dotnet.outcome == 'success'
+        continue-on-error: true
+        run: dotnet list backend/HomeMatch.sln package --vulnerable --include-transitive
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-results
+          path: backend/TestResults/**/*.trx
+          if-no-files-found: ignore
 
   frontend-ci:
     name: Frontend (Next.js 15) Build & Lint
@@ -62,9 +89,18 @@ jobs:
           cache: 'npm'
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Install dependencies
+      - name: Install dependencies (strict lockfile)
         working-directory: frontend
-        run: npm ci || npm install
+        run: npm ci
+
+      - name: TypeScript type-check
+        working-directory: frontend
+        run: npx tsc --noEmit
+
+      - name: Audit npm dependencies (informational)
+        working-directory: frontend
+        continue-on-error: true
+        run: npm audit --audit-level=high
 
       - name: Build Next.js Application
         working-directory: frontend
@@ -79,5 +115,39 @@ jobs:
       - name: Checkout source code
         uses: actions/checkout@v4
 
-      - name: Validate compose.yaml
-        run: docker compose config
+      - name: Validate compose.yaml (dev/local)
+        run: docker compose -f compose.yaml config --quiet
+
+      - name: Validate compose.prod.yaml (production override)
+        env:
+          POSTGRES_PASSWORD: ci-dummy-password
+          Jwt__Secret: ci-dummy-jwt-secret-placeholder-32chars
+        run: docker compose -f compose.yaml -f compose.prod.yaml config --quiet
+
+  docker-build-check:
+    name: Docker Images Build Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Verify Backend Dockerfile builds
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          push: false
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Verify Frontend Dockerfile builds
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          push: false
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend

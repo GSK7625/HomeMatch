@@ -32,6 +32,9 @@ public sealed class RoomListingReader(PropertiesDbContext db) : IRoomListingRead
             filter.Keyword == null
             || EF.Functions.ILike(room.Property.Name, pattern, "\\")
             || EF.Functions.ILike(room.Property.AddressDetail, pattern, "\\")
+            || db.AdministrativeWards.Any(w => w.Code == room.Property.WardCode
+                && w.ProvinceCode == room.Property.ProvinceCode
+                && w.DistrictName != null && EF.Functions.ILike(w.DistrictName, pattern, "\\"))
             || EF.Functions.ILike(room.Property.AddressDetail + ", "
                 + db.AdministrativeWards.Where(w => w.Code == room.Property.WardCode && w.ProvinceCode == room.Property.ProvinceCode).Select(w => w.FullName).FirstOrDefault()
                 + ", " + db.AdministrativeProvinces.Where(p => p.Code == room.Property.ProvinceCode).Select(p => p.FullName).FirstOrDefault(), pattern, "\\")))

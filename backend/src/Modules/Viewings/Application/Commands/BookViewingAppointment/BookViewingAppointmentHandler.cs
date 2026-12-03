@@ -54,6 +54,10 @@ public sealed class BookViewingAppointmentHandler
         {
             return Result.Failure<ViewingAppointmentDto>(ViewingErrors.LandlordBookingNotAllowed);
         }
+        if (user is null || !string.Equals(user.Role, "Tenant", StringComparison.OrdinalIgnoreCase))
+        {
+            return Result.Failure<ViewingAppointmentDto>(ViewingErrors.Forbidden);
+        }
 
         var listing = await _listingReader.GetListingByIdAsync(command.ListingId, cancellationToken);
         if (listing is null || !listing.IsPublished)

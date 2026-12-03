@@ -18,6 +18,7 @@ import {
 
 interface ListingsInteractiveMapProps {
   listings: PropertyListing[];
+  totalCount?: number;
   radiusMeters?: number;
   userLocation?: { lat: number; lng: number } | null;
   onLocateMe?: () => void;
@@ -47,6 +48,7 @@ function escapeHtml(str: string): string {
 }
 
 export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
+  totalCount,
   radiusMeters,
   listings,
   userLocation,
@@ -369,11 +371,11 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
               </h3>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200/80 shrink-0">
                 <Sparkles className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-blue-600" />
-                {activeListingCount > 0 ? `${activeListingCount} phòng` : "Đang tìm phòng"}
+                {`${activeListingCount} phòng có vị trí thuộc trang hiện tại / ${totalCount ?? listings.length} kết quả phù hợp`}
               </span>
             </div>
-            <p className="text-[11px] sm:text-xs text-slate-500 truncate hidden xs:block">
-              Định vị tọa độ thực tế • Bấm vào giá để xem chi tiết
+            <p className="text-[11px] sm:text-xs text-slate-500">
+              {listings.length - activeListingCount > 0 ? `${listings.length - activeListingCount} phòng trên trang chưa có tọa độ. ` : ""}Bấm vào giá để xem chi tiết
             </p>
           </div>
         </div>

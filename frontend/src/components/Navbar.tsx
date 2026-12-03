@@ -10,6 +10,7 @@ import {
   isTokenExpired,
   refreshAccessTokenSilently,
   notificationsApi,
+  messagingApi,
   listingsApi,
 } from "@/lib/api-client";
 import { NotificationDto } from "@/types";
@@ -55,7 +56,7 @@ export function Navbar() {
   const rawPathname = usePathname();
   const pathname = rawPathname || "";
   const router = useRouter();
-  const { user, role, logout } = useAuth();
+  const { user, role, logout, isLoading: authLoading } = useAuth();
   const { showToast } = useToast();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
@@ -65,6 +66,44 @@ export function Navbar() {
   const [compareCount, setCompareCount] = useState(0);
   const [notifications, setNotifications] = useState<NotificationDto[]>([]);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+  const [messageUnread, setMessageUnread] = useState<{ accountId: string; hasUnread: boolean } | null>(null);
+  const messageRefreshRef = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    let active = true;
+    let request = 0;
+    setMessageUnread(null);
+    const refresh = async () => {
+      const version = ++request;
+      if (authLoading || !user || role === "Admin" || !getStoredToken()) return;
+      let page = 1;
+      while (active && version === request) {
+        const res = await messagingApi.getConversations(page, 100);
+        if (!active || version !== request) return;
+        if (!res.isSuccess || !res.data) {
+          setMessageUnread(null);
+          return;
+        }
+        const hasUnread = res.data.items.some(item => item.unreadCount > 0);
+        if (hasUnread || res.data.items.length === 0 || page * 100 >= res.data.totalCount) {
+          setMessageUnread({ accountId: user.accountId || user.email, hasUnread });
+          return;
+        }
+        page++;
+      }
+    };
+    const refreshSafely = () => { refresh().catch(() => { if (active) setMessageUnread(null); }); };
+    messageRefreshRef.current = refreshSafely;
+    refreshSafely();
+    window.addEventListener("homematch:messages-read", refreshSafely);
+    window.addEventListener("focus", refreshSafely);
+    return () => {
+      active = false;
+      window.removeEventListener("homematch:messages-read", refreshSafely);
+      window.removeEventListener("focus", refreshSafely);
+    };
+  }, [user?.accountId, user?.email, role, authLoading, pathname]);
+
   const roleRef = useRef(role);
   const pathnameRef = useRef(pathname);
 
@@ -206,6 +245,8 @@ export function Navbar() {
 
     // Mở kết nối WebSocket lắng nghe sự kiện push trực tiếp từ Server (chỉ cập nhật chuông & toast, không tự reload trang)
     const realtimeClient = new ChatRealtimeClient({
+      onReceiveMessage: () => messageRefreshRef.current(),
+      onMessagesRead: () => messageRefreshRef.current(),
       onReceiveNotification: (notification) => {
         setNotifications((prev) => [
           notification,
@@ -404,7 +445,7 @@ export function Navbar() {
               >
                 <div className="relative flex items-center justify-center">
                   <MessageSquare className="w-4 h-4 shrink-0" />
-                  <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white" />
+                  {!authLoading && user && messageUnread?.accountId === (user.accountId || user.email) && messageUnread?.hasUnread && <span aria-label="Có tin nhắn chưa đọc" className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white" />}
                 </div>
                 <span>Tin nhắn</span>
               </Link>

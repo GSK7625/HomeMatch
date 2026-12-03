@@ -105,7 +105,7 @@ export function LandlordAnalyticsShell({
                   <span className="text-slate-300">•</span>
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 normal-case tracking-normal">
                     <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                    Dữ liệu thời gian thực từ PostgreSQL
+                    Tổng hợp tình hình cho thuê của bạn
                   </span>
                 </>
               )}
@@ -196,7 +196,7 @@ export function LandlordAnalyticsShell({
         <div className="py-20 text-center space-y-3">
           <RefreshCw className="w-8 h-8 text-blue-600 animate-spin mx-auto" />
           <p className="text-xs text-slate-500 font-medium">
-            Đang tải dữ liệu trực tiếp từ PostgreSQL...
+            Đang tải dữ liệu...
           </p>
         </div>
       ) : error ? (
@@ -206,7 +206,7 @@ export function LandlordAnalyticsShell({
           </div>
           <div className="space-y-1.5">
             <h3 className="text-base font-black text-slate-900">
-              Chưa Kết Nối Được Backend API &amp; PostgreSQL
+              Chưa tải được dữ liệu
             </h3>
             <p className="text-xs text-rose-600 font-medium">{error}</p>
             <p className="text-[11px] text-slate-500 leading-relaxed pt-1">

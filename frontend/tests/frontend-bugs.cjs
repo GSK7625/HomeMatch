@@ -1,0 +1,81 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const ts = require('typescript');
+const React = require('react');
+const { renderToStaticMarkup } = require('react-dom/server');
+
+function load(relativePath, mocks = {}) {
+  const filename = path.join(__dirname, '../src', relativePath);
+  const output = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+    compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React, esModuleInterop: true },
+  }).outputText;
+  const module = { exports: {} };
+  vm.runInNewContext(output, { module, exports: module.exports, require: name => mocks[name] || require(name) }, { filename });
+  return module.exports;
+}
+
+const { validateViewing, listingMoneyErrors, selectedCatalogIds } = load('features/listings/validation.ts');
+const now = new Date('2026-12-03T09:00:00').getTime();
+assert.match(validateViewing('abc123', '2026-12-04', '10:00', now), /điện thoại/);
+assert.match(validateViewing('0912345678', '2020-01-01', '10:00', now), /5 phút/);
+assert.match(validateViewing('0912345678', '2026-12-03', '09:05', now), /5 phút/);
+assert.match(validateViewing('0912345678', '', '', now), /5 phút/);
+assert.equal(validateViewing('+84912345678', '2026-12-03', '09:06', now), null);
+assert.ok(listingMoneyErrors(0, -1).price);
+assert.ok(listingMoneyErrors(-100, -1).deposit);
+assert.ok(listingMoneyErrors(NaN, Infinity).price);
+assert.equal(listingMoneyErrors(1, 0).price, '');
+assert.equal(listingMoneyErrors(1, 0).deposit, '');
+assert.deepEqual(Array.from(selectedCatalogIds([1, 1, 2, 99], [{ id: 1 }, { id: 2 }])), [1, 2]);
+assert.deepEqual(Array.from(selectedCatalogIds([], [{ id: 1 }])), []);
+
+let auth;
+let mounted = 0;
+let redirects = [];
+let effects = [];
+function ProtectedChild() { mounted++; return React.createElement('p', null, 'protected'); }
+const { RoleGuard } = load('features/auth/RoleGuard.tsx', {
+  react: { ...React, useEffect: effect => effects.push(effect) },
+  './AuthContext': { useAuth: () => auth },
+  'next/navigation': { usePathname: () => '/landlord/listings', useRouter: () => ({ replace(target) { redirects.push(target); } }) },
+});
+function render(role) {
+  mounted = 0;
+  effects = [];
+  redirects = [];
+  renderToStaticMarkup(React.createElement(RoleGuard, { role }, React.createElement(ProtectedChild)));
+  if (auth.user) effects.forEach(effect => effect());
+  return mounted;
+}
+for (const role of ['Guest', 'Tenant', 'Admin', 'Landlord']) {
+  auth = { user: role === 'Guest' ? null : { accountId: role }, role, isLoading: true };
+  assert.equal(render('Landlord'), 0, 'hydration must not mount requests');
+  assert.equal(redirects.length, 0, 'hydration must not redirect a cached role');
+  auth.isLoading = false;
+  assert.equal(render('Landlord'), role === 'Landlord' ? 1 : 0);
+  if (role === 'Admin') assert.deepEqual(redirects, ['/admin/dashboard']);
+  if (role === 'Tenant') assert.deepEqual(redirects, ['/tenant/dashboard']);
+  assert.equal(render('Tenant'), role === 'Tenant' ? 1 : 0);
+  if (role === 'Admin') assert.deepEqual(redirects, ['/admin/dashboard']);
+}
+auth = { user: null, role: 'Guest', isLoading: false };
+assert.equal(render('Landlord'), 0, 'logout must immediately hide protected children');
+console.log('PASS: booking/money validation, amenity IDs, and hydration/role/logout mounting guards');
+
+const { ListingCard } = load('features/listings/ListingCard.tsx', {
+  'next/link': ({ children, ...props }) => React.createElement('a', props, children),
+  '@/lib/compare-selection': { compareSelection: {} },
+  '@/lib/api-client': { getStoredToken: () => null },
+  '@/features/auth/AuthContext': { useAuth: () => auth },
+  '@/components/Toast': { useToast: () => ({ showToast() {} }) },
+  '@/lib/utils': { cn: (...classes) => classes.filter(Boolean).join(' ') },
+});
+const listing = { id: '1', title: 'Phòng kiểm thử', images: ['room.jpg'], price: 4500000, deposit: 0, address: 'Hà Nội', roomType: 'Studio', status: 'Còn trống' };
+const grid = renderToStaticMarkup(React.createElement(ListingCard, { listing }));
+const list = renderToStaticMarkup(React.createElement(ListingCard, { listing, variant: 'list', isFavorite: true }));
+assert.ok(!grid.includes('sm:flex-row'), 'existing consumers default to grid');
+assert.ok(list.includes('sm:flex-row') && list.includes('sm:w-64') && list.includes('sm:max-h-64'));
+assert.ok(list.includes('fill-current') && list.includes('Phòng kiểm thử'));
+console.log('PASS: default grid, bounded horizontal list, and favorite rendering');

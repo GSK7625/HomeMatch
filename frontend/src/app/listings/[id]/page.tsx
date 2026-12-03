@@ -6,6 +6,7 @@ import Link from "next/link";
 import { compareSelection } from "@/lib/compare-selection";
 import { parseListingNumericId, viewingsApi, listingsApi, adminListingsApi, propertiesApi, reportsApi, getStoredToken } from "@/lib/api-client";
 import { PropertyListing, PublicListingDetailDto } from "@/types";
+import { validateViewing } from "@/features/listings/validation";
 import { useAuth } from "@/features/auth/AuthContext";
 import { useToast } from "@/components/Toast";
 import { Modal } from "@/components/Modal";
@@ -113,11 +114,10 @@ export default function ListingDetailPage() {
   };
 
   useEffect(() => {
-    if (user) {
-      if (!tenantName) setTenantName(user.displayName || user.fullName || "");
-      if (!tenantPhone) setTenantPhone(user.phoneNumber || "");
-    }
-  }, [user]);
+    setIsBookingOpen(false);
+    setTenantName(user?.displayName || user?.fullName || "");
+    setTenantPhone(user?.phoneNumber || "");
+  }, [user?.accountId, user?.email]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -354,10 +354,31 @@ export default function ListingDetailPage() {
     }
   };
 
+  const requireBookingLogin = () => {
+    if (authLoading) return false;
+    if (!user || !getStoredToken()) {
+      setIsBookingOpen(false);
+      showToast("Vui lòng đăng nhập để đặt lịch xem phòng.", "info");
+      router.push(`/auth/login?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+      return false;
+    }
+    if (role !== "Tenant") {
+      showToast("Chỉ tài khoản Người thuê có thể đặt lịch xem phòng.", "info");
+      return false;
+    }
+    return true;
+  };
+
+  const openBooking = () => {
+    if (requireBookingLogin()) setIsBookingOpen(true);
+  };
+
   const handleBookViewing = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!bookingDate) {
-      showToast("Vui lòng chọn ngày xem phòng!", "error");
+    if (!requireBookingLogin()) return;
+    const validationError = validateViewing(tenantPhone, bookingDate, bookingTime);
+    if (validationError) {
+      showToast(validationError, "error");
       return;
     }
 
@@ -370,7 +391,7 @@ export default function ListingDetailPage() {
         listingId: numericListingId,
         appointmentTime: scheduledTime,
         durationMinutes,
-        notes: note.trim() || undefined,
+        notes: `Liên hệ: ${tenantName.trim()} - ${tenantPhone.trim()}${note.trim() ? "\n" + note.trim() : ""}`,
         isVirtualViewing,
       });
 
@@ -841,7 +862,7 @@ export default function ListingDetailPage() {
             <div className="space-y-3">
               {!isLandlord ? (
                 <button
-                  onClick={() => setIsBookingOpen(true)}
+                  onClick={openBooking}
                   disabled={listing.status !== "Còn trống"}
                   className="w-full py-3.5 px-4 rounded-2xl font-bold text-sm text-white bg-blue-600 hover:bg-blue-700 shadow-lg shadow-blue-500/30 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
                 >
@@ -926,7 +947,7 @@ export default function ListingDetailPage() {
 
       {/* Booking Modal */}
       <Modal
-        isOpen={isBookingOpen}
+        isOpen={isBookingOpen && !authLoading && !!user && role === "Tenant"}
         onClose={() => setIsBookingOpen(false)}
         title="Đặt Lịch Hẹn Xem Phòng Trực Tiếp (Miễn Phí)"
         description="Điền thông tin và thời gian mong muốn, chủ nhà sẽ liên hệ xác nhận trong vòng 15 phút."
@@ -1162,7 +1183,7 @@ export default function ListingDetailPage() {
 
           {!isLandlord ? (
             <button
-              onClick={() => setIsBookingOpen(true)}
+              onClick={openBooking}
               disabled={listing.status !== "Còn trống"}
               className="py-2.5 px-4 rounded-xl font-bold text-xs text-white bg-blue-600 hover:bg-blue-700 shadow-md shadow-blue-500/25 transition-all flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
             >

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
+import { RoleGuard } from "@/features/auth/RoleGuard";
 import { useAuth } from "@/features/auth/AuthContext";
 import { propertiesApi, catalogsApi, getStoredToken } from "@/lib/api-client";
 import {
@@ -59,7 +60,7 @@ const ROOM_TYPES = [
   { value: "DORMITORY", label: "Ký túc xá / Ở ghép" },
 ];
 
-export default function LandlordPropertiesPage() {
+function LandlordPropertiesPageContent() {
   const { user, role } = useAuth();
   const { showToast } = useToast();
 
@@ -1872,4 +1873,8 @@ export default function LandlordPropertiesPage() {
       )}
     </div>
   );
+}
+
+export default function LandlordPropertiesPage() {
+  return <RoleGuard role="Landlord"><LandlordPropertiesPageContent /></RoleGuard>;
 }

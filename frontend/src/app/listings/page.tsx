@@ -545,7 +545,7 @@ function ListingsContent() {
               )}
             </h1>
             <span className="px-2.5 py-0.5 rounded-full bg-white text-blue-700 border border-blue-200 text-xs font-bold">
-              {totalCount} phòng
+              {isLoading ? "Đang tải..." : errorMsg ? "Chưa tải được kết quả" : `${totalCount} phòng`}
             </span>
           </div>
           <button
@@ -718,7 +718,7 @@ function ListingsContent() {
                   onClick={() => setIsMobileFilterOpen(false)}
                   className="flex-1 py-2.5 px-3 rounded-xl bg-blue-600 text-white font-bold text-xs hover:bg-blue-700 shadow-sm"
                 >
-                  Xem {totalCount} phòng
+                  {isLoading ? "Đang tải..." : errorMsg ? "Đóng bộ lọc" : `Xem ${totalCount} phòng`}
                 </button>
               </div>
             </div>
@@ -728,10 +728,11 @@ function ListingsContent() {
         {/* Listings Result View */}
         <div className="lg:col-span-3 space-y-6">
           {/* Real Interactive PostGIS Leaflet Map */}
-          {showMap && (
+          {showMap && !isLoading && !errorMsg && (
             <div id="listings-map-section" className="scroll-mt-24 animate-in fade-in duration-200">
               <ListingsInteractiveMap
                 listings={listings}
+                totalCount={totalCount}
                 userLocation={userCoords}
                 radiusMeters={userCoords ? radiusMeters : undefined}
                 onLocateMe={handleNearMe}
@@ -740,7 +741,7 @@ function ListingsContent() {
           )}
 
           {/* Quick Filter Chips */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs no-scrollbar">
+          <div className="flex flex-wrap items-center gap-2 pb-1 text-xs">
             <span className="text-slate-400 font-semibold text-[11px] whitespace-nowrap">Lọc nhanh:</span>
             <button
               onClick={() => {
@@ -826,8 +827,7 @@ function ListingsContent() {
           <div className="flex items-center justify-between flex-wrap gap-4 pb-2">
             <div>
               <p className="text-sm font-bold text-slate-800">
-                Tìm thấy{" "}
-                <span className="text-blue-600 font-black">{totalCount}</span> phòng phù hợp
+                {isLoading ? "Đang tìm phòng phù hợp..." : errorMsg ? "Chưa tải được kết quả" : <>Tìm thấy <span className="text-blue-600 font-black">{totalCount}</span> phòng phù hợp</>}
               </p>
               {selectedAmenityIds.length > 0 && (
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -885,6 +885,7 @@ function ListingsContent() {
                 <ListingCard
                   key={listing.id}
                   listing={listing}
+                  variant={viewMode}
                   isFavorite={savedIds.has(listing.id)}
                 />
               ))}
@@ -892,7 +893,7 @@ function ListingsContent() {
           )}
 
           {/* Server-side Pagination Controls */}
-          {totalPages > 1 && (
+          {!isLoading && !errorMsg && totalPages > 1 && (
             <div className="flex flex-wrap items-center justify-center gap-2 pt-6">
               <button
                 disabled={page === 1}

@@ -8,3 +8,5 @@ export function searchParamsFor(filters: Record<string, string | number | number
   }
   return params;
 }
+
+export const BACH_KINH_XAY_HREF = "/listings?provinceCode=01&keyword=Hai%20B%C3%A0%20Tr%C6%B0ng";

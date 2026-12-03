@@ -23,11 +23,12 @@ import { cn } from "@/lib/utils";
 
 interface ListingCardProps {
   listing: PropertyListing;
+  variant?: "grid" | "list";
   onFavoriteChange?: () => void;
   isFavorite?: boolean;
 }
 
-export function ListingCard({ listing, onFavoriteChange, isFavorite: isFavoriteProp }: ListingCardProps) {
+export function ListingCard({ listing, onFavoriteChange, isFavorite: isFavoriteProp, variant = "grid" }: ListingCardProps) {
   const { user, role, isLoading: authLoading } = useAuth();
   const { showToast } = useToast();
   const [isFav, setIsFav] = useState(() => Boolean(isFavoriteProp));
@@ -140,11 +141,11 @@ export function ListingCard({ listing, onFavoriteChange, isFavorite: isFavoriteP
   };
 
   return (
-    <div className="group bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:shadow-xl hover:border-blue-300 transition-all duration-300 overflow-hidden flex flex-col relative">
+    <div className={cn("group bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:shadow-xl hover:border-blue-300 transition-all duration-300 overflow-hidden flex relative", variant === "list" ? "flex-col sm:flex-row" : "flex-col")}>
       {/* Photo Container */}
       <Link
         href={`/listings/${listing.id}`}
-        className="block relative aspect-[16/10] overflow-hidden bg-slate-100 cursor-pointer"
+        className={cn("block relative overflow-hidden bg-slate-100 cursor-pointer shrink-0", variant === "list" ? "aspect-[16/10] sm:aspect-auto sm:w-64 sm:min-h-56 sm:max-h-64" : "aspect-[16/10]")}
       >
         {listing.images[0] ? (
           <img
@@ -230,7 +231,7 @@ export function ListingCard({ listing, onFavoriteChange, isFavorite: isFavoriteP
       </Link>
 
       {/* Content Area */}
-      <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
+      <div className="p-4 min-w-0 flex-1 flex flex-col justify-between space-y-3">
         <div>
           {/* Promo / Discount banner if available */}
           {listing.discountTag && (

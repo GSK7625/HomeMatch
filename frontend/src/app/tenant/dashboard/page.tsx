@@ -2,6 +2,7 @@
 
 import React, { Suspense, useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import { RoleGuard } from "@/features/auth/RoleGuard";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/features/auth/AuthContext";
 import { leasingApi } from "@/lib/leasing-api";
@@ -886,7 +887,7 @@ export default function TenantDashboardPage() {
         </div>
       }
     >
-      <TenantDashboardContent />
+      <RoleGuard role="Tenant"><TenantDashboardContent /></RoleGuard>
     </Suspense>
   );
 }

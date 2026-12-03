@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { searchParamsFor } from "@/features/listings/search-params";
+import { BACH_KINH_XAY_HREF, searchParamsFor } from "@/features/listings/search-params";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/features/auth/AuthContext";
 import { fetchHealth, listingsApi, catalogsApi, getStoredToken } from "@/lib/api-client";
@@ -128,6 +128,7 @@ export default function HomePage() {
   };
 
   const handleQuickLocation = (locCity: string, locDistrict: string) => {
+    if (locDistrict === "Hai Bà Trưng") { router.push(BACH_KINH_XAY_HREF); return; }
     router.push(`/listings?city=${encodeURIComponent(locCity)}&district=${encodeURIComponent(locDistrict)}`);
   };
 
@@ -197,7 +198,7 @@ export default function HomePage() {
           <div className="mt-8 pt-2 max-w-4xl mx-auto">
             <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 shadow-2xl text-slate-800 border border-white/20 text-left">
               {/* Category tabs */}
-              <div className="flex items-center gap-2 overflow-x-auto pb-3 mb-4 border-b border-slate-100 no-scrollbar">
+              <div className="flex flex-wrap items-center gap-2 pb-3 mb-4 border-b border-slate-100">
                 {[
                   { id: "all", label: "Tất cả" },
                   { id: "BOARDING_HOUSE", label: "Dãy trọ" },
@@ -223,10 +224,10 @@ export default function HomePage() {
               {/* Main inputs */}
               <form
                 onSubmit={handleSearchSubmit}
-                className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-row lg:items-end gap-3"
+                className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 items-end"
               >
                 {/* Keyword */}
-                <div className="sm:col-span-2 lg:flex-1 min-w-0 relative">
+                <div className="sm:col-span-2 min-w-0 relative">
                   <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
                     Từ khóa tìm kiếm
                   </label>
@@ -287,15 +288,15 @@ export default function HomePage() {
                   )}
                 </div>
 
-                <div className="sm:col-span-1 lg:w-40 shrink-0">
+                <div className="sm:col-span-1 min-w-0">
                   <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1.5">Loại phòng</label>
-                  <select className="w-full h-10 px-3 border rounded-xl text-xs" value={selectedRoomType} onChange={e => setSelectedRoomType(e.target.value)}>
+                  <select className="w-full h-10 py-0 px-3 border rounded-xl text-xs" value={selectedRoomType} onChange={e => setSelectedRoomType(e.target.value)}>
                     <option value="">Tất cả loại phòng</option>
                     {roomTypes.map(t => <option key={t.code} value={t.code}>{t.name}</option>)}
                   </select>
                 </div>
                 {/* City */}
-                <div className="sm:col-span-1 lg:w-48 shrink-0">
+                <div className="sm:col-span-1 min-w-0">
                   <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
                     Tỉnh / Thành phố
                   </label>
@@ -304,7 +305,7 @@ export default function HomePage() {
                     <select
                       value={city}
                       onChange={(e) => setCity(e.target.value)}
-                      className="w-full h-10 pl-9 pr-8 text-xs font-semibold rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-all cursor-pointer appearance-none"
+                      className="w-full h-10 py-0 pl-9 pr-8 text-xs font-semibold rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-all cursor-pointer appearance-none"
                     >
                       <option value="Tất cả">Tất cả địa điểm</option>
                       {provinces.map(p => <option key={p.code} value={p.code}>{p.fullName || p.name}</option>)}
@@ -314,7 +315,7 @@ export default function HomePage() {
                 </div>
 
                 {/* Price range */}
-                <div className="sm:col-span-1 lg:w-44 shrink-0">
+                <div className="sm:col-span-1 min-w-0">
                   <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
                     Khoảng giá
                   </label>
@@ -323,7 +324,7 @@ export default function HomePage() {
                     <select
                       value={priceRange}
                       onChange={(e) => setPriceRange(e.target.value)}
-                      className="w-full h-10 pl-9 pr-8 text-xs font-semibold rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-all cursor-pointer appearance-none"
+                      className="w-full h-10 py-0 pl-9 pr-8 text-xs font-semibold rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-all cursor-pointer appearance-none"
                     >
                       <option value="all">Tất cả mức giá</option>
                       <option value="under3">Dưới 3 triệu/tháng</option>
@@ -336,10 +337,10 @@ export default function HomePage() {
                 </div>
 
                 {/* Submit button */}
-                <div className="sm:col-span-2 lg:w-auto shrink-0 flex items-end">
+                <div className="sm:col-span-1 flex items-end">
                   <button
                     type="submit"
-                    className="w-full lg:w-auto h-10 px-6 rounded-xl font-bold text-xs text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 shadow-md shadow-blue-500/25 transition-all flex items-center justify-center gap-2 whitespace-nowrap"
+                    className="w-full h-10 px-6 rounded-xl font-bold text-xs text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 shadow-md shadow-blue-500/25 transition-all flex items-center justify-center gap-2 whitespace-nowrap"
                   >
                     <Search className="w-4 h-4" />
                     <span>Tìm phòng</span>

@@ -104,6 +104,7 @@ function MessagesContent() {
             (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
           );
           setMessages(sorted);
+          window.dispatchEvent(new Event("homematch:messages-read"));
           setConversations((prev) =>
             prev.map((c) => (c.id === convId ? { ...c, unreadCount: 0 } : c))
           );

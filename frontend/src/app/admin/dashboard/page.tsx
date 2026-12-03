@@ -281,7 +281,7 @@ export default function AdminDashboardPage() {
       };
     }
     return {
-      label: "Đã ẩn / Khóa",
+      label: norm === "HIDDEN" ? "Đã ẩn" : norm === "BANNED" ? "Đã khóa" : "Chưa xác định",
       badgeClass: "bg-rose-50 text-rose-700 border-rose-200/90",
       dotClass: "bg-rose-500",
     };
@@ -1665,7 +1665,7 @@ export default function AdminDashboardPage() {
               </div>
               <div>
                 <span className="text-[10px] font-bold text-slate-400 uppercase block">Trạng thái</span>
-                <span className="font-bold text-slate-800">{reviewDetailListing.status}</span>
+                <span className="font-bold text-slate-800">{getStatusBadge(reviewDetailListing.status).label}</span>
               </div>
               <div>
                 <span className="text-[10px] font-bold text-slate-400 uppercase block">Chủ nhà & Phòng</span>

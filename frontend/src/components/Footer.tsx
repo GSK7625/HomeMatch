@@ -1,5 +1,6 @@
 import React from "react";
 import Link from "next/link";
+import { BACH_KINH_XAY_HREF } from "@/features/listings/search-params";
 import { Home, ShieldCheck, Award, CheckCircle2, Lock, HelpCircle } from "lucide-react";
 
 export function Footer() {
@@ -161,7 +162,7 @@ export function Footer() {
                 </Link>
               </li>
               <li>
-                <Link href="/listings?city=Hà%20Nội&district=Hai%20Bà%20Trưng" className="hover:text-white transition-colors">
+                <Link href={BACH_KINH_XAY_HREF} className="hover:text-white transition-colors">
                   Trọ Bách - Kinh - Xây
                 </Link>
               </li>
@@ -183,11 +184,11 @@ export function Footer() {
         <div className="pt-8 border-t border-slate-800/80 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-center sm:text-left">
           <p>© 2026 HomeMatch. Nền tảng kết nối người thuê và chủ nhà.</p>
           <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-slate-500 text-[11px]">
-            <span>Quy chế hoạt động</span>
+            <Link href="/legal/quy-che-hoat-dong" className="hover:text-white">Quy chế hoạt động</Link>
             <span>•</span>
-            <span>Chính sách bảo mật</span>
+            <Link href="/legal/chinh-sach-bao-mat" className="hover:text-white">Chính sách bảo mật</Link>
             <span>•</span>
-            <span>Giải quyết tranh chấp</span>
+            <Link href="/legal/giai-quyet-tranh-chap" className="hover:text-white">Giải quyết tranh chấp</Link>
           </div>
         </div>
       </div>

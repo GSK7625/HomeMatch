@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import Link from "next/link";
+import { RoleGuard } from "@/features/auth/RoleGuard";
 import { useAuth } from "@/features/auth/AuthContext";
 import { propertiesApi, getStoredToken } from "@/lib/api-client";
 import { leasingApi } from "@/lib/leasing-api";
@@ -48,7 +49,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export default function LandlordUtilitiesPage() {
+function LandlordUtilitiesPageContent() {
   const { user, role } = useAuth();
   const { showToast } = useToast();
 
@@ -589,7 +590,7 @@ export default function LandlordUtilitiesPage() {
         <div>
           <div className="flex items-center gap-2 text-amber-600 text-xs font-bold uppercase tracking-wider mb-1">
             <Zap className="w-4 h-4" />
-            <span>Mục 3.8: Quản lý tiền điện, nước & khoản thu dịch vụ</span>
+            <span>Quản lý tiền điện, nước & khoản thu dịch vụ</span>
           </div>
           <h1 className="text-2xl font-black text-slate-900 tracking-tight">
             Quản Lý Tiền Điện, Nước & Phát Hành Hóa Đơn
@@ -1884,4 +1885,8 @@ export default function LandlordUtilitiesPage() {
       />
     </div>
   );
+}
+
+export default function LandlordUtilitiesPage() {
+  return <RoleGuard role="Landlord"><LandlordUtilitiesPageContent /></RoleGuard>;
 }

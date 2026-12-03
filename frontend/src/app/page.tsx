@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { BACH_KINH_XAY_HREF, searchParamsFor } from "@/features/listings/search-params";
+import { searchParamsFor } from "@/features/listings/search-params";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/features/auth/AuthContext";
 import { fetchHealth, listingsApi, catalogsApi, getStoredToken } from "@/lib/api-client";
@@ -22,21 +22,11 @@ import {
   Star,
   Calculator,
   Users,
-  Flame,
   PhoneCall,
   Clock,
   ChevronDown,
 } from "lucide-react";
 import { cn, mapListingSummaryToCard, matchesLocationFilter } from "@/lib/utils";
-
-const QUICK_LOCATIONS = [
-  { label: "Cầu Giấy, HN", city: "Hà Nội", district: "Cầu Giấy" },
-  { label: "Đống Đa, HN", city: "Hà Nội", district: "Đống Đa" },
-  { label: "Bách - Kinh - Xây", city: "Hà Nội", district: "Hai Bà Trưng" },
-  { label: "Bình Thạnh, HCM", city: "Hồ Chí Minh", district: "Bình Thạnh" },
-  { label: "Quận 1, HCM", city: "Hồ Chí Minh", district: "Quận 1" },
-  { label: "Thanh Xuân, HN", city: "Hà Nội", district: "Thanh Xuân" },
-];
 
 export default function HomePage() {
   const router = useRouter();
@@ -125,11 +115,6 @@ export default function HomePage() {
     if (selectedRoomType) params.set("roomType", selectedRoomType);
     const qs = params.toString();
     router.push(qs ? `/listings?${qs}` : "/listings");
-  };
-
-  const handleQuickLocation = (locCity: string, locDistrict: string) => {
-    if (locDistrict === "Hai Bà Trưng") { router.push(BACH_KINH_XAY_HREF); return; }
-    router.push(`/listings?city=${encodeURIComponent(locCity)}&district=${encodeURIComponent(locDistrict)}`);
   };
 
   const displayListings = listings.slice(0, 6);
@@ -348,22 +333,6 @@ export default function HomePage() {
                 </div>
               </form>
 
-              {/* Quick Location Pills */}
-              <div className="mt-4 pt-3 border-t border-slate-100 flex items-center gap-2 flex-wrap text-xs">
-                <span className="text-slate-400 font-semibold text-[11px] flex items-center gap-1">
-                  <Flame className="w-3.5 h-3.5 text-rose-500" />
-                  <span>Khu vực tìm nhiều:</span>
-                </span>
-                {QUICK_LOCATIONS.map((loc) => (
-                  <button
-                    key={loc.label}
-                    onClick={() => handleQuickLocation(loc.city, loc.district)}
-                    className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-600 text-slate-700 font-medium text-[11px] transition-colors"
-                  >
-                    {loc.label}
-                  </button>
-                ))}
-              </div>
             </div>
           </div>
 

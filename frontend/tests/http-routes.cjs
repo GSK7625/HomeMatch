@@ -2,6 +2,21 @@ const assert = require('node:assert/strict');
 const base = process.env.FRONTEND_TEST_URL || 'http://localhost:3000';
 
 (async () => {
+  for (const route of ['/', '/listings']) {
+    const response = await fetch(base + route);
+    assert.equal(response.status, 200, route);
+    const html = await response.text();
+    for (const removed of ['Bách - Kinh - Xây', 'Khu vực tìm nhiều:', 'Khu vực sinh viên', 'Trọ gần ĐH Quốc Gia Hà Nội', 'Trọ gần ĐH HUTECH', 'Căn hộ dịch vụ Quận 1']) {
+      assert.ok(!html.includes(removed), `${route}: removed area shortcut ${removed}`);
+    }
+    assert.ok(html.includes('href="/listings"'), `${route}: ordinary listings navigation remains`);
+    if (route === '/') {
+      assert.ok(html.includes('Tỉnh / Thành phố'), 'home province search remains');
+      assert.ok(html.includes('Khoảng giá'), 'home price filter remains');
+      assert.ok(html.includes('Từ khóa tìm kiếm') && html.includes('Tìm phòng'), 'home keyword search remains');
+      assert.ok(html.includes('Homestay') && html.includes('Dãy trọ'), 'home property tabs remain');
+    }
+  }
   for (const route of ['/nonexistent-page-404', '/admin/users', '/legal/no-such-policy', '/legal/__proto__']) {
     const response = await fetch(base + route);
     assert.equal(response.status, 404, route);
@@ -19,5 +34,5 @@ const base = process.env.FRONTEND_TEST_URL || 'http://localhost:3000';
     assert.equal(response.status, 200, route);
     assert.ok((await response.text()).includes('Đang kiểm tra quyền truy cập...'), route);
   }
-  console.log('PASS: real Vietnamese 404s, legal slug safety/draft pages, and server-rendered hydration guards');
+  console.log('PASS: area shortcuts removed with ordinary search/filters preserved, real Vietnamese 404s, legal pages and SSR guards');
 })().catch(error => { console.error(error); process.exitCode = 1; });

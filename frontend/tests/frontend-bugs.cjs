@@ -12,7 +12,7 @@ function load(relativePath, mocks = {}) {
     compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React, esModuleInterop: true },
   }).outputText;
   const module = { exports: {} };
-  vm.runInNewContext(output, { module, exports: module.exports, require: name => mocks[name] || require(name) }, { filename });
+  vm.runInNewContext(output, { module, exports: module.exports, URLSearchParams, require: name => mocks[name] || require(name) }, { filename });
   return module.exports;
 }
 
@@ -79,3 +79,31 @@ assert.ok(!grid.includes('sm:flex-row'), 'existing consumers default to grid');
 assert.ok(list.includes('sm:flex-row') && list.includes('sm:w-64') && list.includes('sm:max-h-64'));
 assert.ok(list.includes('fill-current') && list.includes('Phòng kiểm thử'));
 console.log('PASS: default grid, bounded horizontal list, and favorite rendering');
+
+const { searchParamsFor } = load('features/listings/search-params.ts');
+const search = searchParamsFor({ keyword: 'phòng ban công', provinceCode: '01', wardCode: '00001', propertyType: 'APARTMENT', roomType: 'STUDIO', price: '3to5', amenityIds: [1, 2] });
+assert.equal(search.get('keyword'), 'phòng ban công');
+assert.equal(search.get('provinceCode'), '01');
+assert.equal(search.get('wardCode'), '00001');
+assert.equal(search.get('propertyType'), 'APARTMENT');
+assert.equal(search.get('roomType'), 'STUDIO');
+assert.equal(search.get('price'), '3to5');
+assert.deepEqual(search.getAll('amenityIds'), ['1', '2']);
+console.log('PASS: ordinary keyword and catalog filters preserve their query values');
+
+const { default: ListingsPage } = load('app/listings/page.tsx', {
+  'next/link': ({ children, ...props }) => React.createElement('a', props, children),
+  'next/navigation': { useSearchParams: () => new URLSearchParams() },
+  '@/features/listings/search-params': { searchParamsFor },
+  '@/lib/api-client': { getStoredToken: () => null },
+  '@/features/auth/AuthContext': { useAuth: () => auth },
+  '@/features/listings/ListingCard': { ListingCard: () => null },
+  '@/components/Toast': { useToast: () => ({ showToast() {} }) },
+  '@/lib/utils': { cn: (...classes) => classes.filter(Boolean).join(' ') },
+  '@/components/ListingsInteractiveMap': { ListingsInteractiveMap: () => null },
+});
+const results = renderToStaticMarkup(React.createElement(ListingsPage));
+for (const label of ['Tỉnh / Thành phố', 'Phường / Xã', 'Loại bất động sản', 'Loại hình phòng', 'Khoảng giá thuê', 'Lọc nhanh:', 'Căn hộ 1B1B']) {
+  assert.ok(results.includes(label), `listings control remains: ${label}`);
+}
+console.log('PASS: listings catalog controls and functional quick filters remain');

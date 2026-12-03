@@ -1,6 +1,5 @@
 import React from "react";
 import Link from "next/link";
-import { BACH_KINH_XAY_HREF } from "@/features/listings/search-params";
 import { Home, ShieldCheck, Award, CheckCircle2, Lock, HelpCircle } from "lucide-react";
 
 export function Footer() {
@@ -51,7 +50,7 @@ export function Footer() {
         </div>
 
         {/* Links Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-8 mb-10">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-8 mb-10">
           {/* Col 1 & 2: Brand & Overview Info */}
           <div className="md:col-span-2 space-y-4">
             <div className="flex items-center gap-2.5">
@@ -150,34 +149,6 @@ export function Footer() {
             </ul>
           </div>
 
-          {/* Col 5: Khu vực & Trường ĐH Hot */}
-          <div>
-            <h4 className="text-white font-bold text-xs uppercase tracking-wider mb-4">
-              Khu vực sinh viên
-            </h4>
-            <ul className="space-y-2 text-xs">
-              <li>
-                <Link href="/listings?city=Hà%20Nội&district=Cầu%20Giấy" className="hover:text-white transition-colors">
-                  Trọ gần ĐH Quốc Gia Hà Nội
-                </Link>
-              </li>
-              <li>
-                <Link href={BACH_KINH_XAY_HREF} className="hover:text-white transition-colors">
-                  Trọ Bách - Kinh - Xây
-                </Link>
-              </li>
-              <li>
-                <Link href="/listings?city=Hồ%20Chí%20Minh&district=Bình%20Thạnh" className="hover:text-white transition-colors">
-                  Trọ gần ĐH HUTECH & UEF
-                </Link>
-              </li>
-              <li>
-                <Link href="/listings?city=Hồ%20Chí%20Minh&district=Quận%201" className="hover:text-white transition-colors">
-                  Căn hộ dịch vụ Quận 1
-                </Link>
-              </li>
-            </ul>
-          </div>
         </div>
 
         {/* Bottom Copyright & Tech Standards */}

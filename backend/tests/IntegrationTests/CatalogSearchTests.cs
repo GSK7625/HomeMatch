@@ -1,3 +1,4 @@
+using System.Text.Json;
 using HomeMatch.Modules.Listings.Application.Features.Listings.SearchListings;
 using HomeMatch.Modules.Listings.Domain.Entities;
 using HomeMatch.Modules.Listings.Infrastructure.Persistence;
@@ -9,10 +10,20 @@ using Npgsql;
 
 namespace HomeMatch.IntegrationTests;
 
-public sealed class DistrictSearchTests
+public sealed class CatalogSearchTests
 {
+    [Fact]
+    public void TrackedHanoiCatalog_HasNoLegacyDistrictAssignments()
+    {
+        var wards = LoadCatalog<AdministrativeWard>("vietnam_wards.json");
+        var hanoi = wards.Where(ward => ward.ProvinceCode == "01").ToArray();
+        Assert.Equal(126, hanoi.Length);
+        Assert.All(hanoi, ward => Assert.Null(ward.DistrictName));
+        Assert.Equal("Phường Bạch Mai", Assert.Single(hanoi, ward => ward.Code == "00292").FullName);
+    }
+
     [PostgresFact]
-    public async Task DistrictKeyword_ComposesWithFiltersAndPreservesTotalsAcrossPages()
+    public async Task NormalSearch_UsesTrackedWardNamesAndPreservesFiltersTotalsAndPaging()
     {
         // This connection is only used to create/drop a uniquely named disposable database.
         var source = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("HOMEMATCH_TEST_POSTGRES"));
@@ -41,8 +52,18 @@ public sealed class DistrictSearchTests
             Assert.NotNull(await propertyRepository.GetOwnedAsync(7, 1, default));
             Assert.NotNull(await listingRepository.GetOwnedAsync(7, 1, default));
             var handler = new SearchListingsHandler(listingRepository, rooms);
-            var filter = new SearchListingsQuery(MinPrice: 2000, MaxPrice: 3000, ProvinceCode: "01", WardCode: "001",
-                Keyword: "  hai   bà trưng  ", RoomType: "studio", Occupants: 2, MinArea: 20, MaxArea: 30,
+
+            // Exact normal-search requests: province and keyword only, with unmodified catalog metadata.
+            var wardSearch = await handler.HandleAsync(new(ProvinceCode: "01", Keyword: "Bạch Mai"));
+            Assert.True(wardSearch.IsSuccess);
+            Assert.Equal(6, wardSearch.Value.TotalCount);
+            Assert.DoesNotContain(wardSearch.Value.Items, item => item.Id == 4);
+            var namedWard = await handler.HandleAsync(new(ProvinceCode: "01", Keyword: "Hai Bà Trưng"));
+            Assert.Equal(4L, Assert.Single(namedWard.Value.Items).Id);
+            Assert.Equal(1, namedWard.Value.TotalCount);
+
+            var filter = new SearchListingsQuery(MinPrice: 2000, MaxPrice: 3000, ProvinceCode: "01",
+                Keyword: "  bạch   mai  ", RoomType: "studio", Occupants: 2, MinArea: 20, MaxArea: 30,
                 AmenityIds: [1], PageSize: 2, PropertyType: "boarding_house");
 
             var first = await handler.HandleAsync(filter);
@@ -57,10 +78,10 @@ public sealed class DistrictSearchTests
             Assert.Equal(3, beyond.Value.TotalCount);
             Assert.Empty(beyond.Value.Items);
 
-            foreach (var keyword in new[] { "Hai Bà Trưng", "Bạch Mai", "Hà Nội", "Neutral room" })
+            foreach (var keyword in new[] { "Bạch Mai", "Hà Nội", "Neutral room" })
             {
                 var result = await handler.HandleAsync(filter with { Keyword = keyword });
-                Assert.Equal(3, result.Value.TotalCount);
+                Assert.Equal(keyword == "Bạch Mai" ? 3 : 4, result.Value.TotalCount);
             }
             foreach (var keyword in new[] { "Cầu Giấy", "%", "_", "\\", "No such district" })
             {
@@ -72,6 +93,8 @@ public sealed class DistrictSearchTests
             Assert.Equal(0, wrongType.Value.TotalCount);
             var wrongRoomType = await handler.HandleAsync(filter with { RoomType = "SINGLE" });
             Assert.Equal(0, wrongRoomType.Value.TotalCount);
+            var wrongWard = await handler.HandleAsync(filter with { WardCode = "00256" });
+            Assert.Equal(0, wrongWard.Value.TotalCount);
         }
         finally
         {
@@ -83,21 +106,23 @@ public sealed class DistrictSearchTests
     private static async Task Seed(PropertiesDbContext properties, ListingsDbContext listings)
     {
         var now = DateTimeOffset.UtcNow;
-        properties.AdministrativeProvinces.AddRange(
-            new AdministrativeProvince { Code = "01", Name = "Hà Nội", FullName = "Thành phố Hà Nội" },
-            new AdministrativeProvince { Code = "02", Name = "Other", FullName = "Other province" });
-        properties.AdministrativeWards.AddRange(
-            new AdministrativeWard { Code = "001", ProvinceCode = "01", Name = "Bạch Mai", FullName = "Phường Bạch Mai", DistrictName = "Hai Bà Trưng" },
-            new AdministrativeWard { Code = "002", ProvinceCode = "01", Name = "Other", FullName = "Other ward", DistrictName = "Cầu Giấy" },
-            new AdministrativeWard { Code = "003", ProvinceCode = "02", Name = "Other", FullName = "Other ward", DistrictName = "Hai Bà Trưng" });
+        var wards = LoadCatalog<AdministrativeWard>("vietnam_wards.json");
+        var bachMai = Assert.Single(wards, ward => ward.ProvinceCode == "01" && ward.Code == "00292");
+        var haiBaTrung = Assert.Single(wards, ward => ward.ProvinceCode == "01" && ward.Code == "00256");
+        var otherProvinceWard = wards.First(ward => ward.ProvinceCode != "01");
+        Assert.Null(bachMai.DistrictName);
+        Assert.Null(haiBaTrung.DistrictName);
+        properties.AdministrativeProvinces.AddRange(LoadCatalog<AdministrativeProvince>("vietnam_provinces.json")
+            .Where(province => province.Code == "01" || province.Code == otherProvinceWard.ProvinceCode));
+        properties.AdministrativeWards.AddRange(bachMai, haiBaTrung, otherProvinceWard);
         properties.RoomTypes.AddRange(new RoomTypeCatalog { Id = 1, Code = "STUDIO", Name = "Studio" },
             new RoomTypeCatalog { Id = 2, Code = "SINGLE", Name = "Single" });
         properties.Amenities.Add(new Amenity { Id = 1, Code = "AIR_CONDITIONER", Name = "Air conditioner" });
         properties.Properties.AddRange(
-            new Property { Id = 1, LandlordId = 7, Name = "Building A", AddressDetail = "123 Street", ProvinceCode = "01", WardCode = "001" },
-            new Property { Id = 2, LandlordId = 7, Name = "Building B", AddressDetail = "456 Street", ProvinceCode = "01", WardCode = "002" },
-            new Property { Id = 3, LandlordId = 7, Name = "Deleted building", AddressDetail = "789 Street", ProvinceCode = "01", WardCode = "001", DeletedAt = now },
-            new Property { Id = 4, LandlordId = 7, Name = "Other province", AddressDetail = "123 Street", ProvinceCode = "02", WardCode = "003" });
+            new Property { Id = 1, LandlordId = 7, Name = "Building A", AddressDetail = "123 Street", ProvinceCode = "01", WardCode = bachMai.Code },
+            new Property { Id = 2, LandlordId = 7, Name = "Building B", AddressDetail = "456 Street", ProvinceCode = "01", WardCode = haiBaTrung.Code },
+            new Property { Id = 3, LandlordId = 7, Name = "Deleted building", AddressDetail = "789 Street", ProvinceCode = "01", WardCode = bachMai.Code, DeletedAt = now },
+            new Property { Id = 4, LandlordId = 7, Name = "Other province", AddressDetail = "123 Street", ProvinceCode = otherProvinceWard.ProvinceCode, WardCode = otherProvinceWard.Code });
         for (var id = 1; id <= 13; id++)
         {
             properties.Rooms.Add(new Room
@@ -116,6 +141,13 @@ public sealed class DistrictSearchTests
         }
         await properties.SaveChangesAsync();
         await listings.SaveChangesAsync();
+    }
+
+    private static List<T> LoadCatalog<T>(string fileName)
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "Infrastructure", "Persistence", "Seed", "Data", fileName);
+        return JsonSerializer.Deserialize<List<T>>(File.ReadAllText(path))
+            ?? throw new InvalidOperationException($"Empty tracked catalog: {fileName}");
     }
 }
 

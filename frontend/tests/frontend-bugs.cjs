@@ -21,7 +21,8 @@ const now = new Date('2026-12-03T09:00:00').getTime();
 assert.match(validateViewing('abc123', '2026-12-04', '10:00', now), /điện thoại/);
 assert.match(validateViewing('0912345678', '2020-01-01', '10:00', now), /5 phút/);
 assert.match(validateViewing('0912345678', '2026-12-03', '09:05', now), /5 phút/);
-assert.match(validateViewing('0912345678', '', '', now), /5 phút/);
+assert.match(validateViewing('0912345678', '', '', now), /ngày và giờ/);
+assert.equal(validateViewing('0912-345 678', '2026-12-03', '09:06', now), null);
 assert.equal(validateViewing('+84912345678', '2026-12-03', '09:06', now), null);
 assert.ok(listingMoneyErrors(0, -1).price);
 assert.ok(listingMoneyErrors(-100, -1).deposit);
@@ -97,6 +98,7 @@ const { default: ListingsPage } = load('app/listings/page.tsx', {
   '@/features/listings/search-params': { searchParamsFor },
   '@/lib/api-client': { getStoredToken: () => null },
   '@/features/auth/AuthContext': { useAuth: () => auth },
+  '@/features/favorites/FavoritesContext': { useFavorites: () => ({ savedIds: new Set() }) },
   '@/features/listings/ListingCard': { ListingCard: () => null },
   '@/components/Toast': { useToast: () => ({ showToast() {} }) },
   '@/lib/utils': { cn: (...classes) => classes.filter(Boolean).join(' ') },
@@ -106,4 +108,56 @@ const results = renderToStaticMarkup(React.createElement(ListingsPage));
 for (const label of ['Tỉnh / Thành phố', 'Phường / Xã', 'Loại bất động sản', 'Loại hình phòng', 'Khoảng giá thuê', 'Lọc nhanh:', 'Căn hộ 1B1B']) {
   assert.ok(results.includes(label), `listings control remains: ${label}`);
 }
-console.log('PASS: listings catalog controls and functional quick filters remain');
+for (const guardedPage of [
+  'app/landlord/listings/page.tsx',
+  'app/landlord/properties/page.tsx',
+  'app/landlord/utilities/page.tsx',
+  'app/landlord/contracts/page.tsx',
+  'app/landlord/viewings/page.tsx',
+  'app/tenant/dashboard/page.tsx',
+  'app/tenant/contracts/page.tsx',
+  'app/tenant/viewings/page.tsx',
+  'app/tenant/viewed-listings/page.tsx',
+]) {
+  const source = fs.readFileSync(path.join(__dirname, '../src', guardedPage), 'utf8');
+  assert.ok(source.includes('<RoleGuard role='), `missing RoleGuard in ${guardedPage}`);
+}
+for (const consumer of [
+  'components/Navbar.tsx',
+  'components/BottomNav.tsx',
+  'app/page.tsx',
+  'app/listings/page.tsx',
+  'app/listings/[id]/page.tsx',
+  'app/tenant/favorites/page.tsx',
+]) {
+  const source = fs.readFileSync(path.join(__dirname, '../src', consumer), 'utf8');
+  assert.ok(!source.includes('getSavedListings'), `unexpected direct getSavedListings call in ${consumer}`);
+}
+let savedCalls = 0;
+let favEffects = [];
+const { FavoritesProvider, useFavorites } = load('features/favorites/FavoritesContext.tsx', {
+  react: {
+    ...React,
+    useEffect: effect => favEffects.push(effect),
+    useRef: initial => ({ current: initial }),
+    useState: initial => [initial, () => {}],
+    useCallback: fn => fn,
+    useMemo: fn => fn(),
+  },
+  '@/features/auth/AuthContext': { useAuth: () => auth },
+  '@/lib/api-client': {
+    getStoredToken: () => 'test-token',
+    listingsApi: { getSavedListings: async () => { savedCalls++; return { isSuccess: true, data: [] }; } },
+  },
+});
+auth = { user: { accountId: 't1' }, role: 'Tenant', isLoading: true };
+favEffects = [];
+renderToStaticMarkup(React.createElement(FavoritesProvider, null, React.createElement(() => { useFavorites(); return null; })));
+favEffects.forEach(effect => effect());
+assert.equal(savedCalls, 0, 'FavoritesProvider must wait for auth hydration');
+auth = { user: { accountId: 't1' }, role: 'Tenant', isLoading: false };
+favEffects = [];
+renderToStaticMarkup(React.createElement(FavoritesProvider, null, React.createElement(() => { useFavorites(); return null; })));
+favEffects.forEach(effect => effect());
+assert.equal(savedCalls, 1, 'FavoritesProvider loads saved listings once for hydrated tenant');
+console.log('PASS: listings catalog controls, functional quick filters, portal RoleGuards, and shared FavoritesContext');

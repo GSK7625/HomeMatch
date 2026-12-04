@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/features/auth/AuthContext";
+import { useFavorites } from "@/features/favorites/FavoritesContext";
 import { compareSelection } from "@/lib/compare-selection";
 import {
   getStoredToken,
@@ -11,7 +12,6 @@ import {
   refreshAccessTokenSilently,
   notificationsApi,
   messagingApi,
-  listingsApi,
 } from "@/lib/api-client";
 import { NotificationDto } from "@/types";
 import { useToast } from "@/components/Toast";
@@ -62,7 +62,7 @@ export function Navbar() {
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
   const [notifDropdownOpen, setNotifDropdownOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
-  const [favCount, setFavCount] = useState(0);
+  const { favCount } = useFavorites();
   const [compareCount, setCompareCount] = useState(0);
   const [notifications, setNotifications] = useState<NotificationDto[]>([]);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
@@ -76,21 +76,14 @@ export function Navbar() {
     const refresh = async () => {
       const version = ++request;
       if (authLoading || !user || role === "Admin" || !getStoredToken()) return;
-      let page = 1;
-      while (active && version === request) {
-        const res = await messagingApi.getConversations(page, 100);
-        if (!active || version !== request) return;
-        if (!res.isSuccess || !res.data) {
-          setMessageUnread(null);
-          return;
-        }
-        const hasUnread = res.data.items.some(item => item.unreadCount > 0);
-        if (hasUnread || res.data.items.length === 0 || page * 100 >= res.data.totalCount) {
-          setMessageUnread({ accountId: user.accountId || user.email, hasUnread });
-          return;
-        }
-        page++;
+      const res = await messagingApi.getConversations(1, 100);
+      if (!active || version !== request) return;
+      if (!res.isSuccess || !res.data) {
+        setMessageUnread(null);
+        return;
       }
+      const hasUnread = res.data.items.some(item => item.unreadCount > 0);
+      setMessageUnread({ accountId: user.accountId || user.email, hasUnread });
     };
     const refreshSafely = () => { refresh().catch(() => { if (active) setMessageUnread(null); }); };
     messageRefreshRef.current = refreshSafely;
@@ -102,7 +95,7 @@ export function Navbar() {
       window.removeEventListener("homematch:messages-read", refreshSafely);
       window.removeEventListener("focus", refreshSafely);
     };
-  }, [user?.accountId, user?.email, role, authLoading, pathname]);
+  }, [user?.accountId, user?.email, role, authLoading]);
 
   const roleRef = useRef(role);
   const pathnameRef = useRef(pathname);
@@ -204,37 +197,6 @@ export function Navbar() {
     window.addEventListener("homematch:compare-updated", handleCompareUpdated);
     return () => window.removeEventListener("homematch:compare-updated", handleCompareUpdated);
   }, []);
-
-  useEffect(() => {
-    let active = true;
-    const token = getStoredToken();
-    if (user && role === "Tenant" && token) {
-      listingsApi
-        .getSavedListings()
-        .then((res) => {
-          if (active && res.isSuccess && Array.isArray(res.data)) {
-            setFavCount(res.data.length);
-          }
-        })
-        .catch(() => null);
-    } else {
-      setFavCount(0);
-    }
-
-    const handleFavUpdated = (e: Event) => {
-      const detail = (e as CustomEvent<{ ids?: string[]; isFavorite?: boolean }>).detail;
-      if (Array.isArray(detail?.ids)) {
-        setFavCount(detail.ids.length);
-      } else if (typeof detail?.isFavorite === "boolean") {
-        setFavCount((prev) => Math.max(0, prev + (detail.isFavorite ? 1 : -1)));
-      }
-    };
-    window.addEventListener("homematch:favorites-updated", handleFavUpdated);
-    return () => {
-      active = false;
-      window.removeEventListener("homematch:favorites-updated", handleFavUpdated);
-    };
-  }, [user, role]);
 
   // Realtime SignalR notification listener (chấm dứt polling liên tục bằng HTTP interval)
   useEffect(() => {

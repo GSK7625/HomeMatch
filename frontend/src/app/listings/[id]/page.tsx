@@ -8,6 +8,7 @@ import { parseListingNumericId, viewingsApi, listingsApi, adminListingsApi, prop
 import { PropertyListing, PublicListingDetailDto } from "@/types";
 import { validateViewing } from "@/features/listings/validation";
 import { useAuth } from "@/features/auth/AuthContext";
+import { useFavorites } from "@/features/favorites/FavoritesContext";
 import { useToast } from "@/components/Toast";
 import { Modal } from "@/components/Modal";
 import { MapLocationViewer } from "@/components/MapLocationViewer";
@@ -41,6 +42,7 @@ export default function ListingDetailPage() {
   const router = useRouter();
   const id = params.id as string;
   const { user, role, isLoading: authLoading } = useAuth();
+  const { savedIds } = useFavorites();
   const isLandlord = role === "Landlord" || user?.role === "Landlord";
   const { showToast } = useToast();
 
@@ -217,24 +219,13 @@ export default function ListingDetailPage() {
   }, [id]);
 
   useEffect(() => {
-    let isMounted = true;
-    if (!listing) return;
-    if (role === "Tenant" && getStoredToken()) {
-      const numericId = parseListingNumericId(listing.id);
-      listingsApi.getSavedListings().then((sRes) => {
-        if (isMounted && sRes.isSuccess && Array.isArray(sRes.data)) {
-          const savedIds = sRes.data.map((s) => String(s.listingId));
-          window.dispatchEvent(new CustomEvent("homematch:favorites-updated", { detail: { ids: savedIds } }));
-          setIsFav(sRes.data.some((s) => s.listingId === numericId));
-        }
-      }).catch(() => null);
-    } else {
+    if (!listing) {
       setIsFav(false);
+      return;
     }
-    return () => {
-      isMounted = false;
-    };
-  }, [listing?.id, role]);
+    const numericId = parseListingNumericId(listing.id);
+    setIsFav(role === "Tenant" && (savedIds.has(String(numericId)) || savedIds.has(listing.id)));
+  }, [listing?.id, role, savedIds]);
 
   if (loading) {
     return (
@@ -387,17 +378,18 @@ export default function ListingDetailPage() {
     const numericListingId = parseListingNumericId(listing.id);
 
     try {
+      const normalizedPhone = tenantPhone.trim().replace(/[\s-]/g, "");
+      const trimmedName = tenantName.trim();
       const apiRes = await viewingsApi.bookAppointment({
         listingId: numericListingId,
         appointmentTime: scheduledTime,
         durationMinutes,
-        notes: `Liên hệ: ${tenantName.trim()} - ${tenantPhone.trim()}${note.trim() ? "\n" + note.trim() : ""}`,
+        notes: `${trimmedName ? `Liên hệ: ${trimmedName} - ` : "Liên hệ: "}${normalizedPhone}${note.trim() ? "\n" + note.trim() : ""}`,
         isVirtualViewing,
       });
 
       if (!apiRes.isSuccess) {
         showToast(apiRes.error?.message || "Không thể đặt lịch xem phòng.", "error");
-        setBookingLoading(false);
         return;
       }
 
@@ -407,6 +399,8 @@ export default function ListingDetailPage() {
         "success"
       );
       router.push("/tenant/viewings");
+    } catch {
+      showToast("Lỗi kết nối máy chủ khi đặt lịch xem phòng.", "error");
     } finally {
       setBookingLoading(false);
     }

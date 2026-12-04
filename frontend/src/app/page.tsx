@@ -5,7 +5,8 @@ import Link from "next/link";
 import { searchParamsFor } from "@/features/listings/search-params";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/features/auth/AuthContext";
-import { fetchHealth, listingsApi, catalogsApi, getStoredToken } from "@/lib/api-client";
+import { useFavorites } from "@/features/favorites/FavoritesContext";
+import { fetchHealth, listingsApi, catalogsApi } from "@/lib/api-client";
 import { PropertyListing, HealthCheck, ProvinceDto, RoomTypeDto } from "@/types";
 import { ListingCard } from "@/features/listings/ListingCard";
 import {
@@ -31,8 +32,8 @@ import { cn, mapListingSummaryToCard, matchesLocationFilter } from "@/lib/utils"
 export default function HomePage() {
   const router = useRouter();
   const { role } = useAuth();
+  const { savedIds } = useFavorites();
   const [listings, setListings] = useState<PropertyListing[]>([]);
-  const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
   const [health, setHealth] = useState<HealthCheck | null>(null);
 
   useEffect(() => {
@@ -49,7 +50,6 @@ export default function HomePage() {
   const [provinces, setProvinces] = useState<ProvinceDto[]>([]);
   useEffect(() => { catalogsApi.getProvinces().then(res => { if (res.isSuccess && res.data) setProvinces(res.data); }); }, []);
   const [city, setCity] = useState("Tất cả");
-  const [district, setDistrict] = useState("Tất cả");
   const [priceRange, setPriceRange] = useState("all");
   const [keyword, setKeyword] = useState("");
   const [searchDropdownOpen, setSearchDropdownOpen] = useState(false);
@@ -82,34 +82,16 @@ export default function HomePage() {
 
     fetchHealth().then(setHealth).catch(() => null);
 
-    if (role === "Tenant" && getStoredToken()) {
-      listingsApi
-        .getSavedListings()
-        .then((res) => {
-          if (isMounted && res.isSuccess && Array.isArray(res.data)) {
-            const ids = res.data.map((s) => String(s.listingId));
-            setSavedIds(new Set(ids));
-            window.dispatchEvent(
-              new CustomEvent("homematch:favorites-updated", { detail: { ids } })
-            );
-          }
-        })
-        .catch(() => null);
-    } else {
-      setSavedIds(new Set());
-    }
-
     return () => {
       isMounted = false;
     };
-  }, [role]);
+  }, []);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const params = searchParamsFor({});
     if (keyword.trim()) params.set("keyword", keyword.trim());
     if (city !== "Tất cả") params.set("provinceCode", city);
-    if (district !== "Tất cả") params.set("district", district);
     if (priceRange !== "all") params.set("price", priceRange);
     if (activeCategoryTab !== "all") params.set("propertyType", activeCategoryTab);
     if (selectedRoomType) params.set("roomType", selectedRoomType);

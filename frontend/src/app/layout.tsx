@@ -3,6 +3,7 @@ import { Dancing_Script } from "next/font/google";
 import "leaflet/dist/leaflet.css";
 import "./globals.css";
 import { AuthProvider } from "@/features/auth/AuthContext";
+import { FavoritesProvider } from "@/features/favorites/FavoritesContext";
 import { ToastProvider } from "@/components/Toast";
 import { Navbar } from "@/components/Navbar";
 import { BottomNav } from "@/components/BottomNav";
@@ -38,6 +39,7 @@ export default function RootLayout({
     <html lang="vi" className={dancingScript.variable}>
       <body className="antialiased min-h-screen flex flex-col bg-slate-50 print:bg-white text-slate-900 selection:bg-blue-100 selection:text-blue-900">
         <AuthProvider>
+          <FavoritesProvider>
           <ToastProvider>
             <div className="print:hidden">
               <Navbar />
@@ -51,6 +53,7 @@ export default function RootLayout({
               <BottomNav />
             </div>
           </ToastProvider>
+          </FavoritesProvider>
         </AuthProvider>
       </body>
     </html>

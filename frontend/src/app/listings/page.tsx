@@ -4,8 +4,9 @@ import React, { useState, useMemo, useEffect, Suspense } from "react";
 import Link from "next/link";
 import { searchParamsFor } from "@/features/listings/search-params";
 import { useSearchParams } from "next/navigation";
-import { listingsApi, catalogsApi, getStoredToken } from "@/lib/api-client";
+import { listingsApi, catalogsApi } from "@/lib/api-client";
 import { useAuth } from "@/features/auth/AuthContext";
+import { useFavorites } from "@/features/favorites/FavoritesContext";
 import { PropertyListing, ProvinceDto, WardDto, AmenityDto, RoomTypeDto } from "@/types";
 import { ListingCard } from "@/features/listings/ListingCard";
 import { useToast } from "@/components/Toast";
@@ -46,6 +47,10 @@ function normalizeRoomTypeParam(raw: string | null): string {
   return "";
 }
 
+function parseAmenityIds(values: string[]): number[] {
+  return values.map(Number).filter((id) => Number.isInteger(id) && id > 0);
+}
+
 function ListingsContent() {
   const searchParams = useSearchParams();
   const { user, role } = useAuth();
@@ -81,18 +86,20 @@ function ListingsContent() {
   );
   const [priceRange, setPriceRange] = useState(searchParams.get("price") || "all");
   const [areaRange, setAreaRange] = useState(searchParams.get("area") || "all");
-  const [selectedAmenityIds, setSelectedAmenityIds] = useState<number[]>(searchParams.getAll("amenityIds").map(Number));
+  const [selectedAmenityIds, setSelectedAmenityIds] = useState<number[]>(parseAmenityIds(searchParams.getAll("amenityIds")));
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [showMap, setShowMap] = useState(false);
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [page, setPage] = useState(Math.max(1, Number(searchParams.get("page")) || 1));
-  const pageSize = 10;
+  const pageSize = 9;
 
-  const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
+  const { savedIds } = useFavorites();
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
+    if (propertyType) count++;
+    if (userCoords) count++;
     if (provinceCode) count++;
     if (wardCode) count++;
     if (selectedRoomType) count++;
@@ -101,7 +108,7 @@ function ListingsContent() {
     if (occupants > 0) count++;
     count += selectedAmenityIds.length;
     return count;
-  }, [provinceCode, wardCode, selectedRoomType, priceRange, areaRange, occupants, selectedAmenityIds]);
+  }, [propertyType, userCoords, provinceCode, wardCode, selectedRoomType, priceRange, areaRange, occupants, selectedAmenityIds]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -131,7 +138,7 @@ function ListingsContent() {
     setPriceRange(nextPrice);
     setOccupants(Number(searchParams.get("occupants")) || 0);
     setAreaRange(searchParams.get("area") || "all");
-    setSelectedAmenityIds(searchParams.getAll("amenityIds").map(Number));
+    setSelectedAmenityIds(parseAmenityIds(searchParams.getAll("amenityIds")));
     setPage(Math.max(1, Number(searchParams.get("page")) || 1));
   }, [searchParams]);
 
@@ -170,27 +177,6 @@ function ListingsContent() {
       if (res.isSuccess && res.data) setWards(res.data);
     }).catch(() => null);
   }, [provinceCode]);
-
-  useEffect(() => {
-    let isMounted = true;
-    if (user && role === "Tenant" && getStoredToken()) {
-      listingsApi.getSavedListings().then((res) => {
-        if (isMounted && res.isSuccess && Array.isArray(res.data)) {
-          const ids = res.data.map((s) => String(s.listingId));
-          setSavedIds(new Set(ids));
-          window.dispatchEvent(new CustomEvent("homematch:favorites-updated", { detail: { ids } }));
-        }
-      }).catch(() => null);
-    } else {
-      setSavedIds(new Set());
-      if (!getStoredToken()) {
-        window.dispatchEvent(new CustomEvent("homematch:favorites-updated", { detail: { ids: [] } }));
-      }
-    }
-    return () => {
-      isMounted = false;
-    };
-  }, [user, role]);
 
   const handleNearMe = () => {
     if (!navigator.geolocation) { showToast("Trình duyệt không hỗ trợ định vị.", "error"); return; }

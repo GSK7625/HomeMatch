@@ -177,7 +177,10 @@ function LandlordListingsPageContent() {
   const [electricityPrice, setElectricityPrice] = useState(3800);
   const [waterPrice, setWaterPrice] = useState(28000);
   const [serviceFee, setServiceFee] = useState(150000);
-  const [selectedAmenities, setSelectedAmenities] = useState<number[]>([]);
+  const roomAmenityIds = selectedCatalogIds(
+    rooms.find((r) => r.id === selectedRoomId)?.amenityIds || [],
+    catalogAmenities
+  );
   const createMediaRef = useRef<ListingMediaUploaderHandle>(null);
   const [createdListingId, setCreatedListingId] = useState<number | null>(null);
   const [creationStep, setCreationStep] = useState("");
@@ -273,16 +276,6 @@ function LandlordListingsPageContent() {
     }
     loadCatalogAmenities();
   }, []);
-
-  // When selected room or catalog amenities change, auto-sync selectedAmenities with the room's configured amenities
-  useEffect(() => {
-    const room = rooms.find((r) => r.id === selectedRoomId);
-    setSelectedAmenities(selectedCatalogIds(room?.amenityIds || [], catalogAmenities));
-  }, [selectedRoomId, rooms, catalogAmenities, isCreateOpen]);
-
-  const toggleAmenity = (id: number) => {
-    setSelectedAmenities(prev => prev.includes(id) ? prev.filter(value => value !== id) : [...prev, id]);
-  };
 
   const handleDeleteListing = async () => {
     if (!deleteTarget || deleting) return;
@@ -1159,33 +1152,42 @@ function LandlordListingsPageContent() {
             <div>
               <div className="flex items-center justify-between mb-2">
                 <label className="block text-xs font-bold text-slate-700 uppercase">
-                  Tiện ích phòng
+                  Tiện ích phòng (theo cấu hình phòng)
                 </label>
                 <span className="text-[11px] font-bold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-200">
-                  {selectedAmenities.length} đã chọn
+                  {roomAmenityIds.length} tiện ích
                 </span>
               </div>
               <div className="flex flex-wrap gap-2 max-h-48 overflow-y-auto p-3 rounded-2xl border border-slate-200/90 bg-slate-50/50">
-                {catalogAmenities.map((amenity) => {
-                  const checked = selectedAmenities.includes(amenity.id);
-                  return (
-                    <button
-                      type="button"
-                      key={amenity.id}
-                      onClick={() => toggleAmenity(amenity.id)}
-                      className={cn(
-                        "px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 shadow-2xs",
-                        checked
-                          ? "bg-blue-600 text-white border-blue-600 shadow-sm shadow-blue-500/20"
-                          : "bg-white text-slate-700 border-slate-200/90 hover:border-slate-300 hover:bg-slate-100/60"
-                      )}
-                    >
-                      {checked && <Check className="w-3.5 h-3.5 shrink-0" />}
-                      <span>{formatAmenityName(amenity.name)}</span>
-                    </button>
-                  );
-                })}
+                {roomAmenityIds.length === 0 ? (
+                  <p className="text-xs text-slate-500">
+                    Phòng đang chọn chưa cấu hình tiện ích. Bạn có thể cập nhật tại{" "}
+                    <Link href="/landlord/properties" className="font-bold text-blue-600 hover:underline">
+                      Quản lý Phòng trọ
+                    </Link>
+                    .
+                  </p>
+                ) : (
+                  catalogAmenities
+                    .filter((amenity) => roomAmenityIds.includes(amenity.id))
+                    .map((amenity) => (
+                      <span
+                        key={amenity.id}
+                        className="px-3 py-1.5 rounded-xl text-xs font-bold border bg-blue-50 text-blue-700 border-blue-200 flex items-center gap-1.5"
+                      >
+                        <Check className="w-3.5 h-3.5 shrink-0" />
+                        <span>{formatAmenityName(amenity.name)}</span>
+                      </span>
+                    ))
+                )}
               </div>
+              <p className="text-[11px] text-slate-500 mt-1.5">
+                Tiện ích được lấy tự động từ phòng đã chọn; để thay đổi, hãy chỉnh sửa tại{" "}
+                <Link href="/landlord/properties" className="font-bold text-blue-600 hover:underline">
+                  Quản lý Phòng trọ
+                </Link>
+                .
+              </p>
             </div>
 
             <div className="flex gap-3 pt-3 border-t border-slate-100">

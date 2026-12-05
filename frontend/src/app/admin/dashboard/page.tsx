@@ -42,7 +42,7 @@ import {
   CheckCircle2,
   Ban,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, getListingDetailPath } from "@/lib/utils";
 
 type AdminTab = "listings" | "users" | "reports" | "catalogs";
 
@@ -845,7 +845,7 @@ export default function AdminDashboardPage() {
 
                               {item.status === "PUBLISHED" && (
                                 <Link
-                                  href={`/listings/${item.id}`}
+                                  href={getListingDetailPath(item.id, item.slug)}
                                   target="_blank"
                                   className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 font-bold text-xs inline-flex items-center gap-1"
                                 >

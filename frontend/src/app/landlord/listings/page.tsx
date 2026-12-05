@@ -39,7 +39,7 @@ import {
   Star,
   Check,
 } from "lucide-react";
-import { cn, formatAmenityName } from "@/lib/utils";
+import { cn, formatAmenityName, getListingDetailPath } from "@/lib/utils";
 
 const STATUS_BADGES: Record<
   string,
@@ -639,7 +639,7 @@ function LandlordListingsPageContent() {
                 <div className="p-4 border-t border-slate-100 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-3">
                     <Link
-                      href={`/listings/${item.id}`}
+                      href={getListingDetailPath(item.id, item.slug)}
                       className="text-xs font-bold text-blue-600 hover:text-blue-700 flex items-center gap-1"
                     >
                       <Eye className="w-3.5 h-3.5" />

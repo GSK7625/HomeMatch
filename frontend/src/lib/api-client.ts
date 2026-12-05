@@ -374,6 +374,7 @@ export async function apiRequest<T>(
 
       return {
         isSuccess: false,
+        status: res.status,
         error: data?.error || {
           code: `HTTP_${res.status}`,
           message: fallbackMessage,
@@ -385,11 +386,15 @@ export async function apiRequest<T>(
     if (res.status === 204 || !data) {
       return {
         isSuccess: true,
+        status: res.status,
         timestamp: new Date().toISOString(),
       };
     }
 
-    return data as ApiResponse<T>;
+    return {
+      ...(data as ApiResponse<T>),
+      status: res.status,
+    };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Không thể kết nối đến máy chủ";
     return {
@@ -594,28 +599,27 @@ export const authApi = {
 };
 
 /**
- * Helper to convert listing IDs like "101" into a valid numeric ListingId (> 0)
- * Returns 0 if ID is invalid or a legacy mock format (e.g. "lst-001") so it never falsely targets listing 1.
+ * Helper to convert listing IDs ("101") or slug-ID segments ("phong-tro-cau-giay-a8f2c1-101")
+ * into a valid numeric ListingId (> 0).
+ * Returns 0 if ID is invalid or a legacy mock format (e.g. "lst-001") so it never falsely targets another listing.
  */
 export function parseListingNumericId(rawId: string | number | undefined | null): number {
-  if (typeof rawId === "number" && Number.isFinite(rawId) && rawId > 0) {
-    return Math.floor(rawId);
+  if (typeof rawId === "number") {
+    return Number.isSafeInteger(rawId) && rawId > 0 ? rawId : 0;
   }
   if (typeof rawId === "string") {
     const trimmed = rawId.trim();
-    if (trimmed.startsWith("lst-")) {
+    if (!trimmed || trimmed.startsWith("lst-")) {
       return 0;
     }
-    const parsedDirect = parseInt(trimmed, 10);
-    if (Number.isFinite(parsedDirect) && parsedDirect > 0 && String(parsedDirect) === trimmed) {
-      return parsedDirect;
+    if (/^[1-9]\d*$/.test(trimmed)) {
+      const parsed = Number(trimmed);
+      return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 0;
     }
-    const digits = trimmed.replace(/\D+/g, "");
-    if (digits.length > 0) {
-      const parsed = parseInt(digits, 10);
-      if (Number.isFinite(parsed) && parsed > 0) {
-        return parsed;
-      }
+    const slugMatch = trimmed.match(/^(.+?)-([1-9]\d*)$/);
+    if (slugMatch) {
+      const parsed = Number(slugMatch[2]);
+      return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 0;
     }
   }
   return 0;

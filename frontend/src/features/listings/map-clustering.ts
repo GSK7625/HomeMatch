@@ -1,4 +1,5 @@
 import { PropertyListing } from "@/types";
+import { getListingDetailPath } from "@/lib/utils";
 
 export interface MapClusterItem {
   key: string;
@@ -61,13 +62,14 @@ export function shouldAutoFitMap({
  */
 export function buildClusterPopupHtml(items: PropertyListing[]): string {
   const rows = items
-    .map(
-      (item) => `
-      <a href="/listings/${escapeMapHtml(item.id)}" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 8px;border-radius:8px;text-decoration:none;border:1px solid #e2e8f0;background:#f8fafc;">
+    .map((item) => {
+      const detailHref = getListingDetailPath(item.id, item.slug);
+      return `
+      <a href="${escapeMapHtml(detailHref)}" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 8px;border-radius:8px;text-decoration:none;border:1px solid #e2e8f0;background:#f8fafc;">
         <span style="font-size:11px;font-weight:700;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">${escapeMapHtml(item.title)}</span>
         <span style="font-size:11px;font-weight:800;color:#2563eb;white-space:nowrap;">${formatShortPinPrice(item.price)}</span>
-      </a>`
-    )
+      </a>`;
+    })
     .join("");
 
   return `

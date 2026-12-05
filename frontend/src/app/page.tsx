@@ -26,7 +26,7 @@ import {
   Clock,
   ChevronDown,
 } from "lucide-react";
-import { cn, mapListingSummaryToCard, matchesLocationFilter } from "@/lib/utils";
+import { cn, getListingDetailPath, mapListingSummaryToCard, matchesLocationFilter } from "@/lib/utils";
 
 export default function HomePage() {
   const router = useRouter();
@@ -216,7 +216,7 @@ export default function HomePage() {
                           {quickKeywordMatches.map((item) => (
                             <Link
                               key={item.id}
-                              href={`/listings/${item.id}`}
+                              href={getListingDetailPath(item.id, item.slug)}
                               className="flex items-center justify-between gap-3 px-3.5 py-2.5 hover:bg-blue-50/60 transition-colors"
                             >
                               <div className="min-w-0">

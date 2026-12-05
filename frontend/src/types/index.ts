@@ -1,6 +1,7 @@
 // Common API response matching ASP.NET Core ApiResponse<T>
 export interface ApiResponse<T> {
   isSuccess: boolean;
+  status?: number;
   data?: T;
   error?: {
     code: string;
@@ -98,6 +99,7 @@ export interface PropertyListing {
   distanceMeters?: number | null;
   propertyType?: string | null;
   id: string;
+  slug?: string | null;
   roomId?: number;
   title: string;
   description: string;
@@ -623,6 +625,7 @@ export interface ListingMapPinDto {
   id: number;
   roomId: number;
   title: string;
+  slug?: string | null;
   price: number;
   coverImageUrl?: string | null;
   areaSqm?: number | null;

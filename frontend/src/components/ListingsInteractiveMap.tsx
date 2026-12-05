@@ -11,6 +11,7 @@ import {
   formatShortPinPrice,
   shouldAutoFitMap,
 } from "@/features/listings/map-clustering";
+import { getListingDetailPath } from "@/lib/utils";
 import {
   MapPin,
   Navigation,
@@ -57,6 +58,8 @@ function buildSinglePopupHtml(listing: PropertyListing): string {
       ? listing.images[0]
       : "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=500&q=80";
 
+  const detailHref = getListingDetailPath(listing.id, listing.slug);
+
   return `
     <div class="hm-map-popup-card">
       <div class="hm-map-popup-img-wrap">
@@ -77,7 +80,7 @@ function buildSinglePopupHtml(listing: PropertyListing): string {
           </span>
           ${listing.area ? `<span class="hm-map-popup-area">${listing.area} m²</span>` : ""}
         </div>
-        <a href="/listings/${escapeMapHtml(listing.id)}" class="hm-map-popup-btn">
+        <a href="${escapeMapHtml(detailHref)}" class="hm-map-popup-btn">
           <span>Xem chi tiết</span>
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
         </a>

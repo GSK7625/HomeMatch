@@ -119,9 +119,10 @@ app.UseSwaggerUI(options =>
     options.RoutePrefix = "swagger";
 });
 
-// Tự động chạy Migration và Seed dữ liệu khi khởi động (trong mọi môi trường)
-using (var scope = app.Services.CreateScope())
+// Tự động chạy Migration và Seed dữ liệu khi khởi động (bỏ qua trong môi trường Testing để chạy WebApplicationFactory độc lập DB)
+if (!app.Environment.IsEnvironment("Testing"))
 {
+    using var scope = app.Services.CreateScope();
     var identityDb = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
     await identityDb.Database.MigrateAsync();
     var propertiesDb = scope.ServiceProvider.GetRequiredService<PropertiesDbContext>();
@@ -187,3 +188,5 @@ app.MapBillingEndpoints();
 app.MapNotificationsEndpoints();
 
 app.Run();
+
+public partial class Program { }

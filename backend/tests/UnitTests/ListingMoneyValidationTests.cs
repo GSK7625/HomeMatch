@@ -1,4 +1,5 @@
 using HomeMatch.Modules.Listings.Application;
+using HomeMatch.Modules.Listings.Application.Common;
 using HomeMatch.Modules.Listings.Application.Features.Listings.CreateListing;
 using HomeMatch.Modules.Listings.Application.Features.Listings.UpdateListing;
 
@@ -31,5 +32,15 @@ public sealed class ListingMoneyValidationTests
     {
         Assert.Null(CreateListingValidator.Validate(new(7, 10, "Room", "Description", price, deposit, 1, null)));
         Assert.Null(UpdateListingValidator.Validate(new(7, 1, null, null, price, deposit, null, null)));
+    }
+
+    [Theory]
+    [InlineData("hihi", "hihi")]
+    [InlineData("Phòng trọ Cầu Giấy", "phong-tro-cau-giay")]
+    [InlineData("323", "323")]
+    [InlineData("!!!", "phong-tro")]
+    public void SlugHelper_Generate_OmitsRandomSuffix(string title, string expected)
+    {
+        Assert.Equal(expected, SlugHelper.Generate(title));
     }
 }

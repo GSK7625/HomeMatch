@@ -150,8 +150,7 @@ namespace HomeMatch.Modules.Listings.Infrastructure.Persistence.Migrations
                         .HasFilter("deleted_at IS NULL");
 
                     b.HasIndex("Slug")
-                        .IsUnique()
-                        .HasDatabaseName("ux_listings_slug");
+                        .HasDatabaseName("ix_listings_slug");
 
                     b.HasIndex("UpdatedAt", "Id")
                         .HasDatabaseName("ix_listings_pending_review")

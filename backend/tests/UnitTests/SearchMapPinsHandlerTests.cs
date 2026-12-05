@@ -61,6 +61,7 @@ public class SearchMapPinsHandlerTests
         Assert.Equal(new long[] { 1, 2, 3 }, repo.LastCoverListingIds);
         Assert.Equal(new long[] { 101, 102, 103 }, rooms.LastCardSummaryRoomIds);
         Assert.Equal("https://cdn.example/1.jpg", result.Value.Items[0].CoverImageUrl);
+        Assert.Equal("phong-1-abc001", result.Value.Items[0].Slug);
         Assert.Equal("Studio", result.Value.Items[0].RoomTypeName);
     }
 
@@ -160,7 +161,7 @@ public class SearchMapPinsHandlerTests
     private static SpatialMapPinCandidateDto[] CreateCandidates(int count) =>
         Enumerable.Range(1, count)
             .Select(i => new SpatialMapPinCandidateDto(
-                i, 100 + i, $"Phòng {i}", true, 3_500_000 + (i % 5) * 100_000,
+                i, 100 + i, $"Phòng {i}", $"phong-{i}-abc{i:x3}", true, 3_500_000 + (i % 5) * 100_000,
                 21.0 + (i % 100) * 0.0001, 105.8 + (i % 100) * 0.0001))
             .ToArray();
 

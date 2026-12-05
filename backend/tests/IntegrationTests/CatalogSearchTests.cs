@@ -1,4 +1,6 @@
 using System.Text.Json;
+using HomeMatch.Modules.Listings.Application.Common;
+using HomeMatch.Modules.Listings.Application.Features.Listings.CreateListing;
 using HomeMatch.Modules.Listings.Application.Features.Listings.SearchListings;
 using HomeMatch.Modules.Listings.Application.Features.Listings.SearchMapPins;
 using HomeMatch.Modules.Listings.Domain.Entities;
@@ -7,6 +9,8 @@ using HomeMatch.Modules.Listings.Infrastructure.Persistence.Repositories;
 using HomeMatch.Modules.Properties.Domain.Entities;
 using HomeMatch.Modules.Properties.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using NetTopologySuite.Geometries;
 using Npgsql;
 
@@ -113,6 +117,7 @@ public sealed class CatalogSearchTests
             Assert.True(hanoiBboxPins.IsSuccess);
             Assert.Equal(4, hanoiBboxPins.Value.TotalCount);
             Assert.False(hanoiBboxPins.Value.Truncated);
+            Assert.All(hanoiBboxPins.Value.Items, pin => Assert.False(string.IsNullOrWhiteSpace(pin.Slug)));
             Assert.DoesNotContain(hanoiBboxPins.Value.Items, pin => pin.Id == 13);
 
             var nearbyPins = await mapHandler.HandleAsync(new SearchMapPinsQuery(
@@ -265,6 +270,98 @@ public sealed class CatalogSearchTests
             Assert.False(edgeResult.Value.Truncated);
             Assert.Equal(new long[] { 2004, 2003, 2002, 2001 }, edgeResult.Value.Items.Select(p => p.Id));
             Assert.True(swEdge.ElapsedMilliseconds < 2000, $"Expected fast geometry bbox query, took {swEdge.ElapsedMilliseconds}ms");
+        }
+        finally
+        {
+            await using var drop = new NpgsqlCommand($"DROP DATABASE \"{databaseName}\" WITH (FORCE)", admin);
+            await drop.ExecuteNonQueryAsync();
+        }
+    }
+
+    [PostgresFact]
+    public async Task DropUniqueListingSlugMigration_StripsLegacySuffixAndAllowsDuplicateSlugs()
+    {
+        var serverConnection = Environment.GetEnvironmentVariable("HOMEMATCH_TEST_POSTGRES")!;
+        var databaseName = $"homematch_slug_mig_{Guid.NewGuid():N}";
+        await using var admin = new NpgsqlConnection(serverConnection);
+        await admin.OpenAsync();
+        await using (var create = new NpgsqlCommand($"CREATE DATABASE \"{databaseName}\"", admin))
+            await create.ExecuteNonQueryAsync();
+        try
+        {
+            var dbConnection = new NpgsqlConnectionStringBuilder(serverConnection) { Database = databaseName }.ConnectionString;
+            var propertiesOptions = new DbContextOptionsBuilder<PropertiesDbContext>().UseNpgsql(dbConnection).Options;
+            var listingsOptions = new DbContextOptionsBuilder<ListingsDbContext>().UseNpgsql(dbConnection, sql => sql.UseNetTopologySuite()).Options;
+            await using var properties = new PropertiesDbContext(propertiesOptions);
+            await using var listings = new ListingsDbContext(listingsOptions);
+            await properties.Database.MigrateAsync();
+
+            var migrator = listings.GetService<IMigrator>();
+            await migrator.MigrateAsync("20261122134245_AddViolationReports");
+
+            listings.Listings.AddRange(
+                new Listing { RoomId = 1, LandlordId = 7, Title = "hihi", Slug = "hihi-9ae572", Description = "Desc", Price = 3_000_000, DepositAmount = 0, MinLeaseMonths = 6, Status = "PENDING_APPROVAL" },
+                new Listing { RoomId = 2, LandlordId = 7, Title = "oke", Slug = "oke-1c062e", Description = "Desc", Price = 3_000_000, DepositAmount = 0, MinLeaseMonths = 6, Status = "PUBLISHED" },
+                new Listing { RoomId = 3, LandlordId = 7, Title = "oke", Slug = "oke-86f42e", Description = "Desc", Price = 3_000_000, DepositAmount = 0, MinLeaseMonths = 6, Status = "PUBLISHED" },
+                new Listing { RoomId = 4, LandlordId = 7, Title = "Phong test", Slug = "phong-tro-test", Description = "Desc", Price = 3_000_000, DepositAmount = 0, MinLeaseMonths = 6, Status = "PUBLISHED" });
+            await listings.SaveChangesAsync();
+
+            await listings.Database.MigrateAsync();
+
+            var slugs = await listings.Listings.AsNoTracking().OrderBy(l => l.Id).Select(l => l.Slug).ToArrayAsync();
+            Assert.Equal(new[] { "hihi", "oke", "oke", "phong-tro-test" }, slugs);
+
+            var province01 = Assert.Single(LoadCatalog<AdministrativeProvince>("vietnam_provinces.json"), p => p.Code == "01");
+            var ward00292 = Assert.Single(LoadCatalog<AdministrativeWard>("vietnam_wards.json"), w => w.ProvinceCode == "01" && w.Code == "00292");
+            properties.AdministrativeProvinces.Add(province01);
+            properties.AdministrativeWards.Add(ward00292);
+            properties.RoomTypes.Add(new RoomTypeCatalog { Id = 1, Code = "STUDIO", Name = "Studio" });
+            properties.Properties.Add(new Property { Id = 10, LandlordId = 7, Name = "Building", AddressDetail = "1 Street", ProvinceCode = "01", WardCode = ward00292.Code });
+            properties.Rooms.AddRange(
+                new Room { Id = 101, PropertyId = 10, RoomNumber = "101", RoomType = "STUDIO", AreaSqm = 20, MaxOccupants = 2, Status = "AVAILABLE" },
+                new Room { Id = 102, PropertyId = 10, RoomNumber = "102", RoomType = "STUDIO", AreaSqm = 20, MaxOccupants = 2, Status = "AVAILABLE" });
+            await properties.SaveChangesAsync();
+
+            var repo = new ListingRepository(listings);
+            var roomReader = new RoomListingReader(properties);
+            var createHandler = new CreateListingHandler(repo, roomReader);
+            var first = await createHandler.HandleAsync(new(7, 101, "hihi", "Mô tả 1", 3_000_000, 0, 6, null));
+            var second = await createHandler.HandleAsync(new(7, 102, "hihi", "Mô tả 2", 3_000_000, 0, 6, null));
+
+            Assert.True(first.IsSuccess);
+            Assert.True(second.IsSuccess);
+            Assert.Equal("hihi", first.Value.Slug);
+            Assert.Equal("hihi", second.Value.Slug);
+            Assert.Equal(SlugHelper.Generate("hihi"), second.Value.Slug);
+
+            // Rollback with duplicate slugs and a max-length 300-char slug must succeed cleanly
+            listings.Listings.Add(new Listing
+            {
+                RoomId = 103,
+                LandlordId = 7,
+                Title = "Max length slug",
+                Slug = new string('a', 298) + "-x",
+                Description = "Desc",
+                Price = 3_000_000,
+                DepositAmount = 0,
+                MinLeaseMonths = 6,
+                Status = "DRAFT"
+            });
+            await listings.SaveChangesAsync();
+
+            await migrator.MigrateAsync("20261122134245_AddViolationReports");
+
+            var rolledBack = await listings.Listings.AsNoTracking()
+                .OrderBy(l => l.Id)
+                .Select(l => new { l.Id, l.Slug })
+                .ToArrayAsync();
+
+            Assert.Equal(rolledBack.Length, rolledBack.Select(x => x.Slug).Distinct().Count());
+            Assert.All(rolledBack, row =>
+            {
+                Assert.True(row.Slug.Length <= 300, $"Slug exceeded 300 chars: {row.Slug.Length}");
+                Assert.EndsWith($"-{row.Id}", row.Slug, StringComparison.Ordinal);
+            });
         }
         finally
         {

@@ -113,6 +113,7 @@ public sealed class SearchMapPinsHandler(IListingRepository listings, IRoomListi
                 c.ListingId,
                 c.RoomId,
                 c.Title,
+                c.Slug,
                 c.Price,
                 coverImages.GetValueOrDefault(c.ListingId),
                 room?.AreaSqm,

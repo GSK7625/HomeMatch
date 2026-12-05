@@ -4,6 +4,7 @@ public sealed class ListingMapPinResponse(
     long id,
     long roomId,
     string title,
+    string slug,
     long price,
     string? coverImageUrl,
     decimal? areaSqm,
@@ -20,6 +21,7 @@ public sealed class ListingMapPinResponse(
     public long Id { get; } = id;
     public long RoomId { get; } = roomId;
     public string Title { get; } = title;
+    public string Slug { get; } = slug;
     public long Price { get; } = price;
     public string? CoverImageUrl { get; } = coverImageUrl;
     public decimal? AreaSqm { get; } = areaSqm;

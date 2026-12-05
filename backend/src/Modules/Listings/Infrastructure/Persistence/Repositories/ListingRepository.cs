@@ -2,6 +2,7 @@ using HomeMatch.Modules.Listings.Application;
 using HomeMatch.Modules.Listings.Application.Interfaces;
 using HomeMatch.Modules.Listings.Application.DTOs;
 using HomeMatch.Modules.Listings.Application.Features.Listings.SearchListings;
+using HomeMatch.Modules.Listings.Application.Features.Listings.SearchMapPins;
 using HomeMatch.Modules.Listings.Domain.Entities;
 using HomeMatch.Shared.Common;
 using HomeMatch.Shared.Contracts;
@@ -24,23 +25,53 @@ public sealed class ListingRepository(ListingsDbContext db, IRoomListingReader? 
             .SetProperty(listing => listing.UpdatedAt, now), cancellationToken);
     }
 
-    public async Task<(IReadOnlyList<ListingSearchItemDto> Items, int TotalCount)> SearchPublicAsync(
-        SearchListingsQuery filter, long[] roomIds, long[] keywordRoomIds, CancellationToken cancellationToken)
+    private IQueryable<Listing> BuildPublishedBaseQuery(long? minPrice, long? maxPrice)
     {
         var now = DateTimeOffset.UtcNow;
         var query = db.Listings.Where(item => item.DeletedAt == null).AsNoTracking()
-            .Where(listing => listing.Status == "PUBLISHED" && roomIds.Contains(listing.RoomId)
+            .Where(listing => listing.Status == "PUBLISHED"
                 && (listing.ExpiresAt == null || listing.ExpiresAt > now));
-        if (filter.MinPrice.HasValue)
-            query = query.Where(listing => listing.Price >= filter.MinPrice.Value);
-        if (filter.MaxPrice.HasValue)
-            query = query.Where(listing => listing.Price <= filter.MaxPrice.Value);
-        if (filter.Keyword is not null)
+        if (minPrice.HasValue)
+            query = query.Where(listing => listing.Price >= minPrice.Value);
+        if (maxPrice.HasValue)
+            query = query.Where(listing => listing.Price <= maxPrice.Value);
+        return query;
+    }
+
+    private IQueryable<Listing> BuildPublicFilteredQuery(
+        long? minPrice, long? maxPrice, string? keyword, long[] roomIds, long[] keywordRoomIds)
+    {
+        var query = BuildPublishedBaseQuery(minPrice, maxPrice)
+            .Where(listing => roomIds.Contains(listing.RoomId));
+        if (keyword is not null)
         {
-            var pattern = "%" + filter.Keyword.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+            var pattern = "%" + keyword.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
             query = query.Where(listing => keywordRoomIds.Contains(listing.RoomId)
                 || EF.Functions.ILike(listing.Title, pattern, "\\"));
         }
+        return query;
+    }
+
+    private IQueryable<ListingLocation> ApplyBoundingBox(SearchMapPinsQuery filter)
+    {
+        if (!filter.MinLat.HasValue || !filter.MaxLat.HasValue || !filter.MinLng.HasValue || !filter.MaxLng.HasValue)
+            return db.ListingLocations.AsNoTracking().Where(location => location.Coordinates != null);
+
+        var minLat = filter.MinLat.Value;
+        var maxLat = filter.MaxLat.Value;
+        var minLng = filter.MinLng.Value;
+        var maxLng = filter.MaxLng.Value;
+
+        return db.ListingLocations
+            .FromSqlInterpolated(
+                $"SELECT listing_id, coordinates FROM listings.listing_locations WHERE coordinates IS NOT NULL AND ST_Y(coordinates::geometry) BETWEEN {minLat} AND {maxLat} AND ST_X(coordinates::geometry) BETWEEN {minLng} AND {maxLng}")
+            .AsNoTracking();
+    }
+
+    public async Task<(IReadOnlyList<ListingSearchItemDto> Items, int TotalCount)> SearchPublicAsync(
+        SearchListingsQuery filter, long[] roomIds, long[] keywordRoomIds, CancellationToken cancellationToken)
+    {
+        var query = BuildPublicFilteredQuery(filter.MinPrice, filter.MaxPrice, filter.Keyword, roomIds, keywordRoomIds);
 
         if (filter.Latitude.HasValue && filter.Longitude.HasValue)
         {
@@ -60,6 +91,107 @@ public sealed class ListingRepository(ListingsDbContext db, IRoomListingReader? 
             .Skip((filter.Page - 1) * filter.PageSize).Take(filter.PageSize)
             .ToArrayAsync(cancellationToken);
         return (items.Select(item => new ListingSearchItemDto(item)).ToArray(), total);
+    }
+
+    public async Task<SpatialMapPinBatchDto> GetSpatialMapPinCandidatesAsync(
+        SearchMapPinsQuery filter, int offset, int batchSize, CancellationToken cancellationToken)
+    {
+        var baseListings = BuildPublishedBaseQuery(filter.MinPrice, filter.MaxPrice);
+        var filteredLocations = ApplyBoundingBox(filter);
+        var pinQuery = from listing in baseListings
+                       join location in filteredLocations on listing.Id equals location.ListingId
+                       select new { Listing = listing, Coordinates = location.Coordinates! };
+
+        var pattern = filter.Keyword is null
+            ? null
+            : "%" + filter.Keyword.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+
+        if (filter.Latitude.HasValue && filter.Longitude.HasValue)
+        {
+            var center = new Point(filter.Longitude.Value, filter.Latitude.Value) { SRID = 4326 };
+            var nearbyRows = await pinQuery
+                .Where(x => x.Coordinates.IsWithinDistance(center, filter.RadiusMeters ?? 3000))
+                .Select(x => new
+                {
+                    x.Listing.Id,
+                    x.Listing.RoomId,
+                    x.Listing.Title,
+                    x.Listing.Price,
+                    x.Coordinates,
+                    Distance = x.Coordinates.Distance(center),
+                    TitleMatchesKeyword = pattern == null || EF.Functions.ILike(x.Listing.Title, pattern, "\\")
+                })
+                .OrderBy(x => x.Distance)
+                .ThenByDescending(x => x.Id)
+                .Skip(offset)
+                .Take(batchSize + 1)
+                .ToArrayAsync(cancellationToken);
+
+            var nearbyHasMore = nearbyRows.Length > batchSize;
+            var nearbyItems = (nearbyHasMore ? nearbyRows.Take(batchSize) : nearbyRows)
+                .Select(row => new SpatialMapPinCandidateDto(
+                    row.Id,
+                    row.RoomId,
+                    row.Title,
+                    row.TitleMatchesKeyword,
+                    row.Price,
+                    row.Coordinates.Y,
+                    row.Coordinates.X,
+                    row.Distance))
+                .ToArray();
+
+            return new SpatialMapPinBatchDto(nearbyItems, nearbyHasMore);
+        }
+
+        var rows = await pinQuery
+            .OrderByDescending(x => x.Listing.PublishedAt)
+            .ThenByDescending(x => x.Listing.Id)
+            .Skip(offset)
+            .Take(batchSize + 1)
+            .Select(x => new
+            {
+                x.Listing.Id,
+                x.Listing.RoomId,
+                x.Listing.Title,
+                x.Listing.Price,
+                x.Coordinates,
+                TitleMatchesKeyword = pattern == null || EF.Functions.ILike(x.Listing.Title, pattern, "\\")
+            })
+            .ToArrayAsync(cancellationToken);
+
+        var hasMore = rows.Length > batchSize;
+        var items = (hasMore ? rows.Take(batchSize) : rows)
+            .Select(row => new SpatialMapPinCandidateDto(
+                row.Id,
+                row.RoomId,
+                row.Title,
+                row.TitleMatchesKeyword,
+                row.Price,
+                row.Coordinates.Y,
+                row.Coordinates.X))
+            .ToArray();
+
+        return new SpatialMapPinBatchDto(items, hasMore);
+    }
+
+    public async Task<IReadOnlyDictionary<long, string?>> GetCoverImagesBatchAsync(
+        IReadOnlyCollection<long> listingIds, CancellationToken cancellationToken)
+    {
+        if (listingIds.Count == 0)
+            return new Dictionary<long, string?>();
+
+        var images = await db.ListingImages.AsNoTracking()
+            .Where(i => listingIds.Contains(i.ListingId))
+            .OrderByDescending(i => i.IsPrimary)
+            .ThenBy(i => i.SortOrder)
+            .ThenBy(i => i.Id)
+            .Select(i => new { i.ListingId, Url = i.MediaType == "VIDEO" ? i.ThumbnailUrl : i.ImageUrl })
+            .ToListAsync(cancellationToken);
+
+        return images
+            .Where(i => !string.IsNullOrWhiteSpace(i.Url))
+            .GroupBy(i => i.ListingId)
+            .ToDictionary(g => g.Key, g => (string?)g.First().Url);
     }
 
     public Task<Listing?> GetByIdAsync(long listingId, CancellationToken cancellationToken) =>

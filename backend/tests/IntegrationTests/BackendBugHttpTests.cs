@@ -166,6 +166,18 @@ public sealed class BackendBugHttpTests(RegressionApi api) : IClassFixture<Regre
         Assert.Equal(0, data.GetProperty("depositAmount").GetInt64());
     }
 
+    [Theory]
+    [InlineData("/api/v1/listings/map-pins?limit=301", "Listing.InvalidMapPinLimit")]
+    [InlineData("/api/v1/listings/map-pins?minLat=20.9&maxLat=21.1&minLng=105.7", "Listing.InvalidSearch")]
+    public async Task MapPins_RejectsInvalidLimitOrPartialBoundingBox(string path, string expectedError)
+    {
+        using var response = await Send(HttpMethod.Get, path, role: null);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var json = await Read(response);
+        Assert.False(json.GetProperty("isSuccess").GetBoolean());
+        Assert.Equal(expectedError, json.GetProperty("error").GetProperty("code").GetString());
+    }
+
     private async Task<HttpResponseMessage> Send(HttpMethod method, string path, string? role, object? body = null)
     {
         using var request = new HttpRequestMessage(method, path);

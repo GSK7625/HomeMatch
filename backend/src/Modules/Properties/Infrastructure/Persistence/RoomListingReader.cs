@@ -8,7 +8,15 @@ public sealed class RoomListingReader(PropertiesDbContext db) : IRoomListingRead
     public async Task<IReadOnlyList<RoomListingSearchMatch>> SearchAvailableRoomsAsync(
         RoomListingSearchFilter filter, CancellationToken cancellationToken)
     {
+        if (filter.CandidateRoomIds is { Count: 0 })
+            return [];
+
         var query = db.Rooms.AsNoTracking().Where(room => room.Status == "AVAILABLE" && room.DeletedAt == null && room.DeletionRequestedAt == null && room.Property.DeletedAt == null);
+        if (filter.CandidateRoomIds is { Count: > 0 } rawCandidateIds)
+        {
+            var candidateIds = rawCandidateIds.Distinct().ToArray();
+            query = query.Where(room => candidateIds.Contains(room.Id));
+        }
         if (filter.ProvinceCode is not null)
             query = query.Where(room => room.Property.ProvinceCode == filter.ProvinceCode);
         if (filter.WardCode is not null)
@@ -52,8 +60,14 @@ public sealed class RoomListingReader(PropertiesDbContext db) : IRoomListingRead
             where room.Id == roomId
             select new
             {
-                room.Id, room.RoomNumber, room.Floor, room.AreaSqm, room.RoomType,
-                room.MaxOccupants, room.Status, room.AvailableFrom,
+                room.Id,
+                room.RoomNumber,
+                room.Floor,
+                room.AreaSqm,
+                room.RoomType,
+                room.MaxOccupants,
+                room.Status,
+                room.AvailableFrom,
                 RoomTypeName = db.RoomTypes.Where(t => t.Code == room.RoomType).Select(t => t.Name).FirstOrDefault(),
                 DeletedAt = room.DeletedAt ?? room.DeletionRequestedAt ?? room.Property.DeletedAt,
                 Property = new RoomListingPropertySnapshot(
@@ -79,7 +93,8 @@ public sealed class RoomListingReader(PropertiesDbContext db) : IRoomListingRead
 
         return new RoomListingDetailSnapshot(
             detail.Id, detail.RoomNumber, detail.Floor, detail.AreaSqm, detail.RoomType,
-            detail.MaxOccupants, detail.Status, detail.AvailableFrom, detail.Property, amenities, tariffs) { DeletedAt = detail.DeletedAt, RoomTypeName = detail.RoomTypeName };
+            detail.MaxOccupants, detail.Status, detail.AvailableFrom, detail.Property, amenities, tariffs)
+        { DeletedAt = detail.DeletedAt, RoomTypeName = detail.RoomTypeName };
     }
 
     public Task<RoomListingSnapshot?> GetRoomAsync(long roomId, CancellationToken cancellationToken) =>

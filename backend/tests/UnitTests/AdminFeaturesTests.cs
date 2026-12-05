@@ -5,6 +5,7 @@ using HomeMatch.Modules.Listings.Application.Features.AdminDashboard;
 using HomeMatch.Modules.Listings.Application.Features.Moderation.AdminHideListing;
 using HomeMatch.Modules.Listings.Application.Features.Moderation.GetAdminListings;
 using HomeMatch.Modules.Listings.Application.Features.Listings.SearchListings;
+using HomeMatch.Modules.Listings.Application.Features.Listings.SearchMapPins;
 using HomeMatch.Modules.Listings.Application.Features.Reports;
 using HomeMatch.Modules.Listings.Application.Interfaces;
 using HomeMatch.Modules.Listings.Application.DTOs;
@@ -150,6 +151,8 @@ public class AdminFeaturesTests
     {
         public Task<int> ExpirePublishedAsync(DateTimeOffset now, long? roomId, CancellationToken cancellationToken) => Task.FromResult(0);
         public Task<(IReadOnlyList<ListingSearchItemDto> Items, int TotalCount)> SearchPublicAsync(SearchListingsQuery query, long[] roomIds, long[] keywordRoomIds, CancellationToken cancellationToken) => Task.FromResult<(IReadOnlyList<ListingSearchItemDto>, int)>(([], 0));
+        public Task<SpatialMapPinBatchDto> GetSpatialMapPinCandidatesAsync(SearchMapPinsQuery query, int offset, int batchSize, CancellationToken cancellationToken) => Task.FromResult(new SpatialMapPinBatchDto([], false));
+        public Task<IReadOnlyDictionary<long, string?>> GetCoverImagesBatchAsync(IReadOnlyCollection<long> listingIds, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyDictionary<long, string?>>(new Dictionary<long, string?>());
         public Task<Listing?> GetByIdAsync(long listingId, CancellationToken cancellationToken) => Task.FromResult(listing.Id == listingId ? listing : null);
         public Task<IReadOnlyList<Listing>> GetPublicByRoomIdsAsync(IReadOnlyCollection<long> roomIds, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<Listing>>([]);
         public Task<Listing?> GetOwnedAsync(long landlordId, long listingId, CancellationToken cancellationToken) => Task.FromResult<Listing?>(null);

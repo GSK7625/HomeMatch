@@ -1,11 +1,13 @@
 using System.Text.Json;
 using HomeMatch.Modules.Listings.Application.Features.Listings.SearchListings;
+using HomeMatch.Modules.Listings.Application.Features.Listings.SearchMapPins;
 using HomeMatch.Modules.Listings.Domain.Entities;
 using HomeMatch.Modules.Listings.Infrastructure.Persistence;
 using HomeMatch.Modules.Listings.Infrastructure.Persistence.Repositories;
 using HomeMatch.Modules.Properties.Domain.Entities;
 using HomeMatch.Modules.Properties.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using NetTopologySuite.Geometries;
 using Npgsql;
 
 namespace HomeMatch.IntegrationTests;
@@ -42,6 +44,9 @@ public sealed class CatalogSearchTests
                 .UseNpgsql(source.ConnectionString, options => options.UseNetTopologySuite()).Options);
             await properties.Database.ExecuteSqlRawAsync(properties.Database.GenerateCreateScript());
             await listings.Database.ExecuteSqlRawAsync(listings.Database.GenerateCreateScript());
+            await listings.Database.OpenConnectionAsync();
+            await ((NpgsqlConnection)listings.Database.GetDbConnection()).ReloadTypesAsync();
+            await listings.Database.CloseConnectionAsync();
             await Seed(properties, listings);
             var rooms = new RoomListingReader(properties);
             var listingRepository = new ListingRepository(listings, rooms);
@@ -95,6 +100,171 @@ public sealed class CatalogSearchTests
             Assert.Equal(0, wrongRoomType.Value.TotalCount);
             var wrongWard = await handler.HandleAsync(filter with { WardCode = "00256" });
             Assert.Equal(0, wrongWard.Value.TotalCount);
+
+            var mapHandler = new SearchMapPinsHandler(listingRepository, rooms);
+            var allMapPins = await mapHandler.HandleAsync(new SearchMapPinsQuery(Limit: 3));
+            Assert.True(allMapPins.IsSuccess);
+            Assert.Equal(5, allMapPins.Value.TotalCount);
+            Assert.Equal(3, allMapPins.Value.Items.Count);
+            Assert.True(allMapPins.Value.Truncated);
+
+            var hanoiBboxPins = await mapHandler.HandleAsync(new SearchMapPinsQuery(
+                MinLat: 20.99, MaxLat: 21.05, MinLng: 105.80, MaxLng: 105.90, Limit: 200));
+            Assert.True(hanoiBboxPins.IsSuccess);
+            Assert.Equal(4, hanoiBboxPins.Value.TotalCount);
+            Assert.False(hanoiBboxPins.Value.Truncated);
+            Assert.DoesNotContain(hanoiBboxPins.Value.Items, pin => pin.Id == 13);
+
+            var nearbyPins = await mapHandler.HandleAsync(new SearchMapPinsQuery(
+                Latitude: 21.005, Longitude: 105.845, RadiusMeters: 1200));
+            Assert.True(nearbyPins.IsSuccess);
+            Assert.Equal(3, nearbyPins.Value.TotalCount);
+            Assert.All(nearbyPins.Value.Items, pin => Assert.NotNull(pin.DistanceMeters));
+
+            var batchedMapHandler = new SearchMapPinsHandler(listingRepository, rooms) { SpatialBatchSize = 2 };
+            var batchedHanoiPins = await batchedMapHandler.HandleAsync(new SearchMapPinsQuery(
+                MinLat: 20.99, MaxLat: 21.05, MinLng: 105.80, MaxLng: 105.90, Limit: 200));
+            Assert.True(batchedHanoiPins.IsSuccess);
+            Assert.Equal(4, batchedHanoiPins.Value.TotalCount);
+            Assert.DoesNotContain(batchedHanoiPins.Value.Items, pin => pin.Id == 13);
+        }
+        finally
+        {
+            await using var drop = new NpgsqlCommand($"DROP DATABASE \"{databaseName}\" WITH (FORCE)", admin);
+            await drop.ExecuteNonQueryAsync();
+        }
+    }
+
+    [PostgresFact]
+    public async Task SearchMapPins_SpatialFirstAndFallback_ScaleCleanlyOn1200Rooms()
+    {
+        var source = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("HOMEMATCH_TEST_POSTGRES"));
+        var databaseName = "homematch_map_bench_" + Guid.NewGuid().ToString("N");
+        await using var admin = new NpgsqlConnection(source.ConnectionString);
+        await admin.OpenAsync();
+        await using (var create = new NpgsqlCommand($"CREATE DATABASE \"{databaseName}\"", admin))
+            await create.ExecuteNonQueryAsync();
+        try
+        {
+            source.Database = databaseName;
+            source.Pooling = false;
+            await using var properties = new PropertiesDbContext(new DbContextOptionsBuilder<PropertiesDbContext>()
+                .UseNpgsql(source.ConnectionString).Options);
+            await using var listings = new ListingsDbContext(new DbContextOptionsBuilder<ListingsDbContext>()
+                .UseNpgsql(source.ConnectionString, options => options.UseNetTopologySuite()).Options);
+            await properties.Database.ExecuteSqlRawAsync(properties.Database.GenerateCreateScript());
+            await listings.Database.ExecuteSqlRawAsync(listings.Database.GenerateCreateScript());
+            await listings.Database.OpenConnectionAsync();
+            await ((NpgsqlConnection)listings.Database.GetDbConnection()).ReloadTypesAsync();
+            await listings.Database.CloseConnectionAsync();
+
+            var now = DateTimeOffset.UtcNow;
+            var wards = LoadCatalog<AdministrativeWard>("vietnam_wards.json");
+            var bachMai = Assert.Single(wards, ward => ward.ProvinceCode == "01" && ward.Code == "00292");
+            var otherWard = wards.First(ward => ward.ProvinceCode != "01");
+            properties.AdministrativeProvinces.AddRange(LoadCatalog<AdministrativeProvince>("vietnam_provinces.json")
+                .Where(province => province.Code == "01" || province.Code == otherWard.ProvinceCode));
+            properties.AdministrativeWards.AddRange(bachMai, otherWard);
+            properties.RoomTypes.Add(new RoomTypeCatalog { Id = 1, Code = "STUDIO", Name = "Studio" });
+            properties.Properties.AddRange(
+                new Property { Id = 1, LandlordId = 7, Name = "Hanoi Cluster", AddressDetail = "10 Bach Mai", ProvinceCode = "01", WardCode = bachMai.Code, Latitude = 21.005m, Longitude = 105.845m },
+                new Property { Id = 2, LandlordId = 7, Name = "South Cluster", AddressDetail = "20 Le Loi", ProvinceCode = otherWard.ProvinceCode, WardCode = otherWard.Code, Latitude = 10.776m, Longitude = 106.700m });
+
+            for (var i = 1; i <= 1200; i++)
+            {
+                var inTargetViewport = i <= 60;
+                var lat = inTargetViewport ? 21.002 + (i % 10) * 0.001 : 10.70 + (i % 50) * 0.002;
+                var lng = inTargetViewport ? 105.842 + (i / 10) * 0.001 : 106.65 + (i / 50) * 0.002;
+                properties.Rooms.Add(new Room
+                {
+                    Id = i, PropertyId = inTargetViewport ? 1 : 2, RoomNumber = i.ToString(),
+                    RoomType = "STUDIO", AreaSqm = 24, MaxOccupants = 2, Status = "AVAILABLE"
+                });
+                listings.Listings.Add(new Listing
+                {
+                    Id = i, RoomId = i, LandlordId = 7, Title = $"Phòng {i}", Description = "Desc",
+                    Slug = $"bench-room-{i}", Price = 3_000_000 + (i % 10) * 100_000, DepositAmount = 0, MinLeaseMonths = 1,
+                    Status = "PUBLISHED", PublishedAt = now, ExpiresAt = now.AddDays(5)
+                });
+                listings.ListingLocations.Add(new ListingLocation
+                {
+                    ListingId = i,
+                    Coordinates = new Point(lng, lat) { SRID = 4326 }
+                });
+            }
+            await properties.SaveChangesAsync();
+            await listings.SaveChangesAsync();
+
+            var rooms = new RoomListingReader(properties);
+            var listingRepository = new ListingRepository(listings, rooms);
+            var handler = new SearchMapPinsHandler(listingRepository, rooms);
+
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var viewportResult = await handler.HandleAsync(new SearchMapPinsQuery(
+                MinLat: 20.99, MaxLat: 21.02, MinLng: 105.83, MaxLng: 105.86, Limit: 200));
+            sw.Stop();
+
+            Assert.True(viewportResult.IsSuccess);
+            Assert.Equal(60, viewportResult.Value.TotalCount);
+            Assert.Equal(60, viewportResult.Value.Items.Count);
+            Assert.False(viewportResult.Value.Truncated);
+            Assert.True(sw.ElapsedMilliseconds < 2000, $"Expected fast spatial-first bbox query, took {sw.ElapsedMilliseconds}ms");
+
+            var batchedNoBboxHandler = new SearchMapPinsHandler(listingRepository, rooms) { SpatialBatchSize = 500 };
+            var wideResult = await batchedNoBboxHandler.HandleAsync(new SearchMapPinsQuery(Limit: 200));
+            Assert.True(wideResult.IsSuccess);
+            Assert.Equal(200, wideResult.Value.Items.Count);
+            Assert.Null(wideResult.Value.TotalCount);
+            Assert.True(wideResult.Value.Truncated);
+
+            // Pin sát bốn cạnh bbox (ST_Y / ST_X geometry BETWEEN bao gồm đúng mép và loại pin ngoài mép 0.0001°)
+            const double bMinLat = 15.0;
+            const double bMaxLat = 15.1;
+            const double bMinLng = 108.0;
+            const double bMaxLng = 108.1;
+            var edgeSpecs = new (long Id, double Lat, double Lng, bool ExpectedIn)[]
+            {
+                (2001, bMinLat, 108.05, true),
+                (2002, bMaxLat, 108.05, true),
+                (2003, 15.05, bMinLng, true),
+                (2004, 15.05, bMaxLng, true),
+                (2005, bMinLat - 0.0001, 108.05, false),
+                (2006, bMaxLat + 0.0001, 108.05, false),
+                (2007, 15.05, bMinLng - 0.0001, false),
+                (2008, 15.05, bMaxLng + 0.0001, false),
+            };
+            foreach (var spec in edgeSpecs)
+            {
+                properties.Rooms.Add(new Room
+                {
+                    Id = spec.Id, PropertyId = 1, RoomNumber = spec.Id.ToString(),
+                    RoomType = "STUDIO", AreaSqm = 24, MaxOccupants = 2, Status = "AVAILABLE"
+                });
+                listings.Listings.Add(new Listing
+                {
+                    Id = spec.Id, RoomId = spec.Id, LandlordId = 7, Title = $"Edge {spec.Id}", Description = "Desc",
+                    Slug = $"edge-{spec.Id}", Price = 3_500_000, DepositAmount = 0, MinLeaseMonths = 1,
+                    Status = "PUBLISHED", PublishedAt = now, ExpiresAt = now.AddDays(5)
+                });
+                listings.ListingLocations.Add(new ListingLocation
+                {
+                    ListingId = spec.Id,
+                    Coordinates = new Point(spec.Lng, spec.Lat) { SRID = 4326 }
+                });
+            }
+            await properties.SaveChangesAsync();
+            await listings.SaveChangesAsync();
+
+            var swEdge = System.Diagnostics.Stopwatch.StartNew();
+            var edgeResult = await handler.HandleAsync(new SearchMapPinsQuery(
+                MinLat: bMinLat, MaxLat: bMaxLat, MinLng: bMinLng, MaxLng: bMaxLng, Limit: 200));
+            swEdge.Stop();
+
+            Assert.True(edgeResult.IsSuccess);
+            Assert.Equal(4, edgeResult.Value.TotalCount);
+            Assert.False(edgeResult.Value.Truncated);
+            Assert.Equal(new long[] { 2004, 2003, 2002, 2001 }, edgeResult.Value.Items.Select(p => p.Id));
+            Assert.True(swEdge.ElapsedMilliseconds < 2000, $"Expected fast geometry bbox query, took {swEdge.ElapsedMilliseconds}ms");
         }
         finally
         {
@@ -119,10 +289,10 @@ public sealed class CatalogSearchTests
             new RoomTypeCatalog { Id = 2, Code = "SINGLE", Name = "Single" });
         properties.Amenities.Add(new Amenity { Id = 1, Code = "AIR_CONDITIONER", Name = "Air conditioner" });
         properties.Properties.AddRange(
-            new Property { Id = 1, LandlordId = 7, Name = "Building A", AddressDetail = "123 Street", ProvinceCode = "01", WardCode = bachMai.Code },
-            new Property { Id = 2, LandlordId = 7, Name = "Building B", AddressDetail = "456 Street", ProvinceCode = "01", WardCode = haiBaTrung.Code },
+            new Property { Id = 1, LandlordId = 7, Name = "Building A", AddressDetail = "123 Street", ProvinceCode = "01", WardCode = bachMai.Code, Latitude = 21.008m, Longitude = 105.848m },
+            new Property { Id = 2, LandlordId = 7, Name = "Building B", AddressDetail = "456 Street", ProvinceCode = "01", WardCode = haiBaTrung.Code, Latitude = 21.016m, Longitude = 105.856m },
             new Property { Id = 3, LandlordId = 7, Name = "Deleted building", AddressDetail = "789 Street", ProvinceCode = "01", WardCode = bachMai.Code, DeletedAt = now },
-            new Property { Id = 4, LandlordId = 7, Name = "Other province", AddressDetail = "123 Street", ProvinceCode = otherProvinceWard.ProvinceCode, WardCode = otherProvinceWard.Code });
+            new Property { Id = 4, LandlordId = 7, Name = "Other province", AddressDetail = "123 Street", ProvinceCode = otherProvinceWard.ProvinceCode, WardCode = otherProvinceWard.Code, Latitude = 10.7769m, Longitude = 106.7009m });
         for (var id = 1; id <= 13; id++)
         {
             properties.Rooms.Add(new Room
@@ -138,6 +308,17 @@ public sealed class CatalogSearchTests
                 Slug = "room-" + id, Price = id == 5 ? 9000 : 2000, DepositAmount = 0, MinLeaseMonths = 1,
                 Status = id == 8 ? "DRAFT" : "PUBLISHED", PublishedAt = now, ExpiresAt = id == 9 ? now.AddDays(-1) : now.AddDays(1)
             });
+            if (id is 1 or 2 or 3 or 4 or 13)
+            {
+                var (lng, lat) = id == 13
+                    ? (106.7009, 10.7769)
+                    : (105.84 + id * 0.004, 21.00 + id * 0.004);
+                listings.ListingLocations.Add(new ListingLocation
+                {
+                    ListingId = id,
+                    Coordinates = new Point(lng, lat) { SRID = 4326 }
+                });
+            }
         }
         await properties.SaveChangesAsync();
         await listings.SaveChangesAsync();

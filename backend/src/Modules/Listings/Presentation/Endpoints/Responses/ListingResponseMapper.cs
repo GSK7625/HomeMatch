@@ -37,4 +37,13 @@ internal static class ListingResponseMapper
         results.Select(ToResponse).ToArray();
     public static IReadOnlyList<SavedListingResponse> ToResponse(IReadOnlyList<SavedListingDto> results) =>
         results.Select(result => new SavedListingResponse(result.Id, result.ListingId, ToResponse(result.Listing), result.CreatedAt)).ToArray();
+    public static SearchMapPinsResponse ToResponse(SearchMapPinsDto result) =>
+        new(result.Items.Select(item => new ListingMapPinResponse(
+                item.Id, item.RoomId, item.Title, item.Price, item.CoverImageUrl,
+                item.AreaSqm, item.RoomType, item.RoomTypeName, item.AddressDetail,
+                item.WardName, item.DistrictName, item.ProvinceName,
+                item.Latitude, item.Longitude, item.DistanceMeters)).ToArray(),
+            result.TotalCount,
+            result.Limit,
+            result.Truncated);
 }

@@ -9,6 +9,7 @@ using HomeMatch.Modules.Listings.Application.Features.Listings.GetMyListings;
 using HomeMatch.Modules.Listings.Application.Features.Listings.GetPublicListingById;
 using HomeMatch.Modules.Listings.Application.Features.Listings.GetPublicListings;
 using HomeMatch.Modules.Listings.Application.Features.Listings.SearchListings;
+using HomeMatch.Modules.Listings.Application.Features.Listings.SearchMapPins;
 using HomeMatch.Modules.Listings.Application.Features.Listings.HideListing;
 using HomeMatch.Modules.Listings.Application.Features.Listings.SubmitListing;
 using HomeMatch.Modules.Listings.Application.Features.Listings.UpdateListing;
@@ -39,6 +40,13 @@ public static class ListingsEndpoints
             .WithName("Listings.Search")
             .WithSummary("Tìm phòng theo giá, địa điểm, từ khóa, loại phòng, số người, diện tích và tiện nghi")
             .Produces<ApiResponse<SearchListingsResponse>>(StatusCodes.Status200OK)
+            .Produces<ApiResponse<string>>(StatusCodes.Status400BadRequest);
+
+        group.MapGet("/map-pins", SearchMapPinsAsync)
+            .AllowAnonymous()
+            .WithName("Listings.MapPins")
+            .WithSummary("Lấy danh sách ghim bản đồ nhẹ theo bộ lọc và vùng nhìn bbox")
+            .Produces<ApiResponse<SearchMapPinsResponse>>(StatusCodes.Status200OK)
             .Produces<ApiResponse<string>>(StatusCodes.Status400BadRequest);
 
         group.MapGet("/", GetPublicAsync)
@@ -166,6 +174,26 @@ public static class ListingsEndpoints
         var value = result.Value;
         return Results.Ok(ApiResponse<SearchListingsResponse>.Success(new(
             ListingResponseMapper.ToResponse(value.Items), value.Page, value.PageSize, value.TotalCount)));
+    }
+
+    private static async Task<IResult> SearchMapPinsAsync(
+        [FromQuery] long? minPrice, [FromQuery] long? maxPrice,
+        [FromQuery] string? provinceCode, [FromQuery] string? wardCode,
+        [FromQuery] string? keyword, [FromQuery] string? roomType,
+        [FromQuery] int? occupants, [FromQuery] decimal? minArea, [FromQuery] decimal? maxArea,
+        [FromQuery] long[]? amenityIds, [FromQuery] string? propertyType,
+        [FromQuery] double? latitude, [FromQuery] double? longitude, [FromQuery] int? radiusMeters,
+        [FromQuery] double? minLat, [FromQuery] double? maxLat,
+        [FromQuery] double? minLng, [FromQuery] double? maxLng,
+        [FromQuery] int? limit,
+        SearchMapPinsHandler handler, CancellationToken cancellationToken)
+    {
+        var result = await handler.HandleAsync(new(
+            minPrice, maxPrice, provinceCode, wardCode, keyword, roomType, occupants,
+            minArea, maxArea, amenityIds, propertyType, latitude, longitude, radiusMeters,
+            minLat, maxLat, minLng, maxLng, limit ?? 200), cancellationToken);
+        if (result.IsFailure) return ListingsHttpErrors.Failure(result.Error);
+        return Results.Ok(ApiResponse<SearchMapPinsResponse>.Success(ListingResponseMapper.ToResponse(result.Value)));
     }
 
     private static async Task<IResult> GetPublicAsync(

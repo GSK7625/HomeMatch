@@ -44,7 +44,8 @@ public sealed record RoomCardSummary(
 
 public sealed record RoomListingSearchFilter(
     string? ProvinceCode, string? WardCode, string? RoomType, int? Occupants,
-    decimal? MinArea, decimal? MaxArea, IReadOnlyCollection<long> AmenityIds, string? Keyword, string? PropertyType = null);
+    decimal? MinArea, decimal? MaxArea, IReadOnlyCollection<long> AmenityIds, string? Keyword, string? PropertyType = null,
+    IReadOnlyCollection<long>? CandidateRoomIds = null);
 
 public sealed record RoomListingSearchMatch(long RoomId, bool MatchesKeyword);
 

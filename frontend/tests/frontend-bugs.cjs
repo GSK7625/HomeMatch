@@ -160,4 +160,78 @@ favEffects = [];
 renderToStaticMarkup(React.createElement(FavoritesProvider, null, React.createElement(() => { useFavorites(); return null; })));
 favEffects.forEach(effect => effect());
 assert.equal(savedCalls, 1, 'FavoritesProvider loads saved listings once for hydrated tenant');
+
+const { default: HomePage } = load('app/page.tsx', {
+  'next/link': ({ children, ...props }) => React.createElement('a', props, children),
+  'next/navigation': { useRouter: () => ({ replace() {}, push() {} }) },
+  '@/features/listings/search-params': { searchParamsFor },
+  '@/features/auth/AuthContext': { useAuth: () => ({ user: null, role: 'Guest', isLoading: false }) },
+  '@/features/favorites/FavoritesContext': { useFavorites: () => ({ savedIds: new Set() }) },
+  '@/lib/api-client': {
+    fetchHealth: async () => null,
+    listingsApi: { getPublicListings: async () => ({ isSuccess: true, data: [] }), searchListings: async () => ({ isSuccess: true, data: { items: [] } }) },
+    catalogsApi: { getProvinces: async () => ({ isSuccess: true, data: [] }) },
+  },
+  '@/features/listings/ListingCard': { ListingCard: () => null },
+  '@/lib/utils': { cn: (...classes) => classes.filter(Boolean).join(' '), mapListingSummaryToCard: x => x, matchesLocationFilter: () => true },
+});
+const homeMarkup = renderToStaticMarkup(React.createElement(HomePage));
+assert.ok(homeMarkup.includes('Từ khóa tìm kiếm') && homeMarkup.includes('Tỉnh / Thành phố'), 'home search bar keeps keyword and province');
+assert.ok(!homeMarkup.includes('Loại phòng') && !homeMarkup.includes('Khoảng giá'), 'home search bar excludes room type and price range');
+
+const { clusterListingsByZoom, buildClusterPopupHtml, shouldAutoFitMap } = load('features/listings/map-clustering.ts');
+const nearbyPins = [
+  { ...listing, id: '10', latitude: 21.0285, longitude: 105.8542 },
+  { ...listing, id: '11', latitude: 21.0286, longitude: 105.8543 },
+  { ...listing, id: '12', latitude: 21.0800, longitude: 105.9000 },
+];
+const zoomedOutClusters = clusterListingsByZoom(nearbyPins, 12);
+assert.equal(zoomedOutClusters.length, 2, 'nearby pins cluster together at low zoom');
+assert.equal(zoomedOutClusters.find(c => c.items.length === 2).items.length, 2);
+const sameBuildingPins = Array.from({ length: 12 }, (_, idx) => ({
+  ...listing,
+  id: String(20 + idx),
+  title: `Phòng tòa nhà ${idx + 1}`,
+  latitude: 21.0285,
+  longitude: 105.8542,
+}));
+const sameBuildingClusters = clusterListingsByZoom(sameBuildingPins, 18);
+assert.equal(sameBuildingClusters.length, 1, 'same-coordinate rooms stay grouped into a building cluster at max zoom');
+assert.equal(sameBuildingClusters[0].hasGeographicSpread, false);
+const clusterHtml = buildClusterPopupHtml(sameBuildingClusters[0].items);
+for (let idx = 1; idx <= 12; idx++) {
+  assert.ok(clusterHtml.includes(`/listings/${19 + idx}`), `cluster popup keeps link for room #${idx}`);
+}
+assert.ok(!clusterHtml.includes('phòng khác tại vị trí này'), 'cluster popup does not hide rooms past 8');
+
+assert.equal(shouldAutoFitMap({
+  hasValidBounds: true,
+  pinCount: 5,
+  isLoading: false,
+  hasUserInteracted: false,
+  fitTriggerKey: 'filter-2',
+  pinsFilterKey: 'filter-1',
+  lastAppliedFitKey: 'filter-1',
+}), false, 'stale pins from filter-1 must not auto-fit or consume filter-2');
+
+assert.equal(shouldAutoFitMap({
+  hasValidBounds: true,
+  pinCount: 5,
+  isLoading: false,
+  hasUserInteracted: false,
+  fitTriggerKey: 'filter-2',
+  pinsFilterKey: 'filter-2',
+  lastAppliedFitKey: 'filter-1',
+}), true, 'fresh pins matching filter-2 must auto-fit cleanly');
+
+assert.equal(shouldAutoFitMap({
+  hasValidBounds: true,
+  pinCount: 5,
+  isLoading: false,
+  hasUserInteracted: true,
+  fitTriggerKey: 'filter-2',
+  pinsFilterKey: 'filter-2',
+  lastAppliedFitKey: 'filter-1',
+}), false, 'user pan/zoom suppresses auto-fit for the active filter');
+
 console.log('PASS: listings catalog controls, functional quick filters, portal RoleGuards, and shared FavoritesContext');

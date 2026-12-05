@@ -1,6 +1,7 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 import {
+  ListingMapPinDto,
   ListingSummaryDto,
   NotificationDto,
   PropertyListing,
@@ -95,6 +96,41 @@ export function mapListingSummaryToCard(item: ListingSummaryDto): PropertyListin
     createdAt: "",
     viewCount: 0,
     isFeatured: item.isFeatured ?? false,
+  };
+}
+
+export function mapMapPinToCard(pin: ListingMapPinDto): PropertyListing {
+  return {
+    id: String(pin.id),
+    roomId: pin.roomId,
+    title: pin.title,
+    description: "",
+    address:
+      joinUniqueAddressParts([pin.addressDetail, pin.wardName, pin.districtName, pin.provinceName]) ||
+      "Chưa cập nhật địa chỉ",
+    ward: pin.wardName ?? "",
+    district: pin.districtName || "",
+    city: pin.provinceName || "",
+    price: pin.price,
+    deposit: 0,
+    area: pin.areaSqm != null ? Number(pin.areaSqm) : null,
+    roomType: pin.roomTypeName || pin.roomType || "Chưa cập nhật",
+    distanceMeters: pin.distanceMeters,
+    status: "Còn trống",
+    images: pin.coverImageUrl ? [pin.coverImageUrl] : [],
+    amenities: [],
+    landlordId: "",
+    landlordName: null,
+    landlordPhone: null,
+    isVerifiedLandlord: false,
+    electricityPrice: null,
+    waterPrice: null,
+    serviceFee: null,
+    latitude: pin.latitude,
+    longitude: pin.longitude,
+    createdAt: "",
+    viewCount: 0,
+    isFeatured: false,
   };
 }
 

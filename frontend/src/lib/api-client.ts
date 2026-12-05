@@ -31,8 +31,11 @@ import {
   UpdateRoomBody,
   SetPropertyTariffsBody,
   ListingSummaryDto,
+  ListingMapPinDto,
   SearchListingsParams,
   SearchListingsDto,
+  SearchMapPinsParams,
+  SearchMapPinsDto,
   ListingImageDto,
   ListingDetailDto,
   PublicListingDetailDto,
@@ -953,34 +956,53 @@ export const catalogsApi = {
 // ============================================================================
 // Listings Module API (/api/v1/listings)
 // ============================================================================
+function buildListingFilterQuery(params?: Omit<SearchListingsParams, "page" | "pageSize">): URLSearchParams {
+  const search = new URLSearchParams();
+  if (params?.propertyType) search.set("propertyType", params.propertyType);
+  if (params?.latitude !== undefined) search.set("latitude", String(params.latitude));
+  if (params?.longitude !== undefined) search.set("longitude", String(params.longitude));
+  if (params?.radiusMeters !== undefined) search.set("radiusMeters", String(params.radiusMeters));
+  if (params?.minPrice !== undefined) search.set("minPrice", String(params.minPrice));
+  if (params?.maxPrice !== undefined) search.set("maxPrice", String(params.maxPrice));
+  if (params?.provinceCode) search.set("provinceCode", params.provinceCode);
+  if (params?.wardCode) search.set("wardCode", params.wardCode);
+  if (params?.keyword?.trim()) search.set("keyword", params.keyword.trim());
+  if (params?.roomType && params.roomType !== "ALL") search.set("roomType", params.roomType);
+  if (params?.occupants !== undefined && params.occupants > 0) search.set("occupants", String(params.occupants));
+  if (params?.minArea !== undefined) search.set("minArea", String(params.minArea));
+  if (params?.maxArea !== undefined) search.set("maxArea", String(params.maxArea));
+  if (params?.amenityIds && params.amenityIds.length > 0) {
+    params.amenityIds.forEach((id) => search.append("amenityIds", String(id)));
+  }
+  return search;
+}
+
 export const listingsApi = {
   deleteListing: async (id: number) => {
     return apiRequest<void>(`/api/v1/listings/${id}`, { method: "DELETE" });
   },
 
   searchListings: async (params?: SearchListingsParams) => {
-    const search = new URLSearchParams();
-    if (params?.propertyType) search.set("propertyType", params.propertyType);
-    if (params?.latitude !== undefined) search.set("latitude", String(params.latitude));
-    if (params?.longitude !== undefined) search.set("longitude", String(params.longitude));
-    if (params?.radiusMeters !== undefined) search.set("radiusMeters", String(params.radiusMeters));
-    if (params?.minPrice !== undefined) search.set("minPrice", String(params.minPrice));
-    if (params?.maxPrice !== undefined) search.set("maxPrice", String(params.maxPrice));
-    if (params?.provinceCode) search.set("provinceCode", params.provinceCode);
-    if (params?.wardCode) search.set("wardCode", params.wardCode);
-    if (params?.keyword?.trim()) search.set("keyword", params.keyword.trim());
-    if (params?.roomType && params.roomType !== "ALL") search.set("roomType", params.roomType);
-    if (params?.occupants !== undefined && params.occupants > 0) search.set("occupants", String(params.occupants));
-    if (params?.minArea !== undefined) search.set("minArea", String(params.minArea));
-    if (params?.maxArea !== undefined) search.set("maxArea", String(params.maxArea));
-    if (params?.amenityIds && params.amenityIds.length > 0) {
-      params.amenityIds.forEach((id) => search.append("amenityIds", String(id)));
-    }
+    const search = buildListingFilterQuery(params);
     if (params?.page) search.set("page", String(params.page));
     if (params?.pageSize) search.set("pageSize", String(params.pageSize));
     const queryString = search.toString();
     return apiRequest<SearchListingsDto>(
       `/api/v1/listings/search${queryString ? `?${queryString}` : ""}`,
+      { method: "GET" }
+    );
+  },
+
+  getMapPins: async (params?: SearchMapPinsParams) => {
+    const search = buildListingFilterQuery(params);
+    if (params?.minLat !== undefined) search.set("minLat", String(params.minLat));
+    if (params?.maxLat !== undefined) search.set("maxLat", String(params.maxLat));
+    if (params?.minLng !== undefined) search.set("minLng", String(params.minLng));
+    if (params?.maxLng !== undefined) search.set("maxLng", String(params.maxLng));
+    if (params?.limit !== undefined) search.set("limit", String(params.limit));
+    const queryString = search.toString();
+    return apiRequest<SearchMapPinsDto>(
+      `/api/v1/listings/map-pins${queryString ? `?${queryString}` : ""}`,
       { method: "GET" }
     );
   },

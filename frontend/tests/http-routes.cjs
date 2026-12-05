@@ -12,7 +12,7 @@ const base = process.env.FRONTEND_TEST_URL || 'http://localhost:3000';
     assert.ok(html.includes('href="/listings"'), `${route}: ordinary listings navigation remains`);
     if (route === '/') {
       assert.ok(html.includes('Tỉnh / Thành phố'), 'home province search remains');
-      assert.ok(html.includes('Khoảng giá'), 'home price filter remains');
+      assert.ok(!html.includes('Loại phòng') && !html.includes('Khoảng giá'), 'home roomType and priceRange filters removed');
       assert.ok(html.includes('Từ khóa tìm kiếm') && html.includes('Tìm phòng'), 'home keyword search remains');
       assert.ok(html.includes('Homestay') && html.includes('Dãy trọ'), 'home property tabs remain');
     }

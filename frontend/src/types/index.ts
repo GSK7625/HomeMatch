@@ -619,6 +619,46 @@ export interface SearchListingsDto {
   totalCount: number;
 }
 
+export interface ListingMapPinDto {
+  id: number;
+  roomId: number;
+  title: string;
+  price: number;
+  coverImageUrl?: string | null;
+  areaSqm?: number | null;
+  roomType?: string | null;
+  roomTypeName?: string | null;
+  addressDetail?: string | null;
+  wardName?: string | null;
+  districtName?: string | null;
+  provinceName?: string | null;
+  latitude: number;
+  longitude: number;
+  distanceMeters?: number | null;
+}
+
+export interface MapViewportBounds {
+  minLat: number;
+  maxLat: number;
+  minLng: number;
+  maxLng: number;
+}
+
+export interface SearchMapPinsParams extends Omit<SearchListingsParams, "page" | "pageSize"> {
+  minLat?: number;
+  maxLat?: number;
+  minLng?: number;
+  maxLng?: number;
+  limit?: number;
+}
+
+export interface SearchMapPinsDto {
+  items: ListingMapPinDto[];
+  totalCount: number | null;
+  limit: number;
+  truncated: boolean;
+}
+
 export interface ListingImageDto {
   id: number;
   imageUrl: string;

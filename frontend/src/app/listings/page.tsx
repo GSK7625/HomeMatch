@@ -1,13 +1,13 @@
 "use client";
 
-import React, { useState, useMemo, useEffect, Suspense } from "react";
+import React, { useState, useMemo, useEffect, useCallback, Suspense } from "react";
 import Link from "next/link";
 import { searchParamsFor } from "@/features/listings/search-params";
 import { useSearchParams } from "next/navigation";
 import { listingsApi, catalogsApi } from "@/lib/api-client";
 import { useAuth } from "@/features/auth/AuthContext";
 import { useFavorites } from "@/features/favorites/FavoritesContext";
-import { PropertyListing, ProvinceDto, WardDto, AmenityDto, RoomTypeDto } from "@/types";
+import { MapViewportBounds, PropertyListing, ProvinceDto, WardDto, AmenityDto, RoomTypeDto } from "@/types";
 import { ListingCard } from "@/features/listings/ListingCard";
 import { useToast } from "@/components/Toast";
 import {
@@ -20,7 +20,7 @@ import {
   Loader2,
   Navigation,
 } from "lucide-react";
-import { cn, mapListingSummaryToCard, normalizeLocationName } from "@/lib/utils";
+import { cn, mapListingSummaryToCard, mapMapPinToCard, normalizeLocationName } from "@/lib/utils";
 import { ListingsInteractiveMap } from "@/components/ListingsInteractiveMap";
 
 const ROOM_TYPE_OPTIONS = [
@@ -51,6 +51,29 @@ function parseAmenityIds(values: string[]): number[] {
   return values.map(Number).filter((id) => Number.isInteger(id) && id > 0);
 }
 
+function resolveRangeBounds(priceRange: string, areaRange: string) {
+  let minPrice: number | undefined;
+  let maxPrice: number | undefined;
+  if (priceRange === "under3") maxPrice = 3000000;
+  else if (priceRange === "3to5") {
+    minPrice = 3000000;
+    maxPrice = 5000000;
+  } else if (priceRange === "5to8") {
+    minPrice = 5000000;
+    maxPrice = 8000000;
+  } else if (priceRange === "over8") minPrice = 8000000;
+
+  let minArea: number | undefined;
+  let maxArea: number | undefined;
+  if (areaRange === "under25") maxArea = 25;
+  else if (areaRange === "25to40") {
+    minArea = 25;
+    maxArea = 40;
+  } else if (areaRange === "over40") minArea = 40;
+
+  return { minPrice, maxPrice, minArea, maxArea };
+}
+
 function ListingsContent() {
   const searchParams = useSearchParams();
   const { user, role } = useAuth();
@@ -60,6 +83,19 @@ function ListingsContent() {
   const [totalCount, setTotalCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [mapResult, setMapResult] = useState<{
+    items: PropertyListing[];
+    totalCount: number | null;
+    truncated: boolean;
+    filterKey: string;
+  }>({
+    items: [],
+    totalCount: null,
+    truncated: false,
+    filterKey: "",
+  });
+  const [isLoadingMap, setIsLoadingMap] = useState(false);
+  const [mapViewport, setMapViewport] = useState<MapViewportBounds | null>(null);
 
   const [provinces, setProvinces] = useState<ProvinceDto[]>([]);
   const [wards, setWards] = useState<WardDto[]>([]);
@@ -182,10 +218,52 @@ function ListingsContent() {
     if (!navigator.geolocation) { showToast("Trình duyệt không hỗ trợ định vị.", "error"); return; }
     showToast("Đang lấy vị trí...", "info");
     navigator.geolocation.getCurrentPosition(({ coords }) => {
-      setUserCoords({ lat: coords.latitude, lng: coords.longitude }); setShowMap(true); setPage(1);
+      setUserCoords({ lat: coords.latitude, lng: coords.longitude });
+      setMapViewport(null);
+      setShowMap(true);
+      setPage(1);
     }, () => showToast("Không lấy được vị trí. Hãy cấp quyền và thử lại.", "error"),
     { timeout: 10000, enableHighAccuracy: true });
   };
+
+  const mapFilterKey = useMemo(
+    () =>
+      JSON.stringify({
+        debouncedKeyword,
+        propertyType,
+        lat: userCoords?.lat ?? null,
+        lng: userCoords?.lng ?? null,
+        radiusMeters,
+        provinceCode,
+        wardCode,
+        priceRange,
+        areaRange,
+        selectedRoomType,
+        occupants,
+        amenities: selectedAmenityIds,
+      }),
+    [
+      debouncedKeyword,
+      propertyType,
+      userCoords,
+      radiusMeters,
+      provinceCode,
+      wardCode,
+      priceRange,
+      areaRange,
+      selectedRoomType,
+      occupants,
+      selectedAmenityIds,
+    ]
+  );
+
+  useEffect(() => {
+    setMapViewport(null);
+  }, [mapFilterKey]);
+
+  const handleMapBoundsChange = useCallback((bounds: MapViewportBounds) => {
+    setMapViewport(bounds);
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -193,24 +271,7 @@ function ListingsContent() {
       setIsLoading(true);
       setErrorMsg(null);
 
-      let minPrice: number | undefined;
-      let maxPrice: number | undefined;
-      if (priceRange === "under3") maxPrice = 3000000;
-      else if (priceRange === "3to5") {
-        minPrice = 3000000;
-        maxPrice = 5000000;
-      } else if (priceRange === "5to8") {
-        minPrice = 5000000;
-        maxPrice = 8000000;
-      } else if (priceRange === "over8") minPrice = 8000000;
-
-      let minArea: number | undefined;
-      let maxArea: number | undefined;
-      if (areaRange === "under25") maxArea = 25;
-      else if (areaRange === "25to40") {
-        minArea = 25;
-        maxArea = 40;
-      } else if (areaRange === "over40") minArea = 40;
+      const { minPrice, maxPrice, minArea, maxArea } = resolveRangeBounds(priceRange, areaRange);
 
       try {
         const searchRes = await listingsApi.searchListings({
@@ -263,6 +324,87 @@ function ListingsContent() {
     occupants,
     selectedAmenityIds,
     page,
+  ]);
+
+  useEffect(() => {
+    if (!showMap) return;
+    let isMounted = true;
+    const requestFilterKey = mapFilterKey;
+    const { minPrice, maxPrice, minArea, maxArea } = resolveRangeBounds(priceRange, areaRange);
+
+    const timer = setTimeout(async () => {
+      setIsLoadingMap(true);
+      try {
+        const res = await listingsApi.getMapPins({
+          keyword: debouncedKeyword || undefined,
+          propertyType: propertyType || undefined,
+          latitude: userCoords?.lat,
+          longitude: userCoords?.lng,
+          radiusMeters: userCoords ? radiusMeters : undefined,
+          provinceCode: provinceCode || undefined,
+          wardCode: wardCode || undefined,
+          minPrice,
+          maxPrice,
+          minArea,
+          maxArea,
+          roomType: selectedRoomType || undefined,
+          occupants: occupants > 0 ? occupants : undefined,
+          amenityIds: selectedAmenityIds.length > 0 ? selectedAmenityIds : undefined,
+          minLat: mapViewport?.minLat,
+          maxLat: mapViewport?.maxLat,
+          minLng: mapViewport?.minLng,
+          maxLng: mapViewport?.maxLng,
+          limit: 200,
+        });
+
+        if (!isMounted) return;
+        if (res.isSuccess && res.data) {
+          setMapResult({
+            items: res.data.items.map(mapMapPinToCard),
+            totalCount: res.data.totalCount,
+            truncated: res.data.truncated,
+            filterKey: requestFilterKey,
+          });
+        } else {
+          setMapResult({
+            items: [],
+            totalCount: 0,
+            truncated: false,
+            filterKey: requestFilterKey,
+          });
+        }
+      } catch {
+        if (!isMounted) return;
+        setMapResult({
+          items: [],
+          totalCount: 0,
+          truncated: false,
+          filterKey: requestFilterKey,
+        });
+      } finally {
+        if (isMounted) setIsLoadingMap(false);
+      }
+    }, mapViewport ? 250 : 0);
+
+    return () => {
+      isMounted = false;
+      clearTimeout(timer);
+    };
+  }, [
+    showMap,
+    mapFilterKey,
+    mapViewport,
+    debouncedKeyword,
+    propertyType,
+    userCoords,
+    radiusMeters,
+    provinceCode,
+    wardCode,
+    priceRange,
+    areaRange,
+    selectedRoomType,
+    occupants,
+    selectedAmenityIds,
   ]);
 
   useEffect(() => {
@@ -590,6 +732,9 @@ function ListingsContent() {
           <button
             onClick={() => {
               const next = !showMap;
+              if (!next) {
+                setMapViewport(null);
+              }
               setShowMap(next);
               if (next) {
                 setTimeout(() => {
@@ -714,13 +859,18 @@ function ListingsContent() {
         {/* Listings Result View */}
         <div className="lg:col-span-3 space-y-6">
           {/* Real Interactive PostGIS Leaflet Map */}
-          {showMap && !isLoading && !errorMsg && (
+          {showMap && !errorMsg && (
             <div id="listings-map-section" className="scroll-mt-24 animate-in fade-in duration-200">
               <ListingsInteractiveMap
-                listings={listings}
-                totalCount={totalCount}
+                listings={mapResult.items}
+                totalCount={mapResult.totalCount}
+                truncated={mapResult.truncated}
+                isLoading={isLoadingMap}
                 userLocation={userCoords}
                 radiusMeters={userCoords ? radiusMeters : undefined}
+                fitTriggerKey={mapFilterKey}
+                pinsFilterKey={mapResult.filterKey}
+                onBoundsChange={handleMapBoundsChange}
                 onLocateMe={handleNearMe}
               />
             </div>

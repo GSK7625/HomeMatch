@@ -128,7 +128,7 @@ public static class IdentityModuleExtensions
         });
 
         services.AddAuthorization();
-        services.AddIdentityRateLimiting();
+        services.AddIdentityRateLimiting(configuration);
 
         // 4. Register Infrastructure Services & Repositories
         services.Configure<EmailSettings>(options =>

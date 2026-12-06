@@ -17,6 +17,7 @@ using HomeMatch.Modules.Properties.Infrastructure.Persistence;
 using HomeMatch.Modules.Properties.Infrastructure.Persistence.Seed;
 using HomeMatch.Modules.Viewings;
 using HomeMatch.Modules.Viewings.Infrastructure.Persistence;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
 
@@ -105,9 +106,18 @@ builder.Services
     .AddBillingModule(builder.Configuration)
     .AddNotificationsModule(builder.Configuration);
 
+// 3.5 Forwarded Headers (Nginx / Docker bridge & Cloudflare)
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
 var app = builder.Build();
 
 // 4. HTTP Pipeline & Middlewares
+app.UseForwardedHeaders();
 app.UseTraceId();
 app.UseCustomExceptionHandling();
 

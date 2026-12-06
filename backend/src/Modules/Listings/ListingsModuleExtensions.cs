@@ -11,6 +11,7 @@ using HomeMatch.Modules.Listings.Application.Features.Listings.GetMyListings;
 using HomeMatch.Modules.Listings.Application.Features.Listings.GetPublicListingById;
 using HomeMatch.Modules.Listings.Application.Features.Listings.GetPublicListings;
 using HomeMatch.Modules.Listings.Application.Features.Listings.SearchListings;
+using HomeMatch.Modules.Listings.Application.Features.Listings.SearchMapPins;
 using HomeMatch.Modules.Listings.Application.Features.Listings.HideListing;
 using HomeMatch.Modules.Listings.Application.Features.Listings.SubmitListing;
 using HomeMatch.Modules.Listings.Application.Features.Moderation.AdminHideListing;
@@ -92,6 +93,7 @@ public static class ListingsModuleExtensions
         services.AddScoped<HideListingHandler>();
         services.AddScoped<GetPublicListingsHandler>();
         services.AddScoped<SearchListingsHandler>();
+        services.AddScoped<SearchMapPinsHandler>();
         services.AddScoped<GetPublicListingByIdHandler>();
         services.AddScoped<CompareRoomsHandler>();
         services.AddScoped<GetMyListingsHandler>();

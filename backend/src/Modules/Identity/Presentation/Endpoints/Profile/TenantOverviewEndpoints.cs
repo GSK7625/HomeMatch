@@ -13,7 +13,9 @@ public static class TenantOverviewEndpoints
 {
     public static IEndpointRouteBuilder MapTenantOverviewEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        var group = endpoints.MapGroup("/tenant").RequireAuthorization().WithTags("Tenant Overview");
+        var group = endpoints.MapGroup("/tenant")
+            .RequireAuthorization(policy => policy.RequireAuthenticatedUser().RequireRole("Tenant"))
+            .WithTags("Tenant Overview");
 
         // 1. Mục 3.4.1: Xem dashboard tìm phòng (GET /api/v1/identity/tenant/dashboard)
         group.MapGet("/dashboard", async (

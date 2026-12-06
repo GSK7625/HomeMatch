@@ -62,6 +62,7 @@ public static class ViewingAppointmentEndpoints
                 ApiResponse.Success(result.Value));
         })
         .WithName("BookViewingAppointment")
+        .RequireAuthorization(policy => policy.RequireAuthenticatedUser().RequireRole("Tenant"))
         .WithSummary("Đặt lịch xem phòng mới (Dành cho Người thuê)")
         .Produces<ApiResponse<ViewingAppointmentDto>>(StatusCodes.Status201Created)
         .Produces<ApiResponse<ViewingAppointmentDto>>(StatusCodes.Status400BadRequest)

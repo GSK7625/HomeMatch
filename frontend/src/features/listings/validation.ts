@@ -13,8 +13,8 @@ export function validateViewing(phone: string, date: string, time: string, now =
 
 export function listingMoneyErrors(price: number, deposit: number) {
   return {
-    price: !Number.isFinite(price) || price <= 0 ? "Giá thuê phải lớn hơn 0." : "",
-    deposit: !Number.isFinite(deposit) || deposit < 0 ? "Tiền đặt cọc không được âm." : "",
+    price: !Number.isSafeInteger(price) || price <= 0 ? "Giá thuê phải là số nguyên dương." : "",
+    deposit: !Number.isSafeInteger(deposit) || deposit < 0 ? "Tiền đặt cọc phải là số nguyên không âm." : "",
   };
 }
 

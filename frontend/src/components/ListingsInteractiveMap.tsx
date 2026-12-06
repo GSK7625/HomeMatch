@@ -8,7 +8,9 @@ import {
   buildClusterPopupHtml,
   clusterListingsByZoom,
   escapeMapHtml,
+  findClusterForPopupSelection,
   formatShortPinPrice,
+  MapPopupSelection,
   shouldAutoFitMap,
 } from "@/features/listings/map-clustering";
 import { getListingDetailPath } from "@/lib/utils";
@@ -111,6 +113,11 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
   const hasUserInteractedRef = useRef(false);
   const lastSeenFilterKeyRef = useRef<string | number>(fitTriggerKey);
   const lastAppliedFitKeyRef = useRef<string | number | null>(null);
+  const isLoadingRef = useRef(isLoading);
+  isLoadingRef.current = isLoading;
+  const activeListingCountRef = useRef(0);
+  const openPopupSelectionRef = useRef<MapPopupSelection | null>(null);
+  const isRebuildingMarkersRef = useRef(false);
 
   const [isMapReady, setIsMapReady] = useState(false);
   const [currentZoom, setCurrentZoom] = useState<number>(13);
@@ -270,6 +277,7 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
       hasUserInteractedRef.current = false;
     }
 
+    isRebuildingMarkersRef.current = true;
     try {
       markersGroup.clearLayers();
       const bounds = LModule.latLngBounds([]);
@@ -300,7 +308,21 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
       // 2. Cluster and render markers according to current zoom
       const zoom = currentZoom;
       const clusters = clusterListingsByZoom(listings, zoom);
+      const popupMarkersByClusterKey = new Map<string, L.Marker>();
       let validCount = 0;
+
+      const bindSelectablePopup = (marker: L.Marker, selection: MapPopupSelection, clusterKey: string) => {
+        marker.on("popupopen", () => {
+          hasUserInteractedRef.current = true;
+          openPopupSelectionRef.current = selection;
+        });
+        marker.on("popupclose", () => {
+          if (!isRebuildingMarkersRef.current) {
+            openPopupSelectionRef.current = null;
+          }
+        });
+        popupMarkersByClusterKey.set(clusterKey, marker);
+      };
 
       clusters.forEach((cluster) => {
         validCount += cluster.items.length;
@@ -324,7 +346,7 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
             popupAnchor: [0, -32],
           });
 
-          LModule
+          const singleMarker = LModule
             .marker([cluster.latitude, cluster.longitude], { icon: priceIcon })
             .bindPopup(buildSinglePopupHtml(listing), {
               maxWidth: 240,
@@ -332,8 +354,9 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
               autoPanPadding: [12, 12],
               closeButton: true,
               className: "hm-leaflet-popup",
-            })
-            .addTo(markersGroup);
+            });
+          bindSelectablePopup(singleMarker, { type: "single", listingId: listing.id }, cluster.key);
+          singleMarker.addTo(markersGroup);
           return;
         }
 
@@ -367,19 +390,39 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
             closeButton: true,
             className: "hm-leaflet-popup",
           });
+          bindSelectablePopup(
+            marker,
+            {
+              type: "cluster",
+              clusterKey: cluster.key,
+              itemIds: cluster.items.map((item) => item.id),
+            },
+            cluster.key
+          );
         }
 
         marker.addTo(markersGroup);
       });
 
+      if (openPopupSelectionRef.current) {
+        const matchedCluster = findClusterForPopupSelection(clusters, openPopupSelectionRef.current);
+        const matchedMarker = matchedCluster ? popupMarkersByClusterKey.get(matchedCluster.key) : undefined;
+        if (matchedMarker) {
+          matchedMarker.openPopup();
+        } else {
+          openPopupSelectionRef.current = null;
+        }
+      }
+
       lastBoundsRef.current = bounds;
+      activeListingCountRef.current = validCount;
       setActiveListingCount(validCount);
 
       if (
         shouldAutoFitMap({
           hasValidBounds: bounds.isValid(),
           pinCount: validCount,
-          isLoading,
+          isLoading: isLoadingRef.current,
           hasUserInteracted: hasUserInteractedRef.current,
           fitTriggerKey,
           pinsFilterKey,
@@ -391,8 +434,30 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
       }
     } catch (err) {
       console.warn("Could not update map markers", err);
+    } finally {
+      isRebuildingMarkersRef.current = false;
     }
-  }, [isMapReady, listings, userLocation, radiusMeters, currentZoom, isLoading, fitTriggerKey, pinsFilterKey, fitBoundsSilently]);
+  }, [isMapReady, listings, userLocation, radiusMeters, currentZoom, fitTriggerKey, pinsFilterKey, fitBoundsSilently]);
+
+  // Hook 2b: Apply pending auto-fit once loading finishes without tearing down markers/popups
+  useEffect(() => {
+    const bounds = lastBoundsRef.current;
+    if (!isMapReady || !bounds) return;
+    if (
+      shouldAutoFitMap({
+        hasValidBounds: bounds.isValid(),
+        pinCount: activeListingCountRef.current,
+        isLoading,
+        hasUserInteracted: hasUserInteractedRef.current,
+        fitTriggerKey,
+        pinsFilterKey,
+        lastAppliedFitKey: lastAppliedFitKeyRef.current,
+      })
+    ) {
+      lastAppliedFitKeyRef.current = fitTriggerKey;
+      fitBoundsSilently(bounds);
+    }
+  }, [isMapReady, isLoading, fitTriggerKey, pinsFilterKey, fitBoundsSilently]);
 
   // Hook 3: Center on user location when GPS coordinates change
   useEffect(() => {

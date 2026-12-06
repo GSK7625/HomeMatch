@@ -883,7 +883,7 @@ function LandlordListingsPageContent() {
                 <input
                   type="number"
                   required
-                  step="any"
+                  step={1}
                   min={1}
                   value={editPrice}
                   onChange={(e) => setEditPrice(Number(e.target.value))}
@@ -898,7 +898,7 @@ function LandlordListingsPageContent() {
                 <input
                   type="number"
                   required
-                  step="any"
+                  step={1}
                   min={0}
                   value={editDeposit}
                   onChange={(e) => setEditDeposit(Number(e.target.value))}
@@ -1080,7 +1080,7 @@ function LandlordListingsPageContent() {
                 <input
                   type="number"
                   required
-                  step="any"
+                  step={1}
                   min={1}
                   value={price}
                   onChange={(e) => setPrice(Number(e.target.value))}
@@ -1096,7 +1096,7 @@ function LandlordListingsPageContent() {
                 <input
                   type="number"
                   required
-                  step="any"
+                  step={1}
                   min={0}
                   value={deposit}
                   onChange={(e) => setDeposit(Number(e.target.value))}

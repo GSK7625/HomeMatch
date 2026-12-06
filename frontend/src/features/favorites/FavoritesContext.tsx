@@ -40,6 +40,12 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
   const loadedKeyRef = useRef<string | null>(null);
   const inFlightRef = useRef<{ key: string; promise: Promise<void> } | null>(null);
   const requestVersionRef = useRef(0);
+  const mutationEpochRef = useRef(0);
+  const pendingMutationsRef = useRef<Map<string, boolean>>(new Map());
+  const pendingIdsOverrideRef = useRef<string[] | null>(null);
+  const savedItemsRef = useRef<SavedListingDto[]>([]);
+
+  savedItemsRef.current = savedItems;
 
   const accountKey =
     !authLoading && user && role === "Tenant" && getStoredToken()
@@ -51,6 +57,8 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
       if (!accountKey) {
         loadedKeyRef.current = null;
         inFlightRef.current = null;
+        pendingMutationsRef.current.clear();
+        pendingIdsOverrideRef.current = null;
         setSavedItems([]);
         setSavedIdList([]);
         setNeedsDetailSync(false);
@@ -68,6 +76,9 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
       }
 
       const version = ++requestVersionRef.current;
+      const startMutationEpoch = mutationEpochRef.current;
+      pendingMutationsRef.current.clear();
+      pendingIdsOverrideRef.current = null;
       const targetKey = accountKey;
       setLoading(true);
       setError(null);
@@ -78,9 +89,47 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
           if (requestVersionRef.current !== version) return;
           if (res.isSuccess && Array.isArray(res.data)) {
             loadedKeyRef.current = targetKey;
-            setSavedItems(res.data);
-            setSavedIdList(res.data.map((item) => String(item.listingId)));
-            setNeedsDetailSync(false);
+            if (mutationEpochRef.current === startMutationEpoch) {
+              setSavedItems(res.data);
+              setSavedIdList(res.data.map((item) => String(item.listingId)));
+              setNeedsDetailSync(false);
+            } else {
+              const previousById = new Map(
+                savedItemsRef.current.map((item) => [String(item.listingId), item])
+              );
+              const fetchedById = new Map(
+                res.data.map((item) => [String(item.listingId), item])
+              );
+              let nextIds =
+                pendingIdsOverrideRef.current !== null
+                  ? [...pendingIdsOverrideRef.current]
+                  : res.data.map((item) => String(item.listingId));
+
+              for (const [id, isFav] of pendingMutationsRef.current.entries()) {
+                if (isFav) {
+                  if (!nextIds.includes(id)) nextIds.push(id);
+                } else {
+                  nextIds = nextIds.filter((existingId) => existingId !== id);
+                }
+              }
+
+              const nextItems: SavedListingDto[] = [];
+              let missingDetails = false;
+              for (const id of nextIds) {
+                const item = fetchedById.get(id) ?? previousById.get(id);
+                if (item) {
+                  nextItems.push(item);
+                } else {
+                  missingDetails = true;
+                }
+              }
+
+              pendingMutationsRef.current.clear();
+              pendingIdsOverrideRef.current = null;
+              setSavedItems(nextItems);
+              setSavedIdList(nextIds);
+              setNeedsDetailSync(missingDetails);
+            }
             setError(null);
           } else {
             setError(res.error?.message || "Không thể tải danh sách tin đã lưu.");
@@ -89,7 +138,7 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
           if (requestVersionRef.current !== version) return;
           setError("Lỗi kết nối máy chủ khi tải danh sách tin đã lưu.");
         } finally {
-          if (inFlightRef.current?.key === targetKey) {
+          if (requestVersionRef.current === version && inFlightRef.current?.key === targetKey) {
             inFlightRef.current = null;
           }
           if (requestVersionRef.current === version) {
@@ -110,6 +159,8 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
       requestVersionRef.current++;
       loadedKeyRef.current = null;
       inFlightRef.current = null;
+      pendingMutationsRef.current.clear();
+      pendingIdsOverrideRef.current = null;
       setSavedItems([]);
       setSavedIdList([]);
       setNeedsDetailSync(false);
@@ -130,15 +181,20 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
       const detail = (e as CustomEvent<{ id?: string; isFavorite?: boolean; ids?: string[] }>).detail;
       if (Array.isArray(detail?.ids)) {
         const nextIds = [...new Set(detail.ids.map(String))];
+        mutationEpochRef.current += 1;
+        pendingIdsOverrideRef.current = nextIds;
+        pendingMutationsRef.current.clear();
         setSavedIdList(nextIds);
         setSavedItems((prev) => prev.filter((item) => nextIds.includes(String(item.listingId))));
         return;
       }
       if (detail?.id && typeof detail?.isFavorite === "boolean") {
         const targetId = String(detail.id);
+        mutationEpochRef.current += 1;
+        pendingMutationsRef.current.set(targetId, detail.isFavorite);
         if (detail.isFavorite) {
           setSavedIdList((prev) => (prev.includes(targetId) ? prev : [...prev, targetId]));
-          setNeedsDetailSync((prev) => prev || !savedItems.some((item) => String(item.listingId) === targetId));
+          setNeedsDetailSync((prev) => prev || !savedItemsRef.current.some((item) => String(item.listingId) === targetId));
         } else {
           setSavedIdList((prev) => prev.filter((id) => id !== targetId));
           setSavedItems((prev) => prev.filter((item) => String(item.listingId) !== targetId));
@@ -150,7 +206,7 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
     return () => {
       window.removeEventListener("homematch:favorites-updated", handleFavUpdated);
     };
-  }, [accountKey, savedItems]);
+  }, [accountKey]);
 
   const savedIds = useMemo(() => new Set(savedIdList), [savedIdList]);
 

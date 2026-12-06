@@ -19,6 +19,49 @@ export interface AutoFitCheckInput {
   lastAppliedFitKey: string | number | null;
 }
 
+export type MapPopupSelection =
+  | { type: "single"; listingId: string }
+  | { type: "cluster"; clusterKey: string; itemIds: string[] };
+
+export function findClusterForPopupSelection(
+  clusters: MapClusterItem[],
+  selection: MapPopupSelection | null
+): MapClusterItem | null {
+  if (!selection || clusters.length === 0) {
+    return null;
+  }
+
+  if (selection.type === "single") {
+    const exactSingle = clusters.find(
+      (cluster) => cluster.items.length === 1 && cluster.items[0].id === selection.listingId
+    );
+    if (exactSingle) return exactSingle;
+    return (
+      clusters.find((cluster) =>
+        cluster.items.some((item) => item.id === selection.listingId)
+      ) ?? null
+    );
+  }
+
+  const exactCluster = clusters.find((cluster) => cluster.key === selection.clusterKey);
+  if (exactCluster) return exactCluster;
+
+  const targetIds = new Set(selection.itemIds);
+  let bestCluster: MapClusterItem | null = null;
+  let bestOverlap = 0;
+  for (const cluster of clusters) {
+    let overlap = 0;
+    for (const item of cluster.items) {
+      if (targetIds.has(item.id)) overlap += 1;
+    }
+    if (overlap > bestOverlap) {
+      bestOverlap = overlap;
+      bestCluster = cluster;
+    }
+  }
+  return bestCluster;
+}
+
 export function escapeMapHtml(str: string): string {
   return str
     .replace(/&/g, "&amp;")

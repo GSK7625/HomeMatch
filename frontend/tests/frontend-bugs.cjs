@@ -29,6 +29,12 @@ assert.ok(listingMoneyErrors(-100, -1).deposit);
 assert.ok(listingMoneyErrors(NaN, Infinity).price);
 assert.equal(listingMoneyErrors(1, 0).price, '');
 assert.equal(listingMoneyErrors(1, 0).deposit, '');
+assert.ok(listingMoneyErrors(3000000.5, 0).price, 'fractional price must be rejected');
+assert.ok(listingMoneyErrors(3000000, 0.5).deposit, 'fractional deposit must be rejected');
+assert.ok(listingMoneyErrors(Number.MAX_SAFE_INTEGER + 1, 0).price, 'unsafe integer price must be rejected');
+assert.equal(listingMoneyErrors(3000000, 0).price, '');
+const landlordListingsSource = fs.readFileSync(path.join(__dirname, '../src/app/landlord/listings/page.tsx'), 'utf8');
+assert.ok(!landlordListingsSource.includes('step="any"'), 'landlord listing money inputs must use integer step={1}');
 assert.deepEqual(Array.from(selectedCatalogIds([1, 1, 2, 99], [{ id: 1 }, { id: 2 }])), [1, 2]);
 assert.deepEqual(Array.from(selectedCatalogIds([], [{ id: 1 }])), []);
 
@@ -206,7 +212,7 @@ const homeMarkup = renderToStaticMarkup(React.createElement(HomePage));
 assert.ok(homeMarkup.includes('Từ khóa tìm kiếm') && homeMarkup.includes('Tỉnh / Thành phố'), 'home search bar keeps keyword and province');
 assert.ok(!homeMarkup.includes('Loại phòng') && !homeMarkup.includes('Khoảng giá'), 'home search bar excludes room type and price range');
 
-const { clusterListingsByZoom, buildClusterPopupHtml, shouldAutoFitMap } = load('features/listings/map-clustering.ts', {
+const { clusterListingsByZoom, buildClusterPopupHtml, shouldAutoFitMap, findClusterForPopupSelection } = load('features/listings/map-clustering.ts', {
   '@/lib/utils': { getListingDetailPath },
 });
 const nearbyPins = [
@@ -263,6 +269,17 @@ assert.equal(shouldAutoFitMap({
   pinsFilterKey: 'filter-2',
   lastAppliedFitKey: 'filter-1',
 }), false, 'user pan/zoom suppresses auto-fit for the active filter');
+
+const matchedSingle = findClusterForPopupSelection(zoomedOutClusters, { type: 'single', listingId: '12' });
+assert.equal(matchedSingle?.items[0].id, '12', 'single pin popup selection matches reloaded single pin');
+const matchedInCluster = findClusterForPopupSelection(zoomedOutClusters, { type: 'single', listingId: '10' });
+assert.ok(matchedInCluster && matchedInCluster.items.some(i => i.id === '10'), 'single pin selection resolves cluster fallback if grouped');
+const matchedCluster = findClusterForPopupSelection(sameBuildingClusters, {
+  type: 'cluster',
+  clusterKey: 'stale-key',
+  itemIds: ['21', '22'],
+});
+assert.equal(matchedCluster?.key, sameBuildingClusters[0].key, 'cluster popup selection matches overlapping listing IDs');
 
 console.log('PASS: listings catalog controls, functional quick filters, portal RoleGuards, and shared FavoritesContext');
 
@@ -478,6 +495,323 @@ console.log('PASS: listings catalog controls, functional quick filters, portal R
   assert.ok(serverErrHtml.includes('Thử lại'), 'server 500 error exposes retry button');
 
   console.log('PASS: ListingDetailPage single-fetch history.replaceState normalization and preview NETWORK_ERROR/500 handling');
+
+  // FavoritesContext delayed GET response must preserve save/unsave mutations made while GET was in-flight
+  {
+    let favStateValues = [];
+    let favStateIndex = 0;
+    let favRefValues = [];
+    let favRefIndex = 0;
+    let favMemoValues = [];
+    let favMemoIndex = 0;
+    let favPendingEffects = [];
+    let favPrevEffectDeps = [];
+    const favListeners = new Map();
+    const favWindow = {
+      addEventListener: (name, fn) => {
+        if (!favListeners.has(name)) favListeners.set(name, new Set());
+        favListeners.get(name).add(fn);
+      },
+      removeEventListener: (name, fn) => {
+        favListeners.get(name)?.delete(fn);
+      },
+      dispatchEvent: (evt) => {
+        for (const fn of favListeners.get(evt.type) || []) fn(evt);
+        return true;
+      },
+    };
+    class MockCustomEvent {
+      constructor(type, init = {}) {
+        this.type = type;
+        this.detail = init.detail;
+      }
+    }
+
+    let resolveDelayedGet;
+    const delayedGetPromise = new Promise((resolve) => {
+      resolveDelayedGet = resolve;
+    });
+
+    const { FavoritesProvider: RaceFavoritesProvider, useFavorites: useRaceFavorites } = load(
+      'features/favorites/FavoritesContext.tsx',
+      {
+        react: {
+          ...React,
+          useState: (initial) => {
+            const idx = favStateIndex++;
+            if (!(idx in favStateValues)) {
+              favStateValues[idx] = typeof initial === 'function' ? initial() : initial;
+            }
+            return [
+              favStateValues[idx],
+              (next) => {
+                favStateValues[idx] = typeof next === 'function' ? next(favStateValues[idx]) : next;
+              },
+            ];
+          },
+          useRef: (initial) => {
+            const idx = favRefIndex++;
+            if (!(idx in favRefValues)) favRefValues[idx] = { current: initial };
+            return favRefValues[idx];
+          },
+          useEffect: (effect, deps) => {
+            favPendingEffects.push({ idx: favPendingEffects.length, effect, deps });
+          },
+          useCallback: (fn) => fn,
+          useMemo: (fn, deps) => {
+            const idx = favMemoIndex++;
+            const prev = favMemoValues[idx];
+            const changed = !prev || !deps || deps.length !== prev.deps.length || deps.some((d, i) => !Object.is(d, prev.deps[i]));
+            if (changed) favMemoValues[idx] = { value: fn(), deps };
+            return favMemoValues[idx].value;
+          },
+        },
+        '@/features/auth/AuthContext': {
+          useAuth: () => ({ user: { accountId: 'tenant-race' }, role: 'Tenant', isLoading: false }),
+        },
+        '@/lib/api-client': {
+          getStoredToken: () => 'token-race',
+          listingsApi: { getSavedListings: () => delayedGetPromise },
+        },
+      },
+      { window: favWindow, CustomEvent: MockCustomEvent }
+    );
+
+    let capturedFavCtx = null;
+    function renderFav() {
+      favStateIndex = 0;
+      favRefIndex = 0;
+      favMemoIndex = 0;
+      favPendingEffects = [];
+      renderToStaticMarkup(
+        React.createElement(
+          RaceFavoritesProvider,
+          null,
+          React.createElement(() => {
+            capturedFavCtx = useRaceFavorites();
+            return null;
+          })
+        )
+      );
+      const toRun = [];
+      for (const item of favPendingEffects) {
+        const prev = favPrevEffectDeps[item.idx];
+        const changed = !prev || !item.deps || item.deps.length !== prev.length || item.deps.some((d, i) => !Object.is(d, prev[i]));
+        favPrevEffectDeps[item.idx] = item.deps;
+        if (changed) toRun.push(item.effect);
+      }
+      for (const eff of toRun) eff();
+    }
+
+    // 1. Mount triggers in-flight GET
+    renderFav();
+    // 2. User saves listing 42 and unsaves listing 10 while GET is still pending
+    favWindow.dispatchEvent(new MockCustomEvent('homematch:favorites-updated', { detail: { id: '42', isFavorite: true } }));
+    favWindow.dispatchEvent(new MockCustomEvent('homematch:favorites-updated', { detail: { id: '10', isFavorite: false } }));
+    renderFav();
+    assert.ok(capturedFavCtx.savedIds.has('42'), 'listing 42 saved optimistically while GET is in-flight');
+
+    // 3. Delayed GET returns stale snapshot [10, 77] (without 42, still with 10)
+    resolveDelayedGet({
+      isSuccess: true,
+      data: [
+        { listingId: 10, createdAt: '2026-12-01T00:00:00Z', listing: { id: 10, title: 'Old 10', price: 3000000 } },
+        { listingId: 77, createdAt: '2026-12-01T00:00:00Z', listing: { id: 77, title: 'Kept 77', price: 3200000 } },
+      ],
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    renderFav();
+
+    assert.ok(capturedFavCtx.savedIds.has('42'), 'delayed GET must not revert listing 42 saved during in-flight request');
+    assert.ok(!capturedFavCtx.savedIds.has('10'), 'delayed GET must not resurrect listing 10 unsaved during in-flight request');
+    assert.ok(capturedFavCtx.savedIds.has('77'), 'delayed GET keeps unaffected saved items like 77');
+    assert.equal(capturedFavCtx.needsDetailSync, true, 'marks needsDetailSync when newly saved item lacks full detail DTO');
+  }
+
+  // ListingsInteractiveMap: isLoading change must not clear markers, and open popup persists across listings reload
+  {
+    let mapStateValues = [];
+    let mapStateIndex = 0;
+    let mapRefValues = [];
+    let mapRefIndex = 0;
+    let mapMemoValues = [];
+    let mapMemoIndex = 0;
+    let mapCallbackValues = [];
+    let mapCallbackIndex = 0;
+    let mapPendingEffects = [];
+    let mapPrevEffectDeps = [];
+    let clearLayersCount = 0;
+    let createdMarkers = [];
+
+    const mockMapInstance = {
+      setView: () => mockMapInstance,
+      on: () => mockMapInstance,
+      getZoom: () => 13,
+      getBounds: () => ({
+        isValid: () => true,
+        getSouth: () => 20.9,
+        getNorth: () => 21.1,
+        getWest: () => 105.7,
+        getEast: () => 105.9,
+      }),
+      invalidateSize: () => {},
+      fitBounds: () => {},
+      stop: () => {},
+      off: () => {},
+      remove: () => {},
+    };
+    const mockLayerGroup = {
+      addTo: () => mockLayerGroup,
+      clearLayers: () => {
+        clearLayersCount++;
+        for (const m of createdMarkers) m.fire('popupclose');
+      },
+    };
+    const mockLeaflet = {
+      map: () => mockMapInstance,
+      tileLayer: () => ({ addTo: () => ({}) }),
+      layerGroup: () => mockLayerGroup,
+      latLngBounds: (pts = []) => {
+        const list = [...pts];
+        return {
+          extend: (p) => list.push(p),
+          isValid: () => list.length > 0,
+        };
+      },
+      divIcon: (opts) => opts,
+      circle: () => ({ addTo: () => ({}) }),
+      marker: (coords, opts) => {
+        const handlers = new Map();
+        const m = {
+          coords,
+          opts,
+          popupOpenCount: 0,
+          bindTooltip: () => m,
+          bindPopup: () => m,
+          addTo: () => m,
+          on: (evt, fn) => {
+            if (!handlers.has(evt)) handlers.set(evt, []);
+            handlers.get(evt).push(fn);
+            return m;
+          },
+          fire: (evt) => {
+            for (const fn of handlers.get(evt) || []) fn();
+          },
+          openPopup: () => {
+            m.popupOpenCount++;
+            m.fire('popupopen');
+          },
+        };
+        createdMarkers.push(m);
+        return m;
+      },
+    };
+
+    const { ListingsInteractiveMap } = load(
+      'components/ListingsInteractiveMap.tsx',
+      {
+        react: {
+          ...React,
+          useState: (initial) => {
+            const idx = mapStateIndex++;
+            if (!(idx in mapStateValues)) mapStateValues[idx] = typeof initial === 'function' ? initial() : initial;
+            return [
+              mapStateValues[idx],
+              (next) => {
+                mapStateValues[idx] = typeof next === 'function' ? next(mapStateValues[idx]) : next;
+              },
+            ];
+          },
+          useRef: (initial) => {
+            const idx = mapRefIndex++;
+            if (!(idx in mapRefValues)) mapRefValues[idx] = { current: initial };
+            return mapRefValues[idx];
+          },
+          useEffect: (effect, deps) => {
+            mapPendingEffects.push({ idx: mapPendingEffects.length, effect, deps });
+          },
+          useCallback: (fn, deps) => {
+            const idx = mapCallbackIndex++;
+            const prev = mapCallbackValues[idx];
+            const changed = !prev || !deps || deps.length !== prev.deps.length || deps.some((d, i) => !Object.is(d, prev.deps[i]));
+            if (changed) mapCallbackValues[idx] = { fn, deps };
+            return mapCallbackValues[idx].fn;
+          },
+        },
+        leaflet: { __esModule: true, default: mockLeaflet },
+        'leaflet/dist/leaflet.css': {},
+        '@/features/listings/map-clustering': {
+          buildClusterPopupHtml,
+          clusterListingsByZoom,
+          escapeMapHtml: (s) => s,
+          findClusterForPopupSelection,
+          formatShortPinPrice: (p) => `${p}`,
+          shouldAutoFitMap,
+        },
+        '@/lib/utils': { getListingDetailPath },
+        'lucide-react': new Proxy({}, { get: () => () => null }),
+      },
+      { window: { innerWidth: 1280 }, setTimeout: () => 0, clearTimeout: () => {} }
+    );
+
+    async function renderMap(props) {
+      mapStateIndex = 0;
+      mapRefIndex = 0;
+      mapMemoIndex = 0;
+      mapCallbackIndex = 0;
+      mapPendingEffects = [];
+      // Populate containerRef once so Hook 1 initializes Leaflet map
+      if (mapRefValues[0] && !mapRefValues[0].current) {
+        mapRefValues[0].current = {};
+      }
+      renderToStaticMarkup(React.createElement(ListingsInteractiveMap, props));
+      if (mapRefValues[0] && !mapRefValues[0].current) {
+        mapRefValues[0].current = {};
+      }
+      const toRun = [];
+      for (const item of mapPendingEffects) {
+        const prev = mapPrevEffectDeps[item.idx];
+        const changed = !prev || !item.deps || item.deps.length !== prev.length || item.deps.some((d, i) => !Object.is(d, prev[i]));
+        mapPrevEffectDeps[item.idx] = item.deps;
+        if (changed) toRun.push(item.effect);
+      }
+      for (const eff of toRun) eff();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+
+    const pin10 = { ...listing, id: '10', slug: 'pin-10', title: 'Pin 10', latitude: 21.0285, longitude: 105.8542 };
+    const pin12 = { ...listing, id: '12', slug: 'pin-12', title: 'Pin 12', latitude: 21.0800, longitude: 105.9000 };
+    const initialListings = [pin10, pin12];
+
+    // Mount + wait for async import('leaflet') + run Hook 2 after isMapReady flips true
+    await renderMap({ listings: initialListings, isLoading: false, fitTriggerKey: 'k1', pinsFilterKey: 'k1' });
+    await renderMap({ listings: initialListings, isLoading: false, fitTriggerKey: 'k1', pinsFilterKey: 'k1' });
+    assert.equal(clearLayersCount, 1, 'initial marker build clears layers once');
+    assert.equal(createdMarkers.length, 2);
+
+    // User opens popup on pin 10
+    const pin10Marker = createdMarkers[0];
+    pin10Marker.openPopup();
+
+    // Toggling isLoading -> true with same listings must NOT clear/rebuild markers
+    await renderMap({ listings: initialListings, isLoading: true, fitTriggerKey: 'k1', pinsFilterKey: 'k1' });
+    assert.equal(clearLayersCount, 1, 'toggling isLoading must not rebuild markers or close active popup');
+
+    // New listings arrive (e.g. after autoPan bounds reload): marker for pin 10 must re-open its popup
+    createdMarkers = [];
+    const reloadedListings = [{ ...pin10 }, { ...pin12 }];
+    await renderMap({ listings: reloadedListings, isLoading: false, fitTriggerKey: 'k1', pinsFilterKey: 'k1' });
+    assert.equal(clearLayersCount, 2, 'new listings batch rebuilds markers');
+    assert.equal(createdMarkers[0].popupOpenCount, 1, 'selected pin popup re-opens automatically after pin reload');
+
+    // User explicitly closes popup -> subsequent reload must not re-open it
+    createdMarkers[0].fire('popupclose');
+    createdMarkers = [];
+    await renderMap({ listings: [{ ...pin10 }, { ...pin12 }], isLoading: false, fitTriggerKey: 'k1', pinsFilterKey: 'k1' });
+    assert.equal(createdMarkers[0].popupOpenCount, 0, 'closed popup stays closed across subsequent reloads');
+  }
+
+  console.log('PASS: FavoritesContext delayed GET race, map popup preservation, and integer money validation');
 })().catch((err) => {
   console.error(err);
   process.exitCode = 1;

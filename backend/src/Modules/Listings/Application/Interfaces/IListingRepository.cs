@@ -1,5 +1,6 @@
 using HomeMatch.Modules.Listings.Application.DTOs;
 using HomeMatch.Modules.Listings.Application.Features.Listings.SearchListings;
+using HomeMatch.Modules.Listings.Application.Features.Listings.SearchMapPins;
 using HomeMatch.Modules.Listings.Domain.Entities;
 using HomeMatch.Shared.Common;
 
@@ -10,6 +11,10 @@ public interface IListingRepository
     Task<int> ExpirePublishedAsync(DateTimeOffset now, long? roomId, CancellationToken cancellationToken);
     Task<(IReadOnlyList<ListingSearchItemDto> Items, int TotalCount)> SearchPublicAsync(
         SearchListingsQuery query, long[] roomIds, long[] keywordRoomIds, CancellationToken cancellationToken);
+    Task<SpatialMapPinBatchDto> GetSpatialMapPinCandidatesAsync(
+        SearchMapPinsQuery query, int offset, int batchSize, CancellationToken cancellationToken);
+    Task<IReadOnlyDictionary<long, string?>> GetCoverImagesBatchAsync(
+        IReadOnlyCollection<long> listingIds, CancellationToken cancellationToken);
     Task<Listing?> GetByIdAsync(long listingId, CancellationToken cancellationToken);
     Task<IReadOnlyList<Listing>> GetPublicByRoomIdsAsync(IReadOnlyCollection<long> roomIds, CancellationToken cancellationToken);
     Task<Listing?> GetOwnedAsync(long landlordId, long listingId, CancellationToken cancellationToken);

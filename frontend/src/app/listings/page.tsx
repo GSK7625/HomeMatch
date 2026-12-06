@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useState, useMemo, useEffect, Suspense } from "react";
+import React, { useState, useMemo, useEffect, useCallback, Suspense } from "react";
 import Link from "next/link";
 import { searchParamsFor } from "@/features/listings/search-params";
 import { useSearchParams } from "next/navigation";
-import { listingsApi, catalogsApi, getStoredToken } from "@/lib/api-client";
+import { listingsApi, catalogsApi } from "@/lib/api-client";
 import { useAuth } from "@/features/auth/AuthContext";
-import { PropertyListing, ProvinceDto, WardDto, AmenityDto, RoomTypeDto } from "@/types";
+import { useFavorites } from "@/features/favorites/FavoritesContext";
+import { MapViewportBounds, PropertyListing, ProvinceDto, WardDto, AmenityDto, RoomTypeDto } from "@/types";
 import { ListingCard } from "@/features/listings/ListingCard";
 import { useToast } from "@/components/Toast";
 import {
@@ -19,7 +20,7 @@ import {
   Loader2,
   Navigation,
 } from "lucide-react";
-import { cn, mapListingSummaryToCard, normalizeLocationName } from "@/lib/utils";
+import { cn, mapListingSummaryToCard, mapMapPinToCard, normalizeLocationName } from "@/lib/utils";
 import { ListingsInteractiveMap } from "@/components/ListingsInteractiveMap";
 
 const ROOM_TYPE_OPTIONS = [
@@ -46,6 +47,33 @@ function normalizeRoomTypeParam(raw: string | null): string {
   return "";
 }
 
+function parseAmenityIds(values: string[]): number[] {
+  return values.map(Number).filter((id) => Number.isInteger(id) && id > 0);
+}
+
+function resolveRangeBounds(priceRange: string, areaRange: string) {
+  let minPrice: number | undefined;
+  let maxPrice: number | undefined;
+  if (priceRange === "under3") maxPrice = 3000000;
+  else if (priceRange === "3to5") {
+    minPrice = 3000000;
+    maxPrice = 5000000;
+  } else if (priceRange === "5to8") {
+    minPrice = 5000000;
+    maxPrice = 8000000;
+  } else if (priceRange === "over8") minPrice = 8000000;
+
+  let minArea: number | undefined;
+  let maxArea: number | undefined;
+  if (areaRange === "under25") maxArea = 25;
+  else if (areaRange === "25to40") {
+    minArea = 25;
+    maxArea = 40;
+  } else if (areaRange === "over40") minArea = 40;
+
+  return { minPrice, maxPrice, minArea, maxArea };
+}
+
 function ListingsContent() {
   const searchParams = useSearchParams();
   const { user, role } = useAuth();
@@ -55,6 +83,19 @@ function ListingsContent() {
   const [totalCount, setTotalCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [mapResult, setMapResult] = useState<{
+    items: PropertyListing[];
+    totalCount: number | null;
+    truncated: boolean;
+    filterKey: string;
+  }>({
+    items: [],
+    totalCount: null,
+    truncated: false,
+    filterKey: "",
+  });
+  const [isLoadingMap, setIsLoadingMap] = useState(false);
+  const [mapViewport, setMapViewport] = useState<MapViewportBounds | null>(null);
 
   const [provinces, setProvinces] = useState<ProvinceDto[]>([]);
   const [wards, setWards] = useState<WardDto[]>([]);
@@ -81,18 +122,20 @@ function ListingsContent() {
   );
   const [priceRange, setPriceRange] = useState(searchParams.get("price") || "all");
   const [areaRange, setAreaRange] = useState(searchParams.get("area") || "all");
-  const [selectedAmenityIds, setSelectedAmenityIds] = useState<number[]>(searchParams.getAll("amenityIds").map(Number));
+  const [selectedAmenityIds, setSelectedAmenityIds] = useState<number[]>(parseAmenityIds(searchParams.getAll("amenityIds")));
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [showMap, setShowMap] = useState(false);
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [page, setPage] = useState(Math.max(1, Number(searchParams.get("page")) || 1));
-  const pageSize = 10;
+  const pageSize = 9;
 
-  const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
+  const { savedIds } = useFavorites();
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
+    if (propertyType) count++;
+    if (userCoords) count++;
     if (provinceCode) count++;
     if (wardCode) count++;
     if (selectedRoomType) count++;
@@ -101,7 +144,7 @@ function ListingsContent() {
     if (occupants > 0) count++;
     count += selectedAmenityIds.length;
     return count;
-  }, [provinceCode, wardCode, selectedRoomType, priceRange, areaRange, occupants, selectedAmenityIds]);
+  }, [propertyType, userCoords, provinceCode, wardCode, selectedRoomType, priceRange, areaRange, occupants, selectedAmenityIds]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -131,7 +174,7 @@ function ListingsContent() {
     setPriceRange(nextPrice);
     setOccupants(Number(searchParams.get("occupants")) || 0);
     setAreaRange(searchParams.get("area") || "all");
-    setSelectedAmenityIds(searchParams.getAll("amenityIds").map(Number));
+    setSelectedAmenityIds(parseAmenityIds(searchParams.getAll("amenityIds")));
     setPage(Math.max(1, Number(searchParams.get("page")) || 1));
   }, [searchParams]);
 
@@ -171,35 +214,56 @@ function ListingsContent() {
     }).catch(() => null);
   }, [provinceCode]);
 
-  useEffect(() => {
-    let isMounted = true;
-    if (user && role === "Tenant" && getStoredToken()) {
-      listingsApi.getSavedListings().then((res) => {
-        if (isMounted && res.isSuccess && Array.isArray(res.data)) {
-          const ids = res.data.map((s) => String(s.listingId));
-          setSavedIds(new Set(ids));
-          window.dispatchEvent(new CustomEvent("homematch:favorites-updated", { detail: { ids } }));
-        }
-      }).catch(() => null);
-    } else {
-      setSavedIds(new Set());
-      if (!getStoredToken()) {
-        window.dispatchEvent(new CustomEvent("homematch:favorites-updated", { detail: { ids: [] } }));
-      }
-    }
-    return () => {
-      isMounted = false;
-    };
-  }, [user, role]);
-
   const handleNearMe = () => {
     if (!navigator.geolocation) { showToast("Trình duyệt không hỗ trợ định vị.", "error"); return; }
     showToast("Đang lấy vị trí...", "info");
     navigator.geolocation.getCurrentPosition(({ coords }) => {
-      setUserCoords({ lat: coords.latitude, lng: coords.longitude }); setShowMap(true); setPage(1);
+      setUserCoords({ lat: coords.latitude, lng: coords.longitude });
+      setMapViewport(null);
+      setShowMap(true);
+      setPage(1);
     }, () => showToast("Không lấy được vị trí. Hãy cấp quyền và thử lại.", "error"),
     { timeout: 10000, enableHighAccuracy: true });
   };
+
+  const mapFilterKey = useMemo(
+    () =>
+      JSON.stringify({
+        debouncedKeyword,
+        propertyType,
+        lat: userCoords?.lat ?? null,
+        lng: userCoords?.lng ?? null,
+        radiusMeters,
+        provinceCode,
+        wardCode,
+        priceRange,
+        areaRange,
+        selectedRoomType,
+        occupants,
+        amenities: selectedAmenityIds,
+      }),
+    [
+      debouncedKeyword,
+      propertyType,
+      userCoords,
+      radiusMeters,
+      provinceCode,
+      wardCode,
+      priceRange,
+      areaRange,
+      selectedRoomType,
+      occupants,
+      selectedAmenityIds,
+    ]
+  );
+
+  useEffect(() => {
+    setMapViewport(null);
+  }, [mapFilterKey]);
+
+  const handleMapBoundsChange = useCallback((bounds: MapViewportBounds) => {
+    setMapViewport(bounds);
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -207,24 +271,7 @@ function ListingsContent() {
       setIsLoading(true);
       setErrorMsg(null);
 
-      let minPrice: number | undefined;
-      let maxPrice: number | undefined;
-      if (priceRange === "under3") maxPrice = 3000000;
-      else if (priceRange === "3to5") {
-        minPrice = 3000000;
-        maxPrice = 5000000;
-      } else if (priceRange === "5to8") {
-        minPrice = 5000000;
-        maxPrice = 8000000;
-      } else if (priceRange === "over8") minPrice = 8000000;
-
-      let minArea: number | undefined;
-      let maxArea: number | undefined;
-      if (areaRange === "under25") maxArea = 25;
-      else if (areaRange === "25to40") {
-        minArea = 25;
-        maxArea = 40;
-      } else if (areaRange === "over40") minArea = 40;
+      const { minPrice, maxPrice, minArea, maxArea } = resolveRangeBounds(priceRange, areaRange);
 
       try {
         const searchRes = await listingsApi.searchListings({
@@ -277,6 +324,87 @@ function ListingsContent() {
     occupants,
     selectedAmenityIds,
     page,
+  ]);
+
+  useEffect(() => {
+    if (!showMap) return;
+    let isMounted = true;
+    const requestFilterKey = mapFilterKey;
+    const { minPrice, maxPrice, minArea, maxArea } = resolveRangeBounds(priceRange, areaRange);
+
+    const timer = setTimeout(async () => {
+      setIsLoadingMap(true);
+      try {
+        const res = await listingsApi.getMapPins({
+          keyword: debouncedKeyword || undefined,
+          propertyType: propertyType || undefined,
+          latitude: userCoords?.lat,
+          longitude: userCoords?.lng,
+          radiusMeters: userCoords ? radiusMeters : undefined,
+          provinceCode: provinceCode || undefined,
+          wardCode: wardCode || undefined,
+          minPrice,
+          maxPrice,
+          minArea,
+          maxArea,
+          roomType: selectedRoomType || undefined,
+          occupants: occupants > 0 ? occupants : undefined,
+          amenityIds: selectedAmenityIds.length > 0 ? selectedAmenityIds : undefined,
+          minLat: mapViewport?.minLat,
+          maxLat: mapViewport?.maxLat,
+          minLng: mapViewport?.minLng,
+          maxLng: mapViewport?.maxLng,
+          limit: 200,
+        });
+
+        if (!isMounted) return;
+        if (res.isSuccess && res.data) {
+          setMapResult({
+            items: res.data.items.map(mapMapPinToCard),
+            totalCount: res.data.totalCount,
+            truncated: res.data.truncated,
+            filterKey: requestFilterKey,
+          });
+        } else {
+          setMapResult({
+            items: [],
+            totalCount: 0,
+            truncated: false,
+            filterKey: requestFilterKey,
+          });
+        }
+      } catch {
+        if (!isMounted) return;
+        setMapResult({
+          items: [],
+          totalCount: 0,
+          truncated: false,
+          filterKey: requestFilterKey,
+        });
+      } finally {
+        if (isMounted) setIsLoadingMap(false);
+      }
+    }, mapViewport ? 250 : 0);
+
+    return () => {
+      isMounted = false;
+      clearTimeout(timer);
+    };
+  }, [
+    showMap,
+    mapFilterKey,
+    mapViewport,
+    debouncedKeyword,
+    propertyType,
+    userCoords,
+    radiusMeters,
+    provinceCode,
+    wardCode,
+    priceRange,
+    areaRange,
+    selectedRoomType,
+    occupants,
+    selectedAmenityIds,
   ]);
 
   useEffect(() => {
@@ -545,7 +673,7 @@ function ListingsContent() {
               )}
             </h1>
             <span className="px-2.5 py-0.5 rounded-full bg-white text-blue-700 border border-blue-200 text-xs font-bold">
-              {totalCount} phòng
+              {isLoading ? "Đang tải..." : errorMsg ? "Chưa tải được kết quả" : `${totalCount} phòng`}
             </span>
           </div>
           <button
@@ -604,6 +732,9 @@ function ListingsContent() {
           <button
             onClick={() => {
               const next = !showMap;
+              if (!next) {
+                setMapViewport(null);
+              }
               setShowMap(next);
               if (next) {
                 setTimeout(() => {
@@ -718,7 +849,7 @@ function ListingsContent() {
                   onClick={() => setIsMobileFilterOpen(false)}
                   className="flex-1 py-2.5 px-3 rounded-xl bg-blue-600 text-white font-bold text-xs hover:bg-blue-700 shadow-sm"
                 >
-                  Xem {totalCount} phòng
+                  {isLoading ? "Đang tải..." : errorMsg ? "Đóng bộ lọc" : `Xem ${totalCount} phòng`}
                 </button>
               </div>
             </div>
@@ -728,19 +859,25 @@ function ListingsContent() {
         {/* Listings Result View */}
         <div className="lg:col-span-3 space-y-6">
           {/* Real Interactive PostGIS Leaflet Map */}
-          {showMap && (
+          {showMap && !errorMsg && (
             <div id="listings-map-section" className="scroll-mt-24 animate-in fade-in duration-200">
               <ListingsInteractiveMap
-                listings={listings}
+                listings={mapResult.items}
+                totalCount={mapResult.totalCount}
+                truncated={mapResult.truncated}
+                isLoading={isLoadingMap}
                 userLocation={userCoords}
                 radiusMeters={userCoords ? radiusMeters : undefined}
+                fitTriggerKey={mapFilterKey}
+                pinsFilterKey={mapResult.filterKey}
+                onBoundsChange={handleMapBoundsChange}
                 onLocateMe={handleNearMe}
               />
             </div>
           )}
 
           {/* Quick Filter Chips */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs no-scrollbar">
+          <div className="flex flex-wrap items-center gap-2 pb-1 text-xs">
             <span className="text-slate-400 font-semibold text-[11px] whitespace-nowrap">Lọc nhanh:</span>
             <button
               onClick={() => {
@@ -826,8 +963,7 @@ function ListingsContent() {
           <div className="flex items-center justify-between flex-wrap gap-4 pb-2">
             <div>
               <p className="text-sm font-bold text-slate-800">
-                Tìm thấy{" "}
-                <span className="text-blue-600 font-black">{totalCount}</span> phòng phù hợp
+                {isLoading ? "Đang tìm phòng phù hợp..." : errorMsg ? "Chưa tải được kết quả" : <>Tìm thấy <span className="text-blue-600 font-black">{totalCount}</span> phòng phù hợp</>}
               </p>
               {selectedAmenityIds.length > 0 && (
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -885,6 +1021,7 @@ function ListingsContent() {
                 <ListingCard
                   key={listing.id}
                   listing={listing}
+                  variant={viewMode}
                   isFavorite={savedIds.has(listing.id)}
                 />
               ))}
@@ -892,7 +1029,7 @@ function ListingsContent() {
           )}
 
           {/* Server-side Pagination Controls */}
-          {totalPages > 1 && (
+          {!isLoading && !errorMsg && totalPages > 1 && (
             <div className="flex flex-wrap items-center justify-center gap-2 pt-6">
               <button
                 disabled={page === 1}

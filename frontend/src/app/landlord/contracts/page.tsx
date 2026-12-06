@@ -3,6 +3,7 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { RoleGuard } from "@/features/auth/RoleGuard";
 import { useAuth } from "@/features/auth/AuthContext";
 import { useToast } from "@/components/Toast";
 import { propertiesApi } from "@/lib/api-client";
@@ -682,7 +683,7 @@ export default function LandlordContractsPage() {
         </div>
       }
     >
-      <LandlordContractsContent />
+      <RoleGuard role="Landlord"><LandlordContractsContent /></RoleGuard>
     </Suspense>
   );
 }

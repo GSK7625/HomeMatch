@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
+import { RoleGuard } from "@/features/auth/RoleGuard";
 import { listingsApi, propertiesApi, catalogsApi, getStoredToken } from "@/lib/api-client";
 import {
   PropertyListing,
@@ -12,6 +13,7 @@ import {
   RoomDto,
   AmenityDto,
 } from "@/types";
+import { listingMoneyErrors, selectedCatalogIds } from "@/features/listings/validation";
 import { useAuth } from "@/features/auth/AuthContext";
 import { useToast } from "@/components/Toast";
 import { Modal } from "@/components/Modal";
@@ -37,29 +39,7 @@ import {
   Star,
   Check,
 } from "lucide-react";
-import { cn, formatAmenityName } from "@/lib/utils";
-
-const DEFAULT_AMENITIES_OPTIONS = [
-  "Điều hòa",
-  "Bếp",
-  "Tủ quần áo",
-  "Ban công",
-  "An ninh 24/7",
-  "Giường",
-  "Chỗ để xe",
-  "Tủ lạnh",
-  "Thang máy",
-  "Máy giặt",
-  "Wifi",
-  "Camera",
-  "Hồ bơi",
-  "Cửa sổ",
-  "Phòng gym",
-  "Nóng lạnh",
-  "Nội thất đầy đủ",
-  "Gác lửng",
-  "Khép kín",
-];
+import { cn, formatAmenityName, getListingDetailPath } from "@/lib/utils";
 
 const STATUS_BADGES: Record<
   string,
@@ -139,14 +119,16 @@ const STATUS_BADGES: Record<
   },
 };
 
-export default function LandlordListingsPage() {
+function LandlordListingsPageContent() {
   const { user } = useAuth();
   const { showToast } = useToast();
 
   // Backend state
   const [backendListings, setBackendListings] = useState<ListingSummaryDto[]>([]);
   const [isBackendConnected, setIsBackendConnected] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [moneyErrors, setMoneyErrors] = useState({ price: "", deposit: "" });
   const [deleteTarget, setDeleteTarget] = useState<ListingSummaryDto | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -195,12 +177,10 @@ export default function LandlordListingsPage() {
   const [electricityPrice, setElectricityPrice] = useState(3800);
   const [waterPrice, setWaterPrice] = useState(28000);
   const [serviceFee, setServiceFee] = useState(150000);
-  const [selectedAmenities, setSelectedAmenities] = useState<string[]>([
-    "Điều hòa",
-    "Nóng lạnh",
-    "Khóa vân tay",
-    "Giờ tự do",
-  ]);
+  const roomAmenityIds = selectedCatalogIds(
+    rooms.find((r) => r.id === selectedRoomId)?.amenityIds || [],
+    catalogAmenities
+  );
   const createMediaRef = useRef<ListingMediaUploaderHandle>(null);
   const [createdListingId, setCreatedListingId] = useState<number | null>(null);
   const [creationStep, setCreationStep] = useState("");
@@ -209,6 +189,7 @@ export default function LandlordListingsPage() {
   // Load listings from backend
   const loadData = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     const token = getStoredToken();
     if (!token) {
       setBackendListings([]);
@@ -224,8 +205,10 @@ export default function LandlordListingsPage() {
         setIsBackendConnected(true);
       } else {
         setBackendListings([]);
+        setLoadError(res.error?.message || "Không thể tải tin đăng.");
       }
     } catch {
+      setLoadError("Không thể kết nối máy chủ.");
       setBackendListings([]);
     } finally {
       setLoading(false);
@@ -293,26 +276,6 @@ export default function LandlordListingsPage() {
     }
     loadCatalogAmenities();
   }, []);
-
-  // When selected room or catalog amenities change, auto-sync selectedAmenities with the room's configured amenities
-  useEffect(() => {
-    if (!selectedRoomId || rooms.length === 0) return;
-    const room = rooms.find((r) => r.id === selectedRoomId);
-    if (room && room.amenityIds && room.amenityIds.length > 0 && catalogAmenities.length > 0) {
-      const roomNames = catalogAmenities
-        .filter((a) => room.amenityIds!.includes(a.id))
-        .map((a) => formatAmenityName(a.name));
-      if (roomNames.length > 0) {
-        setSelectedAmenities(roomNames);
-      }
-    }
-  }, [selectedRoomId, rooms, catalogAmenities]);
-
-  const toggleAmenity = (name: string) => {
-    setSelectedAmenities((prev) =>
-      prev.includes(name) ? prev.filter((x) => x !== name) : [...prev, name]
-    );
-  };
 
   const handleDeleteListing = async () => {
     if (!deleteTarget || deleting) return;
@@ -446,6 +409,7 @@ export default function LandlordListingsPage() {
         setEditDeposit(d.depositAmount);
         setEditMinLeaseMonths(d.minLeaseMonths || 6);
         setEditHouseRules(d.houseRules || "");
+        setMoneyErrors({ price: "", deposit: "" });
         setIsEditOpen(true);
       } else {
         showToast(res.error?.message || "Không thể tải chi tiết tin đăng", "error");
@@ -456,9 +420,13 @@ export default function LandlordListingsPage() {
   };
 
   // Update Listing (PATCH /api/v1/listings/{id})
-  const handleUpdateListing = async (e: React.FormEvent) => {
+  const handleUpdateListing = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!editingListing) return;
+    const errors = listingMoneyErrors(editPrice, editDeposit);
+    setMoneyErrors(errors);
+    if (errors.price || errors.deposit) return;
+    if (!e.currentTarget.reportValidity()) return;
     setUpdatingListing(true);
     try {
       const res = await listingsApi.updateListing(editingListing.id, {
@@ -485,9 +453,13 @@ export default function LandlordListingsPage() {
   };
 
   // Create Listing
-  const handleCreateListing = async (e: React.FormEvent) => {
+  const handleCreateListing = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (submitting) return;
+    const errors = listingMoneyErrors(price, deposit);
+    setMoneyErrors(errors);
+    if (errors.price || errors.deposit) return;
+    if (!e.currentTarget.reportValidity()) return;
     if (!selectedRoomId) {
       showToast("Vui lòng chọn hoặc tạo phòng trước khi đăng tin!", "error");
       return;
@@ -564,7 +536,7 @@ export default function LandlordListingsPage() {
         <div>
           <div className="flex items-center gap-2 text-blue-600 text-xs font-bold uppercase tracking-wider mb-1">
             <FileText className="w-4 h-4" />
-            <span>Nghiệp vụ tin cho thuê (Module Listings)</span>
+            <span>Quản lý tin cho thuê của bạn</span>
           </div>
           <h1 className="text-2xl font-black text-slate-900 tracking-tight">
             Quản Lý & Đăng Tin Cho Thuê
@@ -583,7 +555,7 @@ export default function LandlordListingsPage() {
             <RefreshCw className={cn("w-4 h-4", loading && "animate-spin")} />
           </button>
           <button
-            onClick={() => setIsCreateOpen(true)}
+            onClick={() => { setMoneyErrors({ price: "", deposit: "" }); setIsCreateOpen(true); }}
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md shadow-blue-500/20 transition-all"
           >
             <Plus className="w-4 h-4" />
@@ -593,7 +565,7 @@ export default function LandlordListingsPage() {
       </div>
 
       {/* Backend Listings Grid */}
-      {isBackendConnected && backendListings.length > 0 ? (
+      {loading ? <p role="status" className="p-12 text-center text-slate-500">Đang tải tin đăng...</p> : loadError ? <p role="alert" className="p-12 text-center text-rose-600">{loadError}</p> : isBackendConnected && backendListings.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {backendListings.map((item) => {
             const badge = STATUS_BADGES[item.status] || {
@@ -667,7 +639,7 @@ export default function LandlordListingsPage() {
                 <div className="p-4 border-t border-slate-100 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-3">
                     <Link
-                      href={`/listings/${item.id}`}
+                      href={getListingDetailPath(item.id, item.slug)}
                       className="text-xs font-bold text-blue-600 hover:text-blue-700 flex items-center gap-1"
                     >
                       <Eye className="w-3.5 h-3.5" />
@@ -743,7 +715,7 @@ export default function LandlordListingsPage() {
             </p>
           </div>
           <button
-            onClick={() => setIsCreateOpen(true)}
+            onClick={() => { setMoneyErrors({ price: "", deposit: "" }); setIsCreateOpen(true); }}
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-md shadow-blue-500/20"
           >
             <Plus className="w-4 h-4" />
@@ -864,7 +836,7 @@ export default function LandlordListingsPage() {
           title={`Chi Tiết & Chỉnh Sửa Tin Đăng #${editingListing.id}`}
           maxWidth="2xl"
         >
-          <form onSubmit={handleUpdateListing} className="space-y-4">
+          <form noValidate onSubmit={handleUpdateListing} className="space-y-4">
             {editingListing.review?.rejectionReason && (
               <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-1">
                 <div className="font-bold flex items-center gap-1.5 text-rose-900">
@@ -911,11 +883,13 @@ export default function LandlordListingsPage() {
                 <input
                   type="number"
                   required
-                  step={100000}
+                  step={1}
+                  min={1}
                   value={editPrice}
                   onChange={(e) => setEditPrice(Number(e.target.value))}
                   className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 font-bold text-blue-600"
                 />
+                {moneyErrors.price && <p role="alert" className="text-xs text-rose-600 mt-1">{moneyErrors.price}</p>}
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
@@ -924,11 +898,13 @@ export default function LandlordListingsPage() {
                 <input
                   type="number"
                   required
-                  step={100000}
+                  step={1}
+                  min={0}
                   value={editDeposit}
                   onChange={(e) => setEditDeposit(Number(e.target.value))}
                   className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 font-bold"
                 />
+                {moneyErrors.deposit && <p role="alert" className="text-xs text-rose-600 mt-1">{moneyErrors.deposit}</p>}
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
@@ -1000,7 +976,7 @@ export default function LandlordListingsPage() {
           title="Đăng Tin Cho Thuê Phòng Mới"
           maxWidth="2xl"
         >
-          <form onSubmit={handleCreateListing} className="space-y-4">
+          <form noValidate onSubmit={handleCreateListing} className="space-y-4">
             <fieldset disabled={submitting} className="space-y-4 min-w-0">
             {createdListingId && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
               Bản nháp đã được lưu. Bạn có thể thử lại các file lỗi hoặc đóng để tiếp tục chỉnh sửa sau.
@@ -1104,11 +1080,13 @@ export default function LandlordListingsPage() {
                 <input
                   type="number"
                   required
-                  step={100000}
+                  step={1}
+                  min={1}
                   value={price}
                   onChange={(e) => setPrice(Number(e.target.value))}
                   className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 font-bold text-blue-600"
                 />
+                {moneyErrors.price && <p role="alert" className="text-xs text-rose-600 mt-1">{moneyErrors.price}</p>}
               </div>
 
               <div>
@@ -1118,11 +1096,13 @@ export default function LandlordListingsPage() {
                 <input
                   type="number"
                   required
-                  step={100000}
+                  step={1}
+                  min={0}
                   value={deposit}
                   onChange={(e) => setDeposit(Number(e.target.value))}
                   className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 font-bold"
                 />
+                {moneyErrors.deposit && <p role="alert" className="text-xs text-rose-600 mt-1">{moneyErrors.deposit}</p>}
               </div>
 
               <div>
@@ -1172,36 +1152,42 @@ export default function LandlordListingsPage() {
             <div>
               <div className="flex items-center justify-between mb-2">
                 <label className="block text-xs font-bold text-slate-700 uppercase">
-                  Tiện ích phòng
+                  Tiện ích phòng (theo cấu hình phòng)
                 </label>
                 <span className="text-[11px] font-bold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-200">
-                  {selectedAmenities.length} đã chọn
+                  {roomAmenityIds.length} tiện ích
                 </span>
               </div>
               <div className="flex flex-wrap gap-2 max-h-48 overflow-y-auto p-3 rounded-2xl border border-slate-200/90 bg-slate-50/50">
-                {(catalogAmenities.length > 0
-                  ? catalogAmenities.map((a) => formatAmenityName(a.name))
-                  : DEFAULT_AMENITIES_OPTIONS
-                ).map((amenity) => {
-                  const checked = selectedAmenities.includes(amenity);
-                  return (
-                    <button
-                      type="button"
-                      key={amenity}
-                      onClick={() => toggleAmenity(amenity)}
-                      className={cn(
-                        "px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 shadow-2xs",
-                        checked
-                          ? "bg-blue-600 text-white border-blue-600 shadow-sm shadow-blue-500/20"
-                          : "bg-white text-slate-700 border-slate-200/90 hover:border-slate-300 hover:bg-slate-100/60"
-                      )}
-                    >
-                      {checked && <Check className="w-3.5 h-3.5 shrink-0" />}
-                      <span>{amenity}</span>
-                    </button>
-                  );
-                })}
+                {roomAmenityIds.length === 0 ? (
+                  <p className="text-xs text-slate-500">
+                    Phòng đang chọn chưa cấu hình tiện ích. Bạn có thể cập nhật tại{" "}
+                    <Link href="/landlord/properties" className="font-bold text-blue-600 hover:underline">
+                      Quản lý Phòng trọ
+                    </Link>
+                    .
+                  </p>
+                ) : (
+                  catalogAmenities
+                    .filter((amenity) => roomAmenityIds.includes(amenity.id))
+                    .map((amenity) => (
+                      <span
+                        key={amenity.id}
+                        className="px-3 py-1.5 rounded-xl text-xs font-bold border bg-blue-50 text-blue-700 border-blue-200 flex items-center gap-1.5"
+                      >
+                        <Check className="w-3.5 h-3.5 shrink-0" />
+                        <span>{formatAmenityName(amenity.name)}</span>
+                      </span>
+                    ))
+                )}
               </div>
+              <p className="text-[11px] text-slate-500 mt-1.5">
+                Tiện ích được lấy tự động từ phòng đã chọn; để thay đổi, hãy chỉnh sửa tại{" "}
+                <Link href="/landlord/properties" className="font-bold text-blue-600 hover:underline">
+                  Quản lý Phòng trọ
+                </Link>
+                .
+              </p>
             </div>
 
             <div className="flex gap-3 pt-3 border-t border-slate-100">
@@ -1227,4 +1213,8 @@ export default function LandlordListingsPage() {
       )}
     </div>
   );
+}
+
+export default function LandlordListingsPage() {
+  return <RoleGuard role="Landlord"><LandlordListingsPageContent /></RoleGuard>;
 }

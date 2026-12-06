@@ -64,7 +64,7 @@ export function DashboardOverviewSection({
           </div>
           <div className="flex items-center gap-1.5 text-[11px] text-slate-400 font-medium">
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-            <span>Vận hành ổn định theo hợp đồng</span>
+            <span>{data.overview.totalRooms === 0 ? "Chưa có phòng để thống kê" : data.overview.rentedRooms === 0 ? "Chưa có phòng đang thuê" : `${data.overview.rentedRooms}/${data.overview.totalRooms} phòng đang thuê`}</span>
           </div>
         </div>
 
@@ -118,7 +118,7 @@ export function DashboardOverviewSection({
             </span>
             <div>
               <span className="text-[11px] text-slate-500 font-semibold block">
-                Đã thu (Kỳ {selectedPeriod})
+                Đã thu ({selectedPeriod === "all" ? "Tất cả các kỳ" : `Kỳ ${selectedPeriod}`})
               </span>
               <span className="text-base font-black text-emerald-700">
                 {data.financials.totalCollected.toLocaleString("vi-VN")} đ

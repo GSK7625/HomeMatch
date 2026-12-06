@@ -5,13 +5,13 @@ import Link from "next/link";
 import { searchParamsFor } from "@/features/listings/search-params";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/features/auth/AuthContext";
-import { fetchHealth, listingsApi, catalogsApi, getStoredToken } from "@/lib/api-client";
-import { PropertyListing, HealthCheck, ProvinceDto, RoomTypeDto } from "@/types";
+import { useFavorites } from "@/features/favorites/FavoritesContext";
+import { fetchHealth, listingsApi, catalogsApi } from "@/lib/api-client";
+import { PropertyListing, HealthCheck, ProvinceDto } from "@/types";
 import { ListingCard } from "@/features/listings/ListingCard";
 import {
   Search,
   MapPin,
-  DollarSign,
   Building,
   ShieldCheck,
   Zap,
@@ -22,27 +22,17 @@ import {
   Star,
   Calculator,
   Users,
-  Flame,
   PhoneCall,
   Clock,
   ChevronDown,
 } from "lucide-react";
-import { cn, mapListingSummaryToCard, matchesLocationFilter } from "@/lib/utils";
-
-const QUICK_LOCATIONS = [
-  { label: "Cầu Giấy, HN", city: "Hà Nội", district: "Cầu Giấy" },
-  { label: "Đống Đa, HN", city: "Hà Nội", district: "Đống Đa" },
-  { label: "Bách - Kinh - Xây", city: "Hà Nội", district: "Hai Bà Trưng" },
-  { label: "Bình Thạnh, HCM", city: "Hồ Chí Minh", district: "Bình Thạnh" },
-  { label: "Quận 1, HCM", city: "Hồ Chí Minh", district: "Quận 1" },
-  { label: "Thanh Xuân, HN", city: "Hà Nội", district: "Thanh Xuân" },
-];
+import { cn, getListingDetailPath, mapListingSummaryToCard, matchesLocationFilter } from "@/lib/utils";
 
 export default function HomePage() {
   const router = useRouter();
   const { role } = useAuth();
+  const { savedIds } = useFavorites();
   const [listings, setListings] = useState<PropertyListing[]>([]);
-  const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
   const [health, setHealth] = useState<HealthCheck | null>(null);
 
   useEffect(() => {
@@ -52,15 +42,10 @@ export default function HomePage() {
   }, [role, router]);
 
   // Search State
-  const [roomTypes, setRoomTypes] = useState<RoomTypeDto[]>([]);
-  const [selectedRoomType, setSelectedRoomType] = useState("");
-  useEffect(() => { catalogsApi.getRoomTypes().then(res => { if (res.isSuccess && res.data) setRoomTypes(res.data); }); }, []);
   const [activeCategoryTab, setActiveCategoryTab] = useState<string>("all");
   const [provinces, setProvinces] = useState<ProvinceDto[]>([]);
   useEffect(() => { catalogsApi.getProvinces().then(res => { if (res.isSuccess && res.data) setProvinces(res.data); }); }, []);
   const [city, setCity] = useState("Tất cả");
-  const [district, setDistrict] = useState("Tất cả");
-  const [priceRange, setPriceRange] = useState("all");
   const [keyword, setKeyword] = useState("");
   const [searchDropdownOpen, setSearchDropdownOpen] = useState(false);
 
@@ -92,43 +77,19 @@ export default function HomePage() {
 
     fetchHealth().then(setHealth).catch(() => null);
 
-    if (role === "Tenant" && getStoredToken()) {
-      listingsApi
-        .getSavedListings()
-        .then((res) => {
-          if (isMounted && res.isSuccess && Array.isArray(res.data)) {
-            const ids = res.data.map((s) => String(s.listingId));
-            setSavedIds(new Set(ids));
-            window.dispatchEvent(
-              new CustomEvent("homematch:favorites-updated", { detail: { ids } })
-            );
-          }
-        })
-        .catch(() => null);
-    } else {
-      setSavedIds(new Set());
-    }
-
     return () => {
       isMounted = false;
     };
-  }, [role]);
+  }, []);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const params = searchParamsFor({});
     if (keyword.trim()) params.set("keyword", keyword.trim());
     if (city !== "Tất cả") params.set("provinceCode", city);
-    if (district !== "Tất cả") params.set("district", district);
-    if (priceRange !== "all") params.set("price", priceRange);
     if (activeCategoryTab !== "all") params.set("propertyType", activeCategoryTab);
-    if (selectedRoomType) params.set("roomType", selectedRoomType);
     const qs = params.toString();
     router.push(qs ? `/listings?${qs}` : "/listings");
-  };
-
-  const handleQuickLocation = (locCity: string, locDistrict: string) => {
-    router.push(`/listings?city=${encodeURIComponent(locCity)}&district=${encodeURIComponent(locDistrict)}`);
   };
 
   const displayListings = listings.slice(0, 6);
@@ -139,14 +100,16 @@ export default function HomePage() {
     if (!keyword.trim()) { setQuickKeywordMatches([]); return; }
     const timer = setTimeout(async () => {
       const propertyType = activeCategoryTab !== "all" ? activeCategoryTab : undefined;
-      const roomType = selectedRoomType || undefined;
-      const result = await listingsApi.searchListings({ keyword: keyword.trim(), provinceCode: city !== "Tất cả" ? city : undefined,
-        propertyType, roomType, minPrice: priceRange === "3to5" ? 3000000 : priceRange === "5to8" ? 5000000 : priceRange === "over8" ? 8000000 : undefined,
-        maxPrice: priceRange === "under3" ? 3000000 : priceRange === "3to5" ? 5000000 : priceRange === "5to8" ? 8000000 : undefined, pageSize: 5 });
+      const result = await listingsApi.searchListings({
+        keyword: keyword.trim(),
+        provinceCode: city !== "Tất cả" ? city : undefined,
+        propertyType,
+        pageSize: 5,
+      });
       if (active) setQuickKeywordMatches(result.isSuccess && result.data ? result.data.items.map(mapListingSummaryToCard) : []);
     }, 250);
     return () => { active = false; clearTimeout(timer); };
-  }, [keyword, city, activeCategoryTab, priceRange, selectedRoomType]);
+  }, [keyword, city, activeCategoryTab]);
 
   // Computed landlord projected income
   const monthlyRevenue = calcRooms * calcRent * 0.95; // 95% occupancy rate
@@ -197,7 +160,7 @@ export default function HomePage() {
           <div className="mt-8 pt-2 max-w-4xl mx-auto">
             <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 shadow-2xl text-slate-800 border border-white/20 text-left">
               {/* Category tabs */}
-              <div className="flex items-center gap-2 overflow-x-auto pb-3 mb-4 border-b border-slate-100 no-scrollbar">
+              <div className="flex flex-wrap items-center gap-2 pb-3 mb-4 border-b border-slate-100">
                 {[
                   { id: "all", label: "Tất cả" },
                   { id: "BOARDING_HOUSE", label: "Dãy trọ" },
@@ -223,10 +186,10 @@ export default function HomePage() {
               {/* Main inputs */}
               <form
                 onSubmit={handleSearchSubmit}
-                className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-row lg:items-end gap-3"
+                className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 items-end"
               >
                 {/* Keyword */}
-                <div className="sm:col-span-2 lg:flex-1 min-w-0 relative">
+                <div className="sm:col-span-2 min-w-0 relative">
                   <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
                     Từ khóa tìm kiếm
                   </label>
@@ -253,7 +216,7 @@ export default function HomePage() {
                           {quickKeywordMatches.map((item) => (
                             <Link
                               key={item.id}
-                              href={`/listings/${item.id}`}
+                              href={getListingDetailPath(item.id, item.slug)}
                               className="flex items-center justify-between gap-3 px-3.5 py-2.5 hover:bg-blue-50/60 transition-colors"
                             >
                               <div className="min-w-0">
@@ -287,15 +250,8 @@ export default function HomePage() {
                   )}
                 </div>
 
-                <div className="sm:col-span-1 lg:w-40 shrink-0">
-                  <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1.5">Loại phòng</label>
-                  <select className="w-full h-10 px-3 border rounded-xl text-xs" value={selectedRoomType} onChange={e => setSelectedRoomType(e.target.value)}>
-                    <option value="">Tất cả loại phòng</option>
-                    {roomTypes.map(t => <option key={t.code} value={t.code}>{t.name}</option>)}
-                  </select>
-                </div>
                 {/* City */}
-                <div className="sm:col-span-1 lg:w-48 shrink-0">
+                <div className="sm:col-span-1 min-w-0">
                   <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
                     Tỉnh / Thành phố
                   </label>
@@ -304,7 +260,7 @@ export default function HomePage() {
                     <select
                       value={city}
                       onChange={(e) => setCity(e.target.value)}
-                      className="w-full h-10 pl-9 pr-8 text-xs font-semibold rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-all cursor-pointer appearance-none"
+                      className="w-full h-10 py-0 pl-9 pr-8 text-xs font-semibold rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-all cursor-pointer appearance-none"
                     >
                       <option value="Tất cả">Tất cả địa điểm</option>
                       {provinces.map(p => <option key={p.code} value={p.code}>{p.fullName || p.name}</option>)}
@@ -313,33 +269,11 @@ export default function HomePage() {
                   </div>
                 </div>
 
-                {/* Price range */}
-                <div className="sm:col-span-1 lg:w-44 shrink-0">
-                  <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
-                    Khoảng giá
-                  </label>
-                  <div className="relative">
-                    <DollarSign className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <select
-                      value={priceRange}
-                      onChange={(e) => setPriceRange(e.target.value)}
-                      className="w-full h-10 pl-9 pr-8 text-xs font-semibold rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-all cursor-pointer appearance-none"
-                    >
-                      <option value="all">Tất cả mức giá</option>
-                      <option value="under3">Dưới 3 triệu/tháng</option>
-                      <option value="3to5">3 - 5 triệu/tháng</option>
-                      <option value="5to8">5 - 8 triệu/tháng</option>
-                      <option value="over8">Trên 8 triệu/tháng</option>
-                    </select>
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
-                </div>
-
                 {/* Submit button */}
-                <div className="sm:col-span-2 lg:w-auto shrink-0 flex items-end">
+                <div className="sm:col-span-1 flex items-end">
                   <button
                     type="submit"
-                    className="w-full lg:w-auto h-10 px-6 rounded-xl font-bold text-xs text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 shadow-md shadow-blue-500/25 transition-all flex items-center justify-center gap-2 whitespace-nowrap"
+                    className="w-full h-10 px-6 rounded-xl font-bold text-xs text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 shadow-md shadow-blue-500/25 transition-all flex items-center justify-center gap-2 whitespace-nowrap"
                   >
                     <Search className="w-4 h-4" />
                     <span>Tìm phòng</span>
@@ -347,22 +281,6 @@ export default function HomePage() {
                 </div>
               </form>
 
-              {/* Quick Location Pills */}
-              <div className="mt-4 pt-3 border-t border-slate-100 flex items-center gap-2 flex-wrap text-xs">
-                <span className="text-slate-400 font-semibold text-[11px] flex items-center gap-1">
-                  <Flame className="w-3.5 h-3.5 text-rose-500" />
-                  <span>Khu vực tìm nhiều:</span>
-                </span>
-                {QUICK_LOCATIONS.map((loc) => (
-                  <button
-                    key={loc.label}
-                    onClick={() => handleQuickLocation(loc.city, loc.district)}
-                    className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-600 text-slate-700 font-medium text-[11px] transition-colors"
-                  >
-                    {loc.label}
-                  </button>
-                ))}
-              </div>
             </div>
           </div>
 

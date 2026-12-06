@@ -55,7 +55,7 @@ public sealed class ListingsDbContext(DbContextOptions<ListingsDbContext> option
             listing.Property(x => x.RejectionReason).HasMaxLength(500);
             listing.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
             listing.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
-            listing.HasIndex(x => x.Slug).IsUnique().HasDatabaseName("ux_listings_slug");
+            listing.HasIndex(x => x.Slug).HasDatabaseName("ix_listings_slug");
             listing.HasIndex(x => x.ExpiresAt).HasFilter("status = 'PUBLISHED'")
                 .HasDatabaseName("ix_listings_published_expires_at");
             listing.HasIndex(x => x.RoomId).IsUnique().HasDatabaseName("ux_listings_room").HasFilter("deleted_at IS NULL");

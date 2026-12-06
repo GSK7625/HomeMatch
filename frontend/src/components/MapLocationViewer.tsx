@@ -177,7 +177,7 @@ export const MapLocationViewer: React.FC<MapLocationViewerProps> = ({
   return (
     <div className="space-y-2.5">
       <div
-        className={`relative rounded-2xl overflow-hidden border border-slate-200/80 shadow-xs bg-slate-100 ${heightClassName || ""}`}
+        className={`relative isolate rounded-2xl overflow-hidden border border-slate-200/80 shadow-xs bg-slate-100 ${heightClassName || ""}`}
         style={{ height: effectiveHeight, minHeight: "220px" }}
       >
         <div

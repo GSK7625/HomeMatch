@@ -1,12 +1,14 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { compareSelection } from "@/lib/compare-selection";
 import { parseListingNumericId, viewingsApi, listingsApi, adminListingsApi, propertiesApi, reportsApi, getStoredToken } from "@/lib/api-client";
 import { PropertyListing, PublicListingDetailDto } from "@/types";
+import { validateViewing } from "@/features/listings/validation";
 import { useAuth } from "@/features/auth/AuthContext";
+import { useFavorites } from "@/features/favorites/FavoritesContext";
 import { useToast } from "@/components/Toast";
 import { Modal } from "@/components/Modal";
 import { MapLocationViewer } from "@/components/MapLocationViewer";
@@ -33,19 +35,72 @@ import {
   AlertTriangle,
   Flag,
 } from "lucide-react";
-import { cn, mapPublicDetailToCard } from "@/lib/utils";
+import { cn, getListingDetailPath, isValidListingSlugSegment, mapPublicDetailToCard } from "@/lib/utils";
+
+const DEFAULT_NOT_FOUND_MESSAGE = "Tin đăng có thể đã bị gỡ, chưa được công khai hoặc bạn không có quyền xem.";
+
+interface ListingLoadError {
+  title: string;
+  message: string;
+  canRetry?: boolean;
+}
+
+function resolveListingLoadError(
+  apiRes: { status?: number; error?: { code?: string; message?: string } },
+  notFoundMessage = DEFAULT_NOT_FOUND_MESSAGE
+): ListingLoadError {
+  if (apiRes.status === 404) {
+    return {
+      title: "Không tìm thấy thông tin phòng",
+      message: notFoundMessage,
+      canRetry: false,
+    };
+  }
+  if (apiRes.error?.code === "NETWORK_ERROR" || apiRes.status == null) {
+    return {
+      title: "Lỗi kết nối máy chủ",
+      message: "Không thể kết nối đến máy chủ. Vui lòng kiểm tra mạng và thử lại.",
+      canRetry: true,
+    };
+  }
+  if (apiRes.status === 403) {
+    return {
+      title: "Không có quyền xem tin đăng",
+      message: apiRes.error?.message || "Bạn không có quyền xem tin đăng này.",
+      canRetry: false,
+    };
+  }
+  if (apiRes.status === 429) {
+    return {
+      title: "Hệ thống đang bận",
+      message: apiRes.error?.message || "Hệ thống đang bận, vui lòng thử lại sau ít phút.",
+      canRetry: true,
+    };
+  }
+  return {
+    title: "Không thể tải thông tin phòng",
+    message:
+      apiRes.error?.message ||
+      "Đã xảy ra lỗi khi tải thông tin tin đăng. Vui lòng thử lại sau.",
+    canRetry: true,
+  };
+}
 
 export default function ListingDetailPage() {
   const params = useParams();
   const router = useRouter();
-  const id = params.id as string;
+  const id = typeof params.id === "string" ? params.id : "";
+  const numericId = useMemo(() => parseListingNumericId(id), [id]);
   const { user, role, isLoading: authLoading } = useAuth();
+  const { savedIds } = useFavorites();
   const isLandlord = role === "Landlord" || user?.role === "Landlord";
   const { showToast } = useToast();
 
   const [listing, setListing] = useState<PropertyListing | null>(null);
   const [rawDetail, setRawDetail] = useState<PublicListingDetailDto | null>(null);
   const [isPreview, setIsPreview] = useState(false);
+  const [loadError, setLoadError] = useState<ListingLoadError | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [isFav, setIsFav] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -77,7 +132,9 @@ export default function ListingDetailPage() {
     if (!listing) return;
     if (!user || !getStoredToken()) {
       showToast("Vui lòng đăng nhập để gửi báo cáo vi phạm.", "error");
-      router.push(`/auth/login?redirect=/listings/${id}`);
+      const targetPath = getListingDetailPath(listing.id, rawDetail?.slug ?? listing.slug);
+      const search = typeof window !== "undefined" ? window.location.search : "";
+      router.push(`/auth/login?redirect=${encodeURIComponent(`${targetPath}${search}`)}`);
       return;
     }
     if (reportReason.trim().length < 3) {
@@ -113,128 +170,180 @@ export default function ListingDetailPage() {
   };
 
   useEffect(() => {
-    if (user) {
-      if (!tenantName) setTenantName(user.displayName || user.fullName || "");
-      if (!tenantPhone) setTenantPhone(user.phoneNumber || "");
-    }
-  }, [user]);
+    setIsBookingOpen(false);
+    setTenantName(user?.displayName || user?.fullName || "");
+    setTenantPhone(user?.phoneNumber || "");
+  }, [user?.accountId, user?.email]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" });
-  }, [id]);
+  }, [numericId]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!rawDetail || rawDetail.id !== numericId) return;
+    if (!isValidListingSlugSegment(rawDetail.slug)) return;
+    const canonicalPath = `/listings/${rawDetail.slug.trim()}-${rawDetail.id}`;
+    if (window.location.pathname === canonicalPath) return;
+    const targetUrl = `${canonicalPath}${window.location.search}${window.location.hash}`;
+    window.history.replaceState(null, "", targetUrl);
+  }, [rawDetail, numericId]);
 
   useEffect(() => {
     let isMounted = true;
-    async function loadDetail() {
-      if (!id) return;
-      setLoading(true);
-      const numericId = parseListingNumericId(id);
-      if (numericId > 0) {
-        try {
-          let d: any = null;
-          let preview = false;
+    setListing(null);
+    setRawDetail(null);
+    setIsPreview(false);
+    setLoadError(null);
 
-          // 1. Try public endpoint
-          const res = await listingsApi.getPublicListingById(numericId);
-          if (res.isSuccess && res.data) {
-            d = res.data;
-          } else if (getStoredToken()) {
-            // 2. If public fails (e.g. 404 because DRAFT or PENDING_APPROVAL), try landlord endpoint
+    async function loadDetail() {
+      if (numericId <= 0) {
+        if (isMounted) {
+          setLoadError({
+            title: "Không tìm thấy thông tin phòng",
+            message: "Tin đăng có thể đã bị gỡ hoặc đường dẫn không đúng.",
+            canRetry: false,
+          });
+          setLoading(false);
+        }
+        return;
+      }
+
+      if (authLoading) {
+        if (isMounted) setLoading(true);
+        return;
+      }
+
+      setLoading(true);
+      try {
+        let d: any = null;
+        let preview = false;
+        let nextError: ListingLoadError = {
+          title: "Không tìm thấy thông tin phòng",
+          message: DEFAULT_NOT_FOUND_MESSAGE,
+          canRetry: false,
+        };
+
+        // 1. Try public endpoint first
+        const res = await listingsApi.getPublicListingById(numericId);
+        if (res.isSuccess && res.data) {
+          d = res.data;
+        } else if (res.status === 404) {
+          // 2. Only fallback to role-specific private endpoints on explicit 404
+          const hasAuth = Boolean(user && getStoredToken());
+          if (hasAuth && role === "Landlord") {
             const mineRes = await listingsApi.getMyListingById(numericId);
             if (mineRes.isSuccess && mineRes.data) {
               d = mineRes.data;
               preview = true;
             } else {
-              // 3. Try admin endpoint
-              const adminRes = await adminListingsApi.getReviewListing(numericId);
-              if (adminRes.isSuccess && adminRes.data) {
-                d = adminRes.data;
-                preview = true;
-              }
+              nextError = resolveListingLoadError(mineRes);
             }
+          } else if (hasAuth && role === "Admin") {
+            const adminRes = await adminListingsApi.getReviewListing(numericId);
+            if (adminRes.isSuccess && adminRes.data) {
+              d = adminRes.data;
+              preview = true;
+            } else {
+              nextError = resolveListingLoadError(adminRes);
+            }
+          } else {
+            nextError = resolveListingLoadError(res);
           }
+        } else {
+          // Do not mask network / 500 / 429 / 403 / other errors as 404 preview fallback
+          nextError = resolveListingLoadError(res);
+        }
 
-          if (isMounted && d) {
-            // In preview mode (d comes from getMyListingById or admin review, without property/room objects)
-            if (preview && d.roomId && (!d.property || !d.room)) {
-              try {
-                const propsRes = await propertiesApi.getMyProperties();
-                if (propsRes.isSuccess && propsRes.data) {
-                  for (const p of propsRes.data) {
-                    const roomsRes = await propertiesApi.getRooms(p.id);
-                    if (roomsRes.isSuccess && roomsRes.data) {
-                      const matchedRoom = roomsRes.data.find((r) => r.id === d.roomId);
-                      if (matchedRoom) {
-                        d.property = {
-                          id: p.id,
-                          name: p.name,
-                          propertyType: p.propertyType,
-                          addressDetail: p.addressDetail,
-                          wardName: p.wardCode,
-                          provinceName: p.provinceCode,
-                        };
-                        d.room = {
-                          id: matchedRoom.id,
-                          roomNumber: matchedRoom.roomNumber,
-                          floor: matchedRoom.floor,
-                          areaSqm: matchedRoom.areaSqm,
-                          roomType: matchedRoom.roomType,
-                          maxOccupants: matchedRoom.maxOccupants,
-                          amenities: matchedRoom.amenityIds?.map((id: number) => ({ id, code: String(id), name: `Tiện ích #${id}` })) || [],
-                        };
-                        break;
-                      }
+        if (isMounted && d) {
+          // In preview mode for landlord (d comes from getMyListingById without property/room objects)
+          if (preview && role === "Landlord" && d.roomId && (!d.property || !d.room)) {
+            try {
+              const propsRes = await propertiesApi.getMyProperties();
+              if (propsRes.isSuccess && propsRes.data) {
+                for (const p of propsRes.data) {
+                  const roomsRes = await propertiesApi.getRooms(p.id);
+                  if (roomsRes.isSuccess && roomsRes.data) {
+                    const matchedRoom = roomsRes.data.find((r) => r.id === d.roomId);
+                    if (matchedRoom) {
+                      d.property = {
+                        id: p.id,
+                        name: p.name,
+                        propertyType: p.propertyType,
+                        addressDetail: p.addressDetail,
+                        wardName: p.wardCode,
+                        provinceName: p.provinceCode,
+                      };
+                      d.room = {
+                        id: matchedRoom.id,
+                        roomNumber: matchedRoom.roomNumber,
+                        floor: matchedRoom.floor,
+                        areaSqm: matchedRoom.areaSqm,
+                        roomType: matchedRoom.roomType,
+                        maxOccupants: matchedRoom.maxOccupants,
+                        amenities: matchedRoom.amenityIds?.map((amenityId: number) => ({
+                          id: amenityId,
+                          code: String(amenityId),
+                          name: `Tiện ích #${amenityId}`,
+                        })) || [],
+                      };
+                      break;
                     }
                   }
                 }
-              } catch {
-                // Ignore enrichment error
               }
+            } catch {
+              // Ignore enrichment error
             }
-
-            const mapped = mapPublicDetailToCard(d as PublicListingDetailDto);
-            setRawDetail(d);
-            setIsPreview(preview);
-            setListing(mapped);
-            if (isMounted) setLoading(false);
-            return;
           }
-        } catch (err) {
-          console.warn("Failed to fetch listing detail from backend", err);
+
+          if (!isMounted) return;
+          const mapped = mapPublicDetailToCard(d as PublicListingDetailDto);
+          setRawDetail(d);
+          setIsPreview(preview);
+          setListing(mapped);
+          setLoadError(null);
+          setLoading(false);
+          return;
+        }
+
+        if (isMounted) {
+          setListing(null);
+          setRawDetail(null);
+          setIsPreview(false);
+          setLoadError(nextError);
+          setLoading(false);
+        }
+      } catch (err) {
+        console.warn("Failed to fetch listing detail from backend", err);
+        if (isMounted) {
+          setListing(null);
+          setRawDetail(null);
+          setIsPreview(false);
+          setLoadError({
+            title: "Lỗi kết nối máy chủ",
+            message: "Không thể kết nối đến máy chủ. Vui lòng kiểm tra mạng và thử lại.",
+            canRetry: true,
+          });
+          setLoading(false);
         }
       }
-
-      // If not found in backend
-      if (isMounted) {
-        setListing(null);
-        setLoading(false);
-      }
     }
+
     loadDetail();
     return () => {
       isMounted = false;
     };
-  }, [id]);
+  }, [numericId, authLoading, user?.accountId, user?.email, role, retryNonce]);
 
   useEffect(() => {
-    let isMounted = true;
-    if (!listing) return;
-    if (role === "Tenant" && getStoredToken()) {
-      const numericId = parseListingNumericId(listing.id);
-      listingsApi.getSavedListings().then((sRes) => {
-        if (isMounted && sRes.isSuccess && Array.isArray(sRes.data)) {
-          const savedIds = sRes.data.map((s) => String(s.listingId));
-          window.dispatchEvent(new CustomEvent("homematch:favorites-updated", { detail: { ids: savedIds } }));
-          setIsFav(sRes.data.some((s) => s.listingId === numericId));
-        }
-      }).catch(() => null);
-    } else {
+    if (!listing) {
       setIsFav(false);
+      return;
     }
-    return () => {
-      isMounted = false;
-    };
-  }, [listing?.id, role]);
+    const numericId = parseListingNumericId(listing.id);
+    setIsFav(role === "Tenant" && (savedIds.has(String(numericId)) || savedIds.has(listing.id)));
+  }, [listing?.id, role, savedIds]);
 
   if (loading) {
     return (
@@ -274,15 +383,30 @@ export default function ListingDetailPage() {
   if (!listing) {
     return (
       <div className="max-w-4xl mx-auto px-4 py-16 text-center space-y-4">
-        <h2 className="text-xl font-bold text-slate-800">Không tìm thấy thông tin phòng</h2>
-        <p className="text-xs text-slate-500">Tin đăng có thể đã bị gỡ hoặc đường dẫn không đúng.</p>
-        <Link
-          href="/listings"
-          className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Về danh sách phòng</span>
-        </Link>
+        <h2 className="text-xl font-bold text-slate-800">
+          {loadError?.title || "Không tìm thấy thông tin phòng"}
+        </h2>
+        <p className="text-xs text-slate-500">
+          {loadError?.message || "Tin đăng có thể đã bị gỡ hoặc đường dẫn không đúng."}
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          {loadError?.canRetry && (
+            <button
+              type="button"
+              onClick={() => setRetryNonce((n) => n + 1)}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold cursor-pointer"
+            >
+              <span>Thử lại</span>
+            </button>
+          )}
+          <Link
+            href="/listings"
+            className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Về danh sách phòng</span>
+          </Link>
+        </div>
       </div>
     );
   }
@@ -354,10 +478,31 @@ export default function ListingDetailPage() {
     }
   };
 
+  const requireBookingLogin = () => {
+    if (authLoading) return false;
+    if (!user || !getStoredToken()) {
+      setIsBookingOpen(false);
+      showToast("Vui lòng đăng nhập để đặt lịch xem phòng.", "info");
+      router.push(`/auth/login?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+      return false;
+    }
+    if (role !== "Tenant") {
+      showToast("Chỉ tài khoản Người thuê có thể đặt lịch xem phòng.", "info");
+      return false;
+    }
+    return true;
+  };
+
+  const openBooking = () => {
+    if (requireBookingLogin()) setIsBookingOpen(true);
+  };
+
   const handleBookViewing = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!bookingDate) {
-      showToast("Vui lòng chọn ngày xem phòng!", "error");
+    if (!requireBookingLogin()) return;
+    const validationError = validateViewing(tenantPhone, bookingDate, bookingTime);
+    if (validationError) {
+      showToast(validationError, "error");
       return;
     }
 
@@ -366,17 +511,18 @@ export default function ListingDetailPage() {
     const numericListingId = parseListingNumericId(listing.id);
 
     try {
+      const normalizedPhone = tenantPhone.trim().replace(/[\s-]/g, "");
+      const trimmedName = tenantName.trim();
       const apiRes = await viewingsApi.bookAppointment({
         listingId: numericListingId,
         appointmentTime: scheduledTime,
         durationMinutes,
-        notes: note.trim() || undefined,
+        notes: `${trimmedName ? `Liên hệ: ${trimmedName} - ` : "Liên hệ: "}${normalizedPhone}${note.trim() ? "\n" + note.trim() : ""}`,
         isVirtualViewing,
       });
 
       if (!apiRes.isSuccess) {
         showToast(apiRes.error?.message || "Không thể đặt lịch xem phòng.", "error");
-        setBookingLoading(false);
         return;
       }
 
@@ -386,6 +532,8 @@ export default function ListingDetailPage() {
         "success"
       );
       router.push("/tenant/viewings");
+    } catch {
+      showToast("Lỗi kết nối máy chủ khi đặt lịch xem phòng.", "error");
     } finally {
       setBookingLoading(false);
     }
@@ -841,7 +989,7 @@ export default function ListingDetailPage() {
             <div className="space-y-3">
               {!isLandlord ? (
                 <button
-                  onClick={() => setIsBookingOpen(true)}
+                  onClick={openBooking}
                   disabled={listing.status !== "Còn trống"}
                   className="w-full py-3.5 px-4 rounded-2xl font-bold text-sm text-white bg-blue-600 hover:bg-blue-700 shadow-lg shadow-blue-500/30 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
                 >
@@ -926,7 +1074,7 @@ export default function ListingDetailPage() {
 
       {/* Booking Modal */}
       <Modal
-        isOpen={isBookingOpen}
+        isOpen={isBookingOpen && !authLoading && !!user && role === "Tenant"}
         onClose={() => setIsBookingOpen(false)}
         title="Đặt Lịch Hẹn Xem Phòng Trực Tiếp (Miễn Phí)"
         description="Điền thông tin và thời gian mong muốn, chủ nhà sẽ liên hệ xác nhận trong vòng 15 phút."
@@ -1162,7 +1310,7 @@ export default function ListingDetailPage() {
 
           {!isLandlord ? (
             <button
-              onClick={() => setIsBookingOpen(true)}
+              onClick={openBooking}
               disabled={listing.status !== "Còn trống"}
               className="py-2.5 px-4 rounded-xl font-bold text-xs text-white bg-blue-600 hover:bg-blue-700 shadow-md shadow-blue-500/25 transition-all flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
             >

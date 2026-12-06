@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { RoleGuard } from "@/features/auth/RoleGuard";
 import { useAuth } from "@/features/auth/AuthContext";
 import {
   getStoredToken,
@@ -22,7 +23,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export default function TenantViewedListingsPage() {
+function TenantViewedListingsPageContent() {
   const { user } = useAuth();
   const router = useRouter();
 
@@ -238,4 +239,8 @@ export default function TenantViewedListingsPage() {
       )}
     </div>
   );
+}
+
+export default function TenantViewedListingsPage() {
+  return <RoleGuard role="Tenant"><TenantViewedListingsPageContent /></RoleGuard>;
 }

@@ -18,7 +18,7 @@ import {
   Building2,
   Loader2,
 } from "lucide-react";
-import { mapPublicDetailToCard } from "@/lib/utils";
+import { getListingDetailPath, mapPublicDetailToCard } from "@/lib/utils";
 
 export default function ComparePage() {
   const { user, isLoading: authLoading } = useAuth();
@@ -210,14 +210,14 @@ export default function ComparePage() {
                         )}
                       </div>
 
-                      <Link href={`/listings/${room.id}`}>
+                      <Link href={getListingDetailPath(room.id, room.slug)}>
                         <h3 className="font-bold text-slate-900 line-clamp-2 hover:text-blue-600">
                           {room.title}
                         </h3>
                       </Link>
 
                       <Link
-                        href={`/listings/${room.id}`}
+                        href={getListingDetailPath(room.id, room.slug)}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white font-bold text-[11px] hover:bg-blue-700 shadow-xs"
                       >
                         <Calendar className="w-3 h-3" />

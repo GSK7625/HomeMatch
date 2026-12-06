@@ -72,7 +72,7 @@ export function useLandlordAnalytics() {
       if (!res.isSuccess || !res.data) {
         throw new Error(
           res.error?.message ||
-            "Không thể kết nối đến Backend API (http://localhost:5000). Vui lòng khởi động Backend và PostgreSQL."
+            "Không thể tải dữ liệu. Vui lòng thử lại sau."
         );
       }
       setData(res.data);
@@ -81,7 +81,7 @@ export function useLandlordAnalytics() {
       setError(
         err instanceof Error
           ? err.message
-          : "Không thể kết nối đến Backend API (http://localhost:5000)."
+          : "Không thể kết nối máy chủ. Vui lòng thử lại sau."
       );
     } finally {
       setLoading(false);

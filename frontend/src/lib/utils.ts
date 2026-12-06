@@ -1,6 +1,7 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 import {
+  ListingMapPinDto,
   ListingSummaryDto,
   NotificationDto,
   PropertyListing,
@@ -61,9 +62,55 @@ function joinUniqueAddressParts(parts: Array<string | null | undefined>): string
     .join(", ");
 }
 
+const VALID_LISTING_SLUG_REGEX = /^[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*$/;
+
+export function isValidListingSlugSegment(slug?: string | null): slug is string {
+  if (typeof slug !== "string") return false;
+  const trimmed = slug.trim();
+  if (!trimmed || trimmed === "." || trimmed === "..") return false;
+  if (
+    trimmed.includes("/") ||
+    trimmed.includes("\\") ||
+    trimmed.includes("?") ||
+    trimmed.includes("#")
+  ) {
+    return false;
+  }
+  return VALID_LISTING_SLUG_REGEX.test(trimmed);
+}
+
+export function getListingDetailPath(
+  id: number | string | null | undefined,
+  slug?: string | null
+): string {
+  let numericId = 0;
+  if (typeof id === "number") {
+    numericId = Number.isSafeInteger(id) && id > 0 ? id : 0;
+  } else if (typeof id === "string") {
+    const trimmedId = id.trim();
+    if (/^[1-9]\d*$/.test(trimmedId)) {
+      const parsed = Number(trimmedId);
+      if (Number.isSafeInteger(parsed) && parsed > 0) {
+        numericId = parsed;
+      }
+    }
+  }
+
+  if (numericId <= 0) {
+    return "/listings";
+  }
+
+  if (isValidListingSlugSegment(slug)) {
+    return `/listings/${slug.trim()}-${numericId}`;
+  }
+
+  return `/listings/${numericId}`;
+}
+
 export function mapListingSummaryToCard(item: ListingSummaryDto): PropertyListing {
   return {
     id: String(item.id),
+    slug: item.slug ?? null,
     roomId: item.roomId,
     title: item.title,
     description: "",
@@ -98,6 +145,42 @@ export function mapListingSummaryToCard(item: ListingSummaryDto): PropertyListin
   };
 }
 
+export function mapMapPinToCard(pin: ListingMapPinDto): PropertyListing {
+  return {
+    id: String(pin.id),
+    slug: pin.slug ?? null,
+    roomId: pin.roomId,
+    title: pin.title,
+    description: "",
+    address:
+      joinUniqueAddressParts([pin.addressDetail, pin.wardName, pin.districtName, pin.provinceName]) ||
+      "Chưa cập nhật địa chỉ",
+    ward: pin.wardName ?? "",
+    district: pin.districtName || "",
+    city: pin.provinceName || "",
+    price: pin.price,
+    deposit: 0,
+    area: pin.areaSqm != null ? Number(pin.areaSqm) : null,
+    roomType: pin.roomTypeName || pin.roomType || "Chưa cập nhật",
+    distanceMeters: pin.distanceMeters,
+    status: "Còn trống",
+    images: pin.coverImageUrl ? [pin.coverImageUrl] : [],
+    amenities: [],
+    landlordId: "",
+    landlordName: null,
+    landlordPhone: null,
+    isVerifiedLandlord: false,
+    electricityPrice: null,
+    waterPrice: null,
+    serviceFee: null,
+    latitude: pin.latitude,
+    longitude: pin.longitude,
+    createdAt: "",
+    viewCount: 0,
+    isFeatured: false,
+  };
+}
+
 export function mapPublicDetailToCard(d: PublicListingDetailDto): PropertyListing {
   const electricity = d.tariffs?.find((t) => t.tariffType === "ELECTRICITY")?.unitPrice ?? null;
   const water = d.tariffs?.find((t) => t.tariffType === "WATER")?.unitPrice ?? null;
@@ -105,6 +188,7 @@ export function mapPublicDetailToCard(d: PublicListingDetailDto): PropertyListin
 
   return {
     id: String(d.id),
+    slug: d.slug ?? null,
     roomId: d.roomId,
     title: d.title,
     description: d.description || "",

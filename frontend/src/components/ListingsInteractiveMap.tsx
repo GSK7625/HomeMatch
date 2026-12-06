@@ -3,7 +3,17 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import type L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { PropertyListing } from "@/types";
+import { MapViewportBounds, PropertyListing } from "@/types";
+import {
+  buildClusterPopupHtml,
+  clusterListingsByZoom,
+  escapeMapHtml,
+  findClusterForPopupSelection,
+  formatShortPinPrice,
+  MapPopupSelection,
+  shouldAutoFitMap,
+} from "@/features/listings/map-clustering";
+import { getListingDetailPath } from "@/lib/utils";
 import {
   MapPin,
   Navigation,
@@ -18,8 +28,14 @@ import {
 
 interface ListingsInteractiveMapProps {
   listings: PropertyListing[];
+  totalCount?: number | null;
+  truncated?: boolean;
+  isLoading?: boolean;
   radiusMeters?: number;
   userLocation?: { lat: number; lng: number } | null;
+  fitTriggerKey?: string | number;
+  pinsFilterKey?: string | number;
+  onBoundsChange?: (bounds: MapViewportBounds) => void;
   onLocateMe?: () => void;
 }
 
@@ -37,19 +53,54 @@ function getListingCoordinates(listing: PropertyListing): [number, number] | nul
   return null;
 }
 
-function escapeHtml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
+function buildSinglePopupHtml(listing: PropertyListing): string {
+  const priceText = formatShortPinPrice(listing.price);
+  const coverImage =
+    listing.images && listing.images.length > 0
+      ? listing.images[0]
+      : "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=500&q=80";
+
+  const detailHref = getListingDetailPath(listing.id, listing.slug);
+
+  return `
+    <div class="hm-map-popup-card">
+      <div class="hm-map-popup-img-wrap">
+        <img src="${escapeMapHtml(coverImage)}" alt="${escapeMapHtml(listing.title)}" />
+        <span class="hm-map-popup-type-tag">${escapeMapHtml(listing.roomType || "Phòng trọ")}</span>
+      </div>
+      <div class="hm-map-popup-body">
+        <h4 class="hm-map-popup-title" title="${escapeMapHtml(listing.title)}">
+          ${escapeMapHtml(listing.title)}
+        </h4>
+        <p class="hm-map-popup-address">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display: inline-block; vertical-align: -1px; margin-right: 3px; color: #ef4444;"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+          ${escapeMapHtml(listing.address || "")}
+        </p>
+        <div class="hm-map-popup-meta">
+          <span class="hm-map-popup-price">
+            ${priceText}<span class="hm-map-popup-price-unit">/tháng</span>
+          </span>
+          ${listing.area ? `<span class="hm-map-popup-area">${listing.area} m²</span>` : ""}
+        </div>
+        <a href="${escapeMapHtml(detailHref)}" class="hm-map-popup-btn">
+          <span>Xem chi tiết</span>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+        </a>
+      </div>
+    </div>
+  `;
 }
 
 export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
+  totalCount,
+  truncated = false,
+  isLoading = false,
   radiusMeters,
   listings,
   userLocation,
+  fitTriggerKey = "default",
+  pinsFilterKey,
+  onBoundsChange,
   onLocateMe,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -57,10 +108,42 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
   const leafletRef = useRef<typeof L | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const lastBoundsRef = useRef<L.LatLngBounds | null>(null);
+  const onBoundsChangeRef = useRef(onBoundsChange);
+  const isProgrammaticMoveRef = useRef(false);
+  const hasUserInteractedRef = useRef(false);
+  const lastSeenFilterKeyRef = useRef<string | number>(fitTriggerKey);
+  const lastAppliedFitKeyRef = useRef<string | number | null>(null);
+  const isLoadingRef = useRef(isLoading);
+  isLoadingRef.current = isLoading;
+  const activeListingCountRef = useRef(0);
+  const openPopupSelectionRef = useRef<MapPopupSelection | null>(null);
+  const isRebuildingMarkersRef = useRef(false);
 
   const [isMapReady, setIsMapReady] = useState(false);
+  const [currentZoom, setCurrentZoom] = useState<number>(13);
   const [activeListingCount, setActiveListingCount] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
+
+  const fitBoundsSilently = useCallback((bounds: L.LatLngBounds) => {
+    const map = mapRef.current;
+    if (!map || !bounds.isValid()) return;
+    const isMobile = typeof window !== "undefined" && window.innerWidth < 640;
+    isProgrammaticMoveRef.current = true;
+    try {
+      map.invalidateSize({ pan: false });
+      map.fitBounds(bounds, {
+        padding: isMobile ? [20, 20] : [45, 45],
+        maxZoom: 16,
+        animate: false,
+      });
+    } finally {
+      isProgrammaticMoveRef.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    onBoundsChangeRef.current = onBoundsChange;
+  }, [onBoundsChange]);
 
   // Hook 1: Initialize map ONCE on component mount
   useEffect(() => {
@@ -105,17 +188,41 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
       markersLayerRef.current = markersGroup;
       mapRef.current = map;
 
+      map.on("dragstart", () => {
+        hasUserInteractedRef.current = true;
+      });
+      map.on("zoomstart", () => {
+        if (!isProgrammaticMoveRef.current) {
+          hasUserInteractedRef.current = true;
+        }
+      });
+      map.on("zoomend", () => {
+        if (!isCancelled) {
+          setCurrentZoom(map.getZoom());
+        }
+      });
+      map.on("moveend", () => {
+        if (isCancelled) return;
+        setCurrentZoom(map.getZoom());
+        if (isProgrammaticMoveRef.current) {
+          return;
+        }
+        const b = map.getBounds();
+        onBoundsChangeRef.current?.({
+          minLat: Math.max(-89.9, b.getSouth()),
+          maxLat: Math.min(89.9, b.getNorth()),
+          minLng: Math.max(-180, b.getWest()),
+          maxLng: Math.min(180, b.getEast()),
+        });
+      });
+
       // Multi-stage size invalidation to handle mobile reflow & container mount
       const triggerSizeAndFit = () => {
         if (!isCancelled && mapRef.current) {
-          mapRef.current.invalidateSize({ pan: false });
-          if (lastBoundsRef.current && lastBoundsRef.current.isValid()) {
-            const isMobile = typeof window !== "undefined" && window.innerWidth < 640;
-            mapRef.current.fitBounds(lastBoundsRef.current, {
-              padding: isMobile ? [20, 20] : [40, 40],
-              maxZoom: 16,
-              animate: false,
-            });
+          if (!hasUserInteractedRef.current && lastBoundsRef.current?.isValid()) {
+            fitBoundsSilently(lastBoundsRef.current);
+          } else {
+            mapRef.current.invalidateSize({ pan: false });
           }
         }
       };
@@ -131,6 +238,7 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
       timer2 = setTimeout(triggerSizeAndFit, 350);
       timer3 = setTimeout(triggerSizeAndFit, 700);
 
+      setCurrentZoom(map.getZoom());
       setIsMapReady(true);
     };
 
@@ -156,7 +264,7 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
     };
   }, []);
 
-  // Hook 2: Update markers safely on existing map without recreating L.Map
+  // Hook 2: Update markers & clusters safely on existing map without recreating L.Map
   useEffect(() => {
     const map = mapRef.current;
     const LModule = leafletRef.current;
@@ -164,8 +272,13 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
 
     if (!isMapReady || !map || !LModule || !markersGroup) return;
 
+    if (lastSeenFilterKeyRef.current !== fitTriggerKey) {
+      lastSeenFilterKeyRef.current = fitTriggerKey;
+      hasUserInteractedRef.current = false;
+    }
+
+    isRebuildingMarkersRef.current = true;
     try {
-      map.stop();
       markersGroup.clearLayers();
       const bounds = LModule.latLngBounds([]);
 
@@ -192,104 +305,169 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
         bounds.extend([userLocation.lat, userLocation.lng]);
       }
 
-      // 2. Add listing price markers in Airbnb style
+      // 2. Cluster and render markers according to current zoom
+      const zoom = currentZoom;
+      const clusters = clusterListingsByZoom(listings, zoom);
+      const popupMarkersByClusterKey = new Map<string, L.Marker>();
       let validCount = 0;
-      listings.forEach((listing) => {
-        const coords = getListingCoordinates(listing);
-        if (!coords) return;
-        bounds.extend(coords);
-        validCount++;
 
-        const priceText =
-          listing.price >= 1000000
-            ? (listing.price / 1000000).toLocaleString("vi-VN", {
-                maximumFractionDigits: 1,
-              }) + " tr"
-            : (listing.price / 1000).toLocaleString("vi-VN") + "k";
+      const bindSelectablePopup = (marker: L.Marker, selection: MapPopupSelection, clusterKey: string) => {
+        marker.on("popupopen", () => {
+          hasUserInteractedRef.current = true;
+          openPopupSelectionRef.current = selection;
+        });
+        marker.on("popupclose", () => {
+          if (!isRebuildingMarkersRef.current) {
+            openPopupSelectionRef.current = null;
+          }
+        });
+        popupMarkersByClusterKey.set(clusterKey, marker);
+      };
 
-        const markerHtml = `
-          <div class="hm-price-pin" title="${escapeHtml(listing.title)} - ${priceText}">
-            <span>${priceText}</span>
-          </div>
-        `;
-
-        const priceIcon = LModule.divIcon({
-          className: "hm-price-marker-wrapper",
-          html: markerHtml,
-          iconSize: [64, 30],
-          iconAnchor: [32, 30],
-          popupAnchor: [0, -32],
+      clusters.forEach((cluster) => {
+        validCount += cluster.items.length;
+        cluster.items.forEach((item) => {
+          const c = getListingCoordinates(item);
+          if (c) bounds.extend(c);
         });
 
-        const coverImage =
-          listing.images && listing.images.length > 0
-            ? listing.images[0]
-            : "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=500&q=80";
-
-        const popupContent = `
-          <div class="hm-map-popup-card">
-            <div class="hm-map-popup-img-wrap">
-              <img src="${coverImage}" alt="${escapeHtml(listing.title)}" />
-              <span class="hm-map-popup-type-tag">${escapeHtml(listing.roomType || "Phòng trọ")}</span>
-            </div>
-            <div class="hm-map-popup-body">
-              <h4 class="hm-map-popup-title" title="${escapeHtml(listing.title)}">
-                ${escapeHtml(listing.title)}
-              </h4>
-              <p class="hm-map-popup-address">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display: inline-block; vertical-align: -1px; margin-right: 3px; color: #ef4444;"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
-                ${escapeHtml(listing.address || "")}
-              </p>
-              <div class="hm-map-popup-meta">
-                <span class="hm-map-popup-price">
-                  ${priceText}<span class="hm-map-popup-price-unit">/tháng</span>
-                </span>
-                ${listing.area ? `<span class="hm-map-popup-area">${listing.area} m²</span>` : ""}
+        if (cluster.items.length === 1) {
+          const listing = cluster.items[0];
+          const priceText = formatShortPinPrice(listing.price);
+          const priceIcon = LModule.divIcon({
+            className: "hm-price-marker-wrapper",
+            html: `
+              <div class="hm-price-pin" title="${escapeMapHtml(listing.title)} - ${priceText}">
+                <span>${priceText}</span>
               </div>
-              <a href="/listings/${listing.id}" class="hm-map-popup-btn">
-                <span>Xem chi tiết</span>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-              </a>
-            </div>
-          </div>
-        `;
+            `,
+            iconSize: [64, 30],
+            iconAnchor: [32, 30],
+            popupAnchor: [0, -32],
+          });
 
-        LModule
-          .marker(coords, { icon: priceIcon })
-          .bindPopup(popupContent, {
-            maxWidth: 240,
+          const singleMarker = LModule
+            .marker([cluster.latitude, cluster.longitude], { icon: priceIcon })
+            .bindPopup(buildSinglePopupHtml(listing), {
+              maxWidth: 240,
+              autoPan: true,
+              autoPanPadding: [12, 12],
+              closeButton: true,
+              className: "hm-leaflet-popup",
+            });
+          bindSelectablePopup(singleMarker, { type: "single", listingId: listing.id }, cluster.key);
+          singleMarker.addTo(markersGroup);
+          return;
+        }
+
+        const clusterIcon = LModule.divIcon({
+          className: "hm-cluster-marker-wrapper",
+          html: `<div class="hm-cluster-pin" title="${cluster.items.length} phòng trong cụm">${cluster.items.length} phòng</div>`,
+          iconSize: [74, 38],
+          iconAnchor: [37, 19],
+          popupAnchor: [0, -20],
+        });
+
+        const marker = LModule.marker([cluster.latitude, cluster.longitude], { icon: clusterIcon });
+
+        if (cluster.hasGeographicSpread && zoom < 17) {
+          marker.on("click", () => {
+            hasUserInteractedRef.current = true;
+            const clusterBounds = LModule.latLngBounds(
+              cluster.items
+                .map(getListingCoordinates)
+                .filter((coords): coords is [number, number] => coords !== null)
+            );
+            if (clusterBounds.isValid()) {
+              map.fitBounds(clusterBounds, { padding: [50, 50], maxZoom: 17, animate: false });
+            }
+          });
+        } else {
+          marker.bindPopup(buildClusterPopupHtml(cluster.items), {
+            maxWidth: 260,
             autoPan: true,
             autoPanPadding: [12, 12],
             closeButton: true,
             className: "hm-leaflet-popup",
-          })
-          .addTo(markersGroup);
+          });
+          bindSelectablePopup(
+            marker,
+            {
+              type: "cluster",
+              clusterKey: cluster.key,
+              itemIds: cluster.items.map((item) => item.id),
+            },
+            cluster.key
+          );
+        }
+
+        marker.addTo(markersGroup);
       });
 
+      if (openPopupSelectionRef.current) {
+        const matchedCluster = findClusterForPopupSelection(clusters, openPopupSelectionRef.current);
+        const matchedMarker = matchedCluster ? popupMarkersByClusterKey.get(matchedCluster.key) : undefined;
+        if (matchedMarker) {
+          matchedMarker.openPopup();
+        } else {
+          openPopupSelectionRef.current = null;
+        }
+      }
+
       lastBoundsRef.current = bounds;
+      activeListingCountRef.current = validCount;
       setActiveListingCount(validCount);
 
-      if (bounds.isValid() && validCount > 0) {
-        const isMobile = typeof window !== "undefined" && window.innerWidth < 640;
-        map.invalidateSize({ pan: false });
-        map.fitBounds(bounds, {
-          padding: isMobile ? [20, 20] : [45, 45],
-          maxZoom: 16,
-          animate: false,
-        });
+      if (
+        shouldAutoFitMap({
+          hasValidBounds: bounds.isValid(),
+          pinCount: validCount,
+          isLoading: isLoadingRef.current,
+          hasUserInteracted: hasUserInteractedRef.current,
+          fitTriggerKey,
+          pinsFilterKey,
+          lastAppliedFitKey: lastAppliedFitKeyRef.current,
+        })
+      ) {
+        lastAppliedFitKeyRef.current = fitTriggerKey;
+        fitBoundsSilently(bounds);
       }
     } catch (err) {
       console.warn("Could not update map markers", err);
+    } finally {
+      isRebuildingMarkersRef.current = false;
     }
-  }, [isMapReady, listings, userLocation, radiusMeters]);
+  }, [isMapReady, listings, userLocation, radiusMeters, currentZoom, fitTriggerKey, pinsFilterKey, fitBoundsSilently]);
 
-  // Hook 3: Fly to user location if changed and available
+  // Hook 2b: Apply pending auto-fit once loading finishes without tearing down markers/popups
+  useEffect(() => {
+    const bounds = lastBoundsRef.current;
+    if (!isMapReady || !bounds) return;
+    if (
+      shouldAutoFitMap({
+        hasValidBounds: bounds.isValid(),
+        pinCount: activeListingCountRef.current,
+        isLoading,
+        hasUserInteracted: hasUserInteractedRef.current,
+        fitTriggerKey,
+        pinsFilterKey,
+        lastAppliedFitKey: lastAppliedFitKeyRef.current,
+      })
+    ) {
+      lastAppliedFitKeyRef.current = fitTriggerKey;
+      fitBoundsSilently(bounds);
+    }
+  }, [isMapReady, isLoading, fitTriggerKey, pinsFilterKey, fitBoundsSilently]);
+
+  // Hook 3: Center on user location when GPS coordinates change
   useEffect(() => {
     if (!isMapReady || !mapRef.current || !userLocation) return;
-    mapRef.current.flyTo([userLocation.lat, userLocation.lng], 15, {
-      animate: true,
-      duration: 0.8,
-    });
+    isProgrammaticMoveRef.current = true;
+    try {
+      mapRef.current.setView([userLocation.lat, userLocation.lng], 15, { animate: false });
+    } finally {
+      isProgrammaticMoveRef.current = false;
+    }
   }, [userLocation, isMapReady]);
 
   // Hook 4: Re-calculate map size & bounds when entering/exiting fullscreen
@@ -297,26 +475,24 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
     if (!mapRef.current) return;
     const timer = setTimeout(() => {
       if (mapRef.current) {
-        mapRef.current.invalidateSize({ pan: false });
-        if (lastBoundsRef.current && lastBoundsRef.current.isValid()) {
-          const isMobile = typeof window !== "undefined" && window.innerWidth < 640;
-          mapRef.current.fitBounds(lastBoundsRef.current, {
-            padding: isMobile ? [20, 20] : [40, 40],
-            maxZoom: 16,
-            animate: false,
-          });
+        if (!hasUserInteractedRef.current && lastBoundsRef.current?.isValid()) {
+          fitBoundsSilently(lastBoundsRef.current);
+        } else {
+          mapRef.current.invalidateSize({ pan: false });
         }
       }
     }, 150);
     return () => clearTimeout(timer);
-  }, [isFullscreen]);
+  }, [isFullscreen, fitBoundsSilently]);
 
   // Zoom and fit controls
   const handleZoomIn = useCallback(() => {
+    hasUserInteractedRef.current = true;
     mapRef.current?.zoomIn();
   }, []);
 
   const handleZoomOut = useCallback(() => {
+    hasUserInteractedRef.current = true;
     mapRef.current?.zoomOut();
   }, []);
 
@@ -325,6 +501,7 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
     const LModule = leafletRef.current;
     if (!map || !LModule || listings.length === 0) return;
 
+    hasUserInteractedRef.current = false;
     const bounds = LModule.latLngBounds([]);
     if (userLocation) {
       bounds.extend([userLocation.lat, userLocation.lng]);
@@ -334,15 +511,8 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
       if (coords) bounds.extend(coords);
     });
 
-    if (bounds.isValid()) {
-      const isMobile = typeof window !== "undefined" && window.innerWidth < 640;
-      map.invalidateSize({ pan: false });
-      map.fitBounds(bounds, {
-        padding: isMobile ? [20, 20] : [45, 45],
-        maxZoom: 16,
-      });
-    }
-  }, [listings, userLocation]);
+    fitBoundsSilently(bounds);
+  }, [listings, userLocation, fitBoundsSilently]);
 
   const toggleFullscreen = useCallback(() => {
     setIsFullscreen((prev) => !prev);
@@ -369,11 +539,22 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
               </h3>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200/80 shrink-0">
                 <Sparkles className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-blue-600" />
-                {activeListingCount > 0 ? `${activeListingCount} phòng` : "Đang tìm phòng"}
+                {isLoading
+                  ? "Đang tải ghim bản đồ..."
+                  : totalCount != null
+                    ? `${activeListingCount} ghim trong vùng xem / ${totalCount} phòng có vị trí`
+                    : truncated
+                      ? `${activeListingCount} ghim trong vùng xem / nhiều phòng phù hợp`
+                      : `${activeListingCount} ghim trong vùng xem`}
               </span>
             </div>
-            <p className="text-[11px] sm:text-xs text-slate-500 truncate hidden xs:block">
-              Định vị tọa độ thực tế • Bấm vào giá để xem chi tiết
+            <p className="text-[11px] sm:text-xs text-slate-500">
+              {truncated
+                ? activeListingCount === 0
+                  ? "Không tìm thấy phòng phù hợp trong nhóm kết quả đầu — hãy lọc thêm hoặc thu hẹp vùng nhìn. "
+                  : `Đang hiển thị tối đa ${activeListingCount} ghim nổi bật — hãy phóng to để xem chi tiết hơn. `
+                : ""}
+              Bấm vào cụm số hoặc giá tiền để xem phòng
             </p>
           </div>
         </div>

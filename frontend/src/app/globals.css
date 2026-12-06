@@ -166,6 +166,42 @@ body {
   border-top-color: #2563eb;
 }
 
+/* Cluster marker badge */
+.hm-cluster-marker-wrapper {
+  background: transparent !important;
+  border: none !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+.hm-cluster-pin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 38px;
+  height: 38px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  background: #1d4ed8;
+  color: #ffffff;
+  font-family: inherit;
+  font-weight: 800;
+  font-size: 12px;
+  line-height: 1;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 6px 16px rgba(29, 78, 216, 0.38);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.16s ease, background-color 0.16s ease;
+  user-select: none;
+}
+
+.hm-cluster-pin:hover {
+  transform: scale(1.1);
+  background: #1e40af;
+}
+
 /* User GPS pulse marker */
 .hm-user-gps-marker-wrapper {
   background: transparent !important;

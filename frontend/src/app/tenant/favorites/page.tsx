@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useEffect, useMemo } from "react";
 import Link from "next/link";
-import { listingsApi, getStoredToken } from "@/lib/api-client";
+import { getStoredToken } from "@/lib/api-client";
 import { useAuth } from "@/features/auth/AuthContext";
+import { useFavorites } from "@/features/favorites/FavoritesContext";
 import { PropertyListing } from "@/types";
 import { ListingCard } from "@/features/listings/ListingCard";
 import { Heart, ArrowRight, RefreshCw, LogIn } from "lucide-react";
@@ -11,52 +12,31 @@ import { cn, mapListingSummaryToCard } from "@/lib/utils";
 
 export default function FavoritesPage() {
   const { user, role, isLoading: authLoading } = useAuth();
-  const [favListings, setFavListings] = useState<PropertyListing[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const {
+    savedItems,
+    loading,
+    error: errorMsg,
+    needsDetailSync,
+    refreshFavorites,
+  } = useFavorites();
 
   const isTenant = Boolean(user && role === "Tenant" && getStoredToken());
 
-  const loadFavorites = useCallback(async () => {
-    if (!isTenant) {
-      window.dispatchEvent(new CustomEvent("homematch:favorites-updated", { detail: { ids: [] } }));
-      setFavListings([]);
-      return;
-    }
-
-    setLoading(true);
-    setErrorMsg(null);
-    try {
-      const res = await listingsApi.getSavedListings();
-      if (res.isSuccess && Array.isArray(res.data)) {
-        const savedIds = res.data.map((s) => String(s.listingId));
-        window.dispatchEvent(
-          new CustomEvent("homematch:favorites-updated", { detail: { ids: savedIds } })
-        );
-        setFavListings(
-          res.data.map((s) => ({
-            ...mapListingSummaryToCard(s.listing),
-            id: String(s.listingId),
-            createdAt: s.createdAt,
-          }))
-        );
-      } else {
-        setFavListings([]);
-        setErrorMsg(res.error?.message || "Không thể tải danh sách tin đã lưu.");
-      }
-    } catch {
-      setFavListings([]);
-      setErrorMsg("Lỗi kết nối máy chủ khi tải danh sách tin đã lưu.");
-    } finally {
-      setLoading(false);
-    }
-  }, [isTenant]);
-
   useEffect(() => {
-    if (!authLoading) {
-      loadFavorites();
+    if (!authLoading && isTenant && needsDetailSync) {
+      refreshFavorites(true);
     }
-  }, [authLoading, loadFavorites]);
+  }, [authLoading, isTenant, needsDetailSync, refreshFavorites]);
+
+  const favListings: PropertyListing[] = useMemo(
+    () =>
+      savedItems.map((s) => ({
+        ...mapListingSummaryToCard(s.listing),
+        id: String(s.listingId),
+        createdAt: s.createdAt,
+      })),
+    [savedItems]
+  );
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 w-full flex-1 space-y-6">
@@ -77,7 +57,7 @@ export default function FavoritesPage() {
         {isTenant && (
           <div className="flex items-center gap-2">
             <button
-              onClick={() => loadFavorites()}
+              onClick={() => refreshFavorites(true)}
               className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
               title="Làm mới"
             >
@@ -119,7 +99,7 @@ export default function FavoritesPage() {
         <div className="bg-rose-50 rounded-2xl border border-rose-200 p-8 text-center space-y-3">
           <p className="text-sm font-bold text-rose-700">{errorMsg}</p>
           <button
-            onClick={() => loadFavorites()}
+            onClick={() => refreshFavorites(true)}
             className="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700"
           >
             Thử lại
@@ -152,7 +132,6 @@ export default function FavoritesPage() {
               key={listing.id}
               listing={listing}
               isFavorite={true}
-              onFavoriteChange={loadFavorites}
             />
           ))}
         </div>

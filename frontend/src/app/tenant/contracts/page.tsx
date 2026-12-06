@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { RoleGuard } from "@/features/auth/RoleGuard";
 import { useAuth } from "@/features/auth/AuthContext";
 import { useToast } from "@/components/Toast";
 import { leasingApi } from "@/lib/leasing-api";
@@ -16,7 +17,7 @@ import { LeasingContractDto } from "@/types";
 import { cn } from "@/lib/utils";
 import { Calendar, Eye, FileText, KeyRound, RefreshCw } from "lucide-react";
 
-export default function TenantContractsPage() {
+function TenantContractsPageContent() {
   const { user } = useAuth();
   const { showToast } = useToast();
   const [contracts, setContracts] = useState<LeasingContractDto[]>([]);
@@ -165,4 +166,8 @@ export default function TenantContractsPage() {
       )}
     </div>
   );
+}
+
+export default function TenantContractsPage() {
+  return <RoleGuard role="Tenant"><TenantContractsPageContent /></RoleGuard>;
 }

@@ -50,7 +50,7 @@ export function Footer() {
         </div>
 
         {/* Links Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-8 mb-10">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-8 mb-10">
           {/* Col 1 & 2: Brand & Overview Info */}
           <div className="md:col-span-2 space-y-4">
             <div className="flex items-center gap-2.5">
@@ -149,45 +149,17 @@ export function Footer() {
             </ul>
           </div>
 
-          {/* Col 5: Khu vực & Trường ĐH Hot */}
-          <div>
-            <h4 className="text-white font-bold text-xs uppercase tracking-wider mb-4">
-              Khu vực sinh viên
-            </h4>
-            <ul className="space-y-2 text-xs">
-              <li>
-                <Link href="/listings?city=Hà%20Nội&district=Cầu%20Giấy" className="hover:text-white transition-colors">
-                  Trọ gần ĐH Quốc Gia Hà Nội
-                </Link>
-              </li>
-              <li>
-                <Link href="/listings?city=Hà%20Nội&district=Hai%20Bà%20Trưng" className="hover:text-white transition-colors">
-                  Trọ Bách - Kinh - Xây
-                </Link>
-              </li>
-              <li>
-                <Link href="/listings?city=Hồ%20Chí%20Minh&district=Bình%20Thạnh" className="hover:text-white transition-colors">
-                  Trọ gần ĐH HUTECH & UEF
-                </Link>
-              </li>
-              <li>
-                <Link href="/listings?city=Hồ%20Chí%20Minh&district=Quận%201" className="hover:text-white transition-colors">
-                  Căn hộ dịch vụ Quận 1
-                </Link>
-              </li>
-            </ul>
-          </div>
         </div>
 
         {/* Bottom Copyright & Tech Standards */}
         <div className="pt-8 border-t border-slate-800/80 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-center sm:text-left">
           <p>© 2026 HomeMatch. Nền tảng kết nối người thuê và chủ nhà.</p>
           <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-slate-500 text-[11px]">
-            <span>Quy chế hoạt động</span>
+            <Link href="/legal/quy-che-hoat-dong" className="hover:text-white">Quy chế hoạt động</Link>
             <span>•</span>
-            <span>Chính sách bảo mật</span>
+            <Link href="/legal/chinh-sach-bao-mat" className="hover:text-white">Chính sách bảo mật</Link>
             <span>•</span>
-            <span>Giải quyết tranh chấp</span>
+            <Link href="/legal/giai-quyet-tranh-chap" className="hover:text-white">Giải quyết tranh chấp</Link>
           </div>
         </div>
       </div>

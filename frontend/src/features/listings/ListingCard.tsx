@@ -19,15 +19,16 @@ import {
   Flame,
   Building2,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, getListingDetailPath } from "@/lib/utils";
 
 interface ListingCardProps {
   listing: PropertyListing;
+  variant?: "grid" | "list";
   onFavoriteChange?: () => void;
   isFavorite?: boolean;
 }
 
-export function ListingCard({ listing, onFavoriteChange, isFavorite: isFavoriteProp }: ListingCardProps) {
+export function ListingCard({ listing, onFavoriteChange, isFavorite: isFavoriteProp, variant = "grid" }: ListingCardProps) {
   const { user, role, isLoading: authLoading } = useAuth();
   const { showToast } = useToast();
   const [isFav, setIsFav] = useState(() => Boolean(isFavoriteProp));
@@ -140,11 +141,11 @@ export function ListingCard({ listing, onFavoriteChange, isFavorite: isFavoriteP
   };
 
   return (
-    <div className="group bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:shadow-xl hover:border-blue-300 transition-all duration-300 overflow-hidden flex flex-col relative">
+    <div className={cn("group bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:shadow-xl hover:border-blue-300 transition-all duration-300 overflow-hidden flex relative", variant === "list" ? "flex-col sm:flex-row" : "flex-col")}>
       {/* Photo Container */}
       <Link
-        href={`/listings/${listing.id}`}
-        className="block relative aspect-[16/10] overflow-hidden bg-slate-100 cursor-pointer"
+        href={getListingDetailPath(listing.id, listing.slug)}
+        className={cn("block relative overflow-hidden bg-slate-100 cursor-pointer shrink-0", variant === "list" ? "aspect-[16/10] sm:aspect-auto sm:w-64 sm:min-h-56 sm:max-h-64" : "aspect-[16/10]")}
       >
         {listing.images[0] ? (
           <img
@@ -230,7 +231,7 @@ export function ListingCard({ listing, onFavoriteChange, isFavorite: isFavoriteP
       </Link>
 
       {/* Content Area */}
-      <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
+      <div className="p-4 min-w-0 flex-1 flex flex-col justify-between space-y-3">
         <div>
           {/* Promo / Discount banner if available */}
           {listing.discountTag && (
@@ -241,7 +242,7 @@ export function ListingCard({ listing, onFavoriteChange, isFavorite: isFavoriteP
           )}
 
           {/* Title */}
-          <Link href={`/listings/${listing.id}`}>
+          <Link href={getListingDetailPath(listing.id, listing.slug)}>
             <h3 className="font-bold text-slate-900 text-sm line-clamp-2 group-hover:text-blue-600 transition-colors leading-snug">
               {listing.title}
             </h3>
@@ -296,7 +297,7 @@ export function ListingCard({ listing, onFavoriteChange, isFavorite: isFavoriteP
           </div>
 
           <Link
-            href={`/listings/${listing.id}`}
+            href={getListingDetailPath(listing.id, listing.slug)}
             className="font-bold text-xs text-blue-600 hover:text-blue-700 flex items-center gap-1 px-2.5 py-1 -mr-1 rounded-lg hover:bg-blue-50 transition-colors"
           >
             <span>Chi tiết</span>

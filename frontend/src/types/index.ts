@@ -1,6 +1,7 @@
 // Common API response matching ASP.NET Core ApiResponse<T>
 export interface ApiResponse<T> {
   isSuccess: boolean;
+  status?: number;
   data?: T;
   error?: {
     code: string;
@@ -98,6 +99,7 @@ export interface PropertyListing {
   distanceMeters?: number | null;
   propertyType?: string | null;
   id: string;
+  slug?: string | null;
   roomId?: number;
   title: string;
   description: string;
@@ -617,6 +619,47 @@ export interface SearchListingsDto {
   page: number;
   pageSize: number;
   totalCount: number;
+}
+
+export interface ListingMapPinDto {
+  id: number;
+  roomId: number;
+  title: string;
+  slug?: string | null;
+  price: number;
+  coverImageUrl?: string | null;
+  areaSqm?: number | null;
+  roomType?: string | null;
+  roomTypeName?: string | null;
+  addressDetail?: string | null;
+  wardName?: string | null;
+  districtName?: string | null;
+  provinceName?: string | null;
+  latitude: number;
+  longitude: number;
+  distanceMeters?: number | null;
+}
+
+export interface MapViewportBounds {
+  minLat: number;
+  maxLat: number;
+  minLng: number;
+  maxLng: number;
+}
+
+export interface SearchMapPinsParams extends Omit<SearchListingsParams, "page" | "pageSize"> {
+  minLat?: number;
+  maxLat?: number;
+  minLng?: number;
+  maxLng?: number;
+  limit?: number;
+}
+
+export interface SearchMapPinsDto {
+  items: ListingMapPinDto[];
+  totalCount: number | null;
+  limit: number;
+  truncated: boolean;
 }
 
 export interface ListingImageDto {

@@ -4,7 +4,7 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/features/auth/AuthContext";
-import { getStoredToken, listingsApi } from "@/lib/api-client";
+import { useFavorites } from "@/features/favorites/FavoritesContext";
 import {
   Home,
   Search,
@@ -23,43 +23,12 @@ export function BottomNav() {
   const rawPathname = usePathname();
   const pathname = rawPathname || "";
   const { user, role } = useAuth();
-  const [favCount, setFavCount] = useState(0);
+  const { favCount } = useFavorites();
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     setMounted(true);
   }, []);
-
-  useEffect(() => {
-    if (!mounted) return;
-    let active = true;
-    if (user && role === "Tenant" && getStoredToken()) {
-      listingsApi
-        .getSavedListings()
-        .then((res) => {
-          if (active && res.isSuccess && Array.isArray(res.data)) {
-            setFavCount(res.data.length);
-          }
-        })
-        .catch(() => null);
-    } else {
-      setFavCount(0);
-    }
-
-    const handleFavUpdated = (e: Event) => {
-      const detail = (e as CustomEvent<{ ids?: string[]; isFavorite?: boolean }>).detail;
-      if (Array.isArray(detail?.ids)) {
-        setFavCount(detail.ids.length);
-      } else if (typeof detail?.isFavorite === "boolean") {
-        setFavCount((prev) => Math.max(0, prev + (detail.isFavorite ? 1 : -1)));
-      }
-    };
-    window.addEventListener("homematch:favorites-updated", handleFavUpdated);
-    return () => {
-      active = false;
-      window.removeEventListener("homematch:favorites-updated", handleFavUpdated);
-    };
-  }, [mounted, user, role]);
 
   // Prevent SSR/Hydration mismatch
   if (!mounted) {

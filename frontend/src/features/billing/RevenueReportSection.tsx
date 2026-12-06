@@ -23,7 +23,7 @@ export function RevenueReportSection({ data, selectedPeriod }: RevenueReportSect
           <div>
             <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
               <DollarSign className="w-4 h-4 text-emerald-600" />
-              <span>Báo Cáo Doanh Thu &amp; Thu Tiền (Kỳ {selectedPeriod})</span>
+              <span>Báo Cáo Doanh Thu &amp; Thu Tiền ({selectedPeriod === "all" ? "Tất cả các kỳ" : `Kỳ ${selectedPeriod}`})</span>
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               Tổng hợp khoản phải thu, số tiền thực tế đã thu và tỷ lệ hoàn thành thu hồi dòng tiền.

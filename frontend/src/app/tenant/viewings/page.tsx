@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { RoleGuard } from "@/features/auth/RoleGuard";
 import { useAuth } from "@/features/auth/AuthContext";
 import { getStoredToken, parseListingNumericId, viewingsApi, listingsApi } from "@/lib/api-client";
 import { BackendViewingStatus, ViewingAppointmentDto, ListingSummaryDto } from "@/types";
@@ -53,7 +54,7 @@ const STATUS_CONFIG: Record<
   },
 };
 
-export default function TenantViewingsPage() {
+function TenantViewingsPageContent() {
   const { user, role } = useAuth();
   const router = useRouter();
   const { showToast } = useToast();
@@ -734,4 +735,8 @@ export default function TenantViewingsPage() {
       </Modal>
     </div>
   );
+}
+
+export default function TenantViewingsPage() {
+  return <RoleGuard role="Tenant"><TenantViewingsPageContent /></RoleGuard>;
 }

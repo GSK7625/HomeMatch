@@ -62,6 +62,22 @@ public class NotificationTests
     }
 
     [Fact]
+    public async Task NotificationPublisher_WhenRepeatedUnreadMessageInWindow_ShouldAggregateInsteadOfCreatingDuplicate()
+    {
+        var repo = new FakeNotificationRepo();
+        var realtime = new FakeRealtimeNotifier();
+        var publisher = BuildPublisher(repo, realtime, new FakePreferenceReader(enabled: true));
+
+        await publisher.PublishAsync(301, "Tin nhắn mới từ A", "Xin chào", "MESSAGE_RECEIVED", "CONVERSATION", 88);
+        await publisher.PublishAsync(301, "Tin nhắn mới từ A", "Phòng còn trống không?", "MESSAGE_RECEIVED", "CONVERSATION", 88);
+
+        var stored = Assert.Single(repo.Notifications);
+        Assert.Equal("Phòng còn trống không?", stored.Content);
+        Assert.Equal(2, realtime.Items.Count);
+        Assert.Equal(stored.Id, realtime.Items[1].Id);
+    }
+
+    [Fact]
     public async Task MarkNotificationRead_ShouldCheckOwnershipAndMarkRead()
     {
         var notif = new Notification { Id = 10, UserId = 301, Title = "Test", Content = "Body", Type = "INFO", IsRead = false };
@@ -88,6 +104,21 @@ public class NotificationTests
 
         public Task<Notification?> GetByIdAsync(long id, CancellationToken cancellationToken = default) =>
             Task.FromResult(Notifications.FirstOrDefault(n => n.Id == id));
+
+        public Task<Notification?> FindRecentUnreadAsync(
+            long userId,
+            string type,
+            string? referenceType,
+            long? referenceId,
+            DateTimeOffset sinceUtc,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(Notifications.LastOrDefault(n =>
+                n.UserId == userId &&
+                !n.IsRead &&
+                n.Type == type &&
+                n.ReferenceType == referenceType &&
+                n.ReferenceId == referenceId &&
+                n.CreatedAt >= sinceUtc));
 
         public Task<(IReadOnlyList<Notification> Items, int TotalCount, int UnreadCount)> GetPagedByUserAsync(long userId, bool? isRead, int page, int pageSize, CancellationToken cancellationToken = default) =>
             Task.FromResult<(IReadOnlyList<Notification>, int, int)>((Notifications, Notifications.Count, Notifications.Count(n => !n.IsRead)));

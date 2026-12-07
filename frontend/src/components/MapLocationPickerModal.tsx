@@ -65,7 +65,6 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
   const [results, setResults] = useState<GeocodingResult[]>([]);
   const [selectedAddress, setSelectedAddress] = useState<GeocodingResult | null>(null);
   const [applyAddress, setApplyAddress] = useState(false);
-  const [confirmed, setConfirmed] = useState(false);
   const requestRef = useRef<AbortController | null>(null);
   const revisionRef = useRef(0);
   const activeRef = useRef(false);
@@ -78,7 +77,6 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
     setSelectedAddress(null);
     setResults([]);
     setApplyAddress(false);
-    setConfirmed(false);
     setInfoMessage(null);
   };
 
@@ -89,7 +87,6 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
     mapInstanceRef.current?.setView([result.latitude, result.longitude], 17);
     setSelectedAddress(result);
     setApplyAddress(false);
-    setConfirmed(false);
     setInfoMessage("Đây là vị trí gợi ý. Hãy kiểm tra ghim và địa chỉ trước khi xác nhận.");
   };
 
@@ -276,7 +273,7 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
   };
 
   const handleConfirm = () => {
-    if (!confirmed || !Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) return;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) return;
     onConfirm({ latitude: lat, longitude: lng, address: applyAddress && selectedAddress ? selectedAddress : undefined });
     onClose();
   };
@@ -350,7 +347,7 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
           ) : (
             <p className="text-amber-700">Chưa đối chiếu được tỉnh/phường từ bản đồ. Vui lòng chọn tỉnh/phường thủ công trong form.</p>
           )}
-          <label className="flex gap-2 items-start"><input type="checkbox" checked={applyAddress} onChange={e => { setApplyAddress(e.target.checked); setConfirmed(false); }} />
+          <label className="flex gap-2 items-start"><input type="checkbox" checked={applyAddress} onChange={e => setApplyAddress(e.target.checked)} />
             Điền địa chỉ gợi ý vào form (tự động điền tỉnh/phường và địa chỉ chi tiết)
           </label>
         </div>}
@@ -375,12 +372,9 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
           </div>
         </div>
 
-        <label className="flex gap-2 text-xs items-start"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
-          Tôi đã kiểm tra ghim và địa chỉ của tòa nhà.
-        </label>
         {/* Coordinate details & inputs */}
-        <div className="p-3 bg-slate-50 border border-slate-200/80 rounded-xl flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 text-xs">
-          <div className="grid grid-cols-2 gap-2.5 w-full sm:flex sm:items-center sm:gap-3 sm:w-auto">
+        <div className="p-3 bg-slate-50 border border-slate-200/80 rounded-xl flex flex-col md:flex-row md:flex-wrap items-stretch md:items-center justify-between gap-3 text-xs">
+          <div className="grid grid-cols-2 gap-2.5 w-full md:flex md:items-center md:gap-3 md:w-auto min-w-0">
             <div>
               <span className="text-[10px] uppercase font-bold text-slate-400 block">Vĩ độ (Lat)</span>
               <input
@@ -429,19 +423,19 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
             </div>
           </div>
 
-          <div className="flex gap-2 w-full sm:w-auto justify-end">
+          <div className="flex flex-wrap gap-2 w-full md:w-auto justify-end">
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 sm:flex-initial justify-center px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-200/60 rounded-xl border border-slate-200 transition-colors"
+              className="flex-1 md:flex-initial justify-center px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-200/60 rounded-xl border border-slate-200 transition-colors"
             >
               Hủy
             </button>
             <button
               type="button"
               onClick={handleConfirm}
-              disabled={!confirmed || isSearching || isLocating}
-              className="flex-1 sm:flex-initial justify-center px-4 sm:px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-xl shadow-md shadow-blue-500/20 inline-flex items-center gap-1.5 transition-all whitespace-nowrap"
+              disabled={isSearching || isLocating}
+              className="flex-1 md:flex-initial justify-center px-4 sm:px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-xl shadow-md shadow-blue-500/20 inline-flex items-center gap-1.5 transition-all whitespace-nowrap"
             >
               <Check className="w-3.5 h-3.5 shrink-0" />
               <span>Xác nhận vị trí GPS</span>

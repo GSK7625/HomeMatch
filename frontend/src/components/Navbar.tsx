@@ -44,6 +44,7 @@ import {
   getInitials,
   NOTIFICATION_READ_EVENT,
   resolveNotificationTarget,
+  shouldShowNotificationToast,
 } from "@/lib/utils";
 
 interface NavItem {
@@ -99,10 +100,13 @@ export function Navbar() {
 
   const roleRef = useRef(role);
   const pathnameRef = useRef(pathname);
+  const notificationsRef = useRef<NotificationDto[]>(notifications);
 
   useEffect(() => {
     roleRef.current = role;
-  }, [role]);
+    pathnameRef.current = pathname;
+    notificationsRef.current = notifications;
+  }, [role, pathname, notifications]);
 
   useEffect(() => {
     pathnameRef.current = pathname;
@@ -214,14 +218,44 @@ export function Navbar() {
           notification,
           ...prev.filter((n) => n.id !== notification.id),
         ].slice(0, 6));
-        setUnreadNotifCount((prev) => prev + 1);
-        showToast(`Thông báo mới: ${notification.title}`, "info", {
-          actionLabel: "Xem chi tiết →",
-          durationMs: 7000,
-          onClick: () => {
+
+        const alreadyUnread = notificationsRef.current.some(
+          (n) => n.id === notification.id && !n.isRead
+        );
+        if (!alreadyUnread) {
+          setUnreadNotifCount((prev) => prev + 1);
+        }
+
+        const currentPath =
+          typeof window !== "undefined" ? window.location.pathname : "";
+
+        if (
+          typeof document !== "undefined" &&
+          document.hidden &&
+          typeof window !== "undefined" &&
+          "Notification" in window &&
+          window.Notification.permission === "granted"
+        ) {
+          const browserNotif = new window.Notification(notification.title, {
+            body: notification.content,
+            tag: `homematch-notif-${notification.id}`,
+          });
+          browserNotif.onclick = () => {
+            window.focus();
             handleOpenNotificationRef.current(notification);
-          },
-        });
+            browserNotif.close();
+          };
+        }
+
+        if (shouldShowNotificationToast(notification, currentPath)) {
+          showToast(`Thông báo mới: ${notification.title}`, "info", {
+            actionLabel: "Xem chi tiết →",
+            durationMs: 7000,
+            onClick: () => {
+              handleOpenNotificationRef.current(notification);
+            },
+          });
+        }
       },
     });
 

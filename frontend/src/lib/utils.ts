@@ -341,3 +341,48 @@ export function matchesLocationFilter(
     normFilter.includes(normCandidate)
   );
 }
+
+const TOAST_NOTIFICATION_PREFIXES = [
+  "VIEWING_",
+  "CONTRACT_",
+  "LISTING_APPROVED",
+  "LISTING_REJECTED",
+  "LISTING_HIDDEN",
+  "MESSAGE",
+];
+
+/**
+ * Phân tầng hiển thị thông báo:
+ * - Chỉ bật Toast nổi cho các sự kiện cần chú ý ngay và không trùng với trang đang mở.
+ * - Các thông báo hệ thống nhẹ khác chỉ cập nhật âm thầm trên chuông.
+ */
+export function shouldShowNotificationToast(
+  notification: { type?: string | null },
+  currentPath: string
+): boolean {
+  if (
+    currentPath === "/notifications" ||
+    currentPath === "/tenant/notifications"
+  ) {
+    return false;
+  }
+
+  const typeUpper = (notification.type || "").toUpperCase();
+  if (!TOAST_NOTIFICATION_PREFIXES.some((prefix) => typeUpper.startsWith(prefix))) {
+    return false;
+  }
+
+  if (typeUpper.includes("MESSAGE") && currentPath.startsWith("/messages")) {
+    return false;
+  }
+
+  if (
+    typeUpper.includes("VIEWING") &&
+    (currentPath.startsWith("/tenant/viewings") ||
+      currentPath.startsWith("/landlord/viewings"))
+  ) {
+    return false;
+  }
+
+  return true;
+}

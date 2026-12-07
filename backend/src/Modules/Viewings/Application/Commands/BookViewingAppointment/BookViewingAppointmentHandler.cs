@@ -115,19 +115,12 @@ public sealed class BookViewingAppointmentHandler
         var tenant = await _userReader.GetUserByIdAsync(command.TenantId, cancellationToken);
         var landlord = await _userReader.GetUserByIdAsync(listing.LandlordId, cancellationToken);
 
+        var appointmentTimeVn = appointmentTimeUtc.ToOffset(TimeSpan.FromHours(7));
+
         await _notificationPublisher.PublishAsync(
             userId: listing.LandlordId,
             title: "Yêu cầu đặt lịch xem phòng mới",
-            content: $"{tenant?.FullName ?? "Người thuê"} đã đặt lịch xem phòng '{listing.Title}' vào lúc {appointmentTimeUtc:dd/MM/yyyy HH:mm} UTC.",
-            type: "VIEWING_BOOKED",
-            referenceType: "VIEWING_APPOINTMENT",
-            referenceId: appointment.Id,
-            cancellationToken: cancellationToken);
-
-        await _notificationPublisher.PublishAsync(
-            userId: command.TenantId,
-            title: "Đã gửi yêu cầu đặt lịch xem phòng",
-            content: $"Lịch hẹn xem phòng '{listing.Title}' vào lúc {appointmentTimeUtc:dd/MM/yyyy HH:mm} UTC đang chờ chủ nhà xác nhận.",
+            content: $"{tenant?.FullName ?? "Người thuê"} đã đặt lịch xem phòng '{listing.Title}' vào lúc {appointmentTimeVn:dd/MM/yyyy HH:mm} (UTC+7).",
             type: "VIEWING_BOOKED",
             referenceType: "VIEWING_APPOINTMENT",
             referenceId: appointment.Id,

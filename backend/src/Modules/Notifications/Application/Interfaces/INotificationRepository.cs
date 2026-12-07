@@ -6,6 +6,14 @@ public interface INotificationRepository
 {
     Task<Notification?> GetByIdAsync(long id, CancellationToken cancellationToken = default);
 
+    Task<Notification?> FindRecentUnreadAsync(
+        long userId,
+        string type,
+        string? referenceType,
+        long? referenceId,
+        DateTimeOffset sinceUtc,
+        CancellationToken cancellationToken = default);
+
     Task<(IReadOnlyList<Notification> Items, int TotalCount, int UnreadCount)> GetPagedByUserAsync(
         long userId,
         bool? isRead,

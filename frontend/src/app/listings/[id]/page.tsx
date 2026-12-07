@@ -94,6 +94,7 @@ export default function ListingDetailPage() {
   const { user, role, isLoading: authLoading } = useAuth();
   const { savedIds } = useFavorites();
   const isLandlord = role === "Landlord" || user?.role === "Landlord";
+  const isAdmin = role === "Admin" || user?.role === "Admin";
   const { showToast } = useToast();
 
   const [listing, setListing] = useState<PropertyListing | null>(null);
@@ -130,6 +131,11 @@ export default function ListingDetailPage() {
   const handleSubmitReport = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!listing) return;
+    if (isAdmin) {
+      showToast("Quản trị viên không thực hiện báo cáo tin đăng.", "error");
+      setIsReportOpen(false);
+      return;
+    }
     if (!user || !getStoredToken()) {
       showToast("Vui lòng đăng nhập để gửi báo cáo vi phạm.", "error");
       const targetPath = getListingDetailPath(listing.id, rawDetail?.slug ?? listing.slug);
@@ -1011,7 +1017,7 @@ export default function ListingDetailPage() {
                 <span>Chat với chủ trọ</span>
               </Link>
 
-              {!isPreview && (
+              {!isPreview && !isAdmin && (
                 <button
                   type="button"
                   onClick={() => setIsReportOpen(true)}

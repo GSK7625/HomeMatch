@@ -304,7 +304,7 @@ function TenantDashboardContent() {
             </span>
             {unreadNotificationsCount > 0 && (
               <Link
-                href="/tenant/notifications"
+                href="/notifications"
                 className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-500 text-white hover:bg-rose-600 transition-colors"
               >
                 <Bell className="w-3.5 h-3.5" />
@@ -619,7 +619,7 @@ function TenantDashboardContent() {
               </div>
 
               <Link
-                href="/tenant/notifications"
+                href="/notifications"
                 className="text-xs font-bold text-blue-600 hover:text-blue-700 flex items-center gap-1"
               >
                 <span>Xem tất cả</span>

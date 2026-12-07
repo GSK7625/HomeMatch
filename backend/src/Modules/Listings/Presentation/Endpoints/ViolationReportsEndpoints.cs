@@ -15,12 +15,13 @@ public static class ViolationReportsEndpoints
     {
         endpoints.MapPost("/api/v1/reports", CreateAsync)
             .WithTags("Violation Reports")
-            .RequireAuthorization()
+            .RequireAuthorization(policy => policy.RequireAuthenticatedUser().RequireRole("Tenant", "Landlord"))
             .AddEndpointFilter<ListingRequestFilter>()
             .DisableValidation()
             .WithName("Reports.Create")
             .WithSummary("Người dùng gửi báo cáo vi phạm đối với tin đăng hoặc chủ nhà")
-            .Produces<ApiResponse<ViolationReportResult>>(StatusCodes.Status201Created);
+            .Produces<ApiResponse<ViolationReportResult>>(StatusCodes.Status201Created)
+            .Produces(StatusCodes.Status403Forbidden);
 
         var adminGroup = endpoints.MapGroup("/api/v1/admin/reports")
             .WithTags("Admin Reports")

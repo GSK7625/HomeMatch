@@ -314,7 +314,7 @@ export function resolveNotificationTarget(
 
   if (normalizedRole === "landlord") return "/landlord/dashboard";
   if (normalizedRole === "admin") return "/admin/dashboard";
-  return "/tenant/notifications";
+  return "/notifications";
 }
 
 export function normalizeLocationName(value?: string | null): string {

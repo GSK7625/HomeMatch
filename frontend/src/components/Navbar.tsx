@@ -424,7 +424,9 @@ export function Navbar() {
                   }}
                   className={cn(
                     "flex items-center justify-center gap-1.5 min-h-10 min-w-10 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap relative shrink-0",
-                    pathname === "/tenant/notifications" || notifDropdownOpen
+                    pathname === "/notifications" ||
+                    pathname === "/tenant/notifications" ||
+                    notifDropdownOpen
                       ? "text-blue-600 bg-blue-50/80 shadow-xs"
                       : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
                   )}
@@ -524,7 +526,7 @@ export function Navbar() {
 
                       <div className="px-4 pt-2 pb-1 border-t border-slate-100 text-center">
                         <Link
-                          href="/tenant/notifications"
+                          href="/notifications"
                           onClick={() => setNotifDropdownOpen(false)}
                           className="text-xs font-bold text-blue-600 hover:text-blue-700 block py-1"
                         >

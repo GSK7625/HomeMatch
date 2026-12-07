@@ -3,7 +3,9 @@ using HomeMatch.Modules.Identity.Application.Interfaces;
 using HomeMatch.Modules.Identity.Domain.Enums;
 using HomeMatch.Modules.Listings.Application.Features.AdminDashboard;
 using HomeMatch.Modules.Listings.Application.Features.Moderation.AdminHideListing;
+using HomeMatch.Modules.Listings.Application.Features.Moderation.ApproveListing;
 using HomeMatch.Modules.Listings.Application.Features.Moderation.GetAdminListings;
+using HomeMatch.Modules.Listings.Application.Features.Moderation.RejectListing;
 using HomeMatch.Modules.Listings.Application.Features.Listings.SearchListings;
 using HomeMatch.Modules.Listings.Application.Features.Listings.SearchMapPins;
 using HomeMatch.Modules.Listings.Application.Features.Reports;
@@ -15,8 +17,10 @@ using HomeMatch.Modules.Properties.Application.Features.AdminCatalogs;
 using HomeMatch.Modules.Properties.Application.Interfaces;
 using HomeMatch.Modules.Properties.Domain.Entities;
 using HomeMatch.Shared.Common;
+using HomeMatch.Shared.Contracts;
 using HomeMatch.Shared.Contracts.Admin;
 using HomeMatch.Shared.Contracts.Identity;
+using HomeMatch.Shared.Contracts.Notifications;
 
 namespace HomeMatch.UnitTests;
 
@@ -165,7 +169,7 @@ public class AdminFeaturesTests
         public Task<bool> SlugExistsAsync(string slug, long? exceptId, CancellationToken cancellationToken) => Task.FromResult(false);
         public Task<bool> HasOtherPublishedAsync(long roomId, long listingId, CancellationToken cancellationToken) => Task.FromResult(false);
         public Task<bool> RoomHasListingAsync(long roomId, CancellationToken cancellationToken) => Task.FromResult(false);
-        public Task<ListingCoordinates?> GetCoordinatesAsync(long listingId, CancellationToken cancellationToken) => Task.FromResult<ListingCoordinates?>(null);
+        public Task<ListingCoordinates?> GetCoordinatesAsync(long listingId, CancellationToken cancellationToken) => Task.FromResult<ListingCoordinates?>(listing.Id == listingId ? new ListingCoordinates(105.8542, 21.0285) : null);
         public Task<IReadOnlyDictionary<long, ListingCoordinates>> GetCoordinatesBatchAsync(IReadOnlyCollection<long> listingIds, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyDictionary<long, ListingCoordinates>>(new Dictionary<long, ListingCoordinates>());
         public Task SetCoordinatesAsync(Listing l, double longitude, double latitude, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task<bool> RecordViewAsync(long listingId, long? userId, string? ipAddress, DateTimeOffset viewedAt, CancellationToken cancellationToken) => Task.FromResult(false);
@@ -242,5 +246,124 @@ public class AdminFeaturesTests
     {
         public Task<AdminPropertyStats> GetStatsAsync(DateTimeOffset? fromUtc, CancellationToken cancellationToken = default) =>
             Task.FromResult(new AdminPropertyStats(2, 5, 3, 2, 0, 2));
+    }
+
+    [Fact]
+    public async Task ApproveListing_ShouldPublishNotificationToLandlord()
+    {
+        var listing = new Listing
+        {
+            Id = 101,
+            RoomId = 20,
+            LandlordId = 55,
+            Title = "Phong tro Bach Mai",
+            Slug = "phong-tro-bach-mai",
+            Status = "PENDING_APPROVAL",
+            DepositAmount = 3_500_000,
+            Images = [new ListingImage { Id = 1, ListingId = 101, ImageUrl = "https://cdn.test/1.jpg", IsPrimary = true, SortOrder = 0 }]
+        };
+        var notifier = new FakeNotificationPublisher();
+        var handler = new ApproveListingHandler(new FakeListingsRepo(listing), new FakeRoomReader(), notifier);
+
+        var result = await handler.HandleAsync(new ApproveListingCommand(AdminId: 1, ListingId: 101));
+
+        Assert.True(result.IsSuccess);
+        var notification = Assert.Single(notifier.Items);
+        Assert.Equal(55, notification.UserId);
+        Assert.Equal("LISTING_APPROVED", notification.Type);
+        Assert.Equal("LISTING", notification.ReferenceType);
+        Assert.Equal(101, notification.ReferenceId);
+    }
+
+    [Fact]
+    public async Task RejectListing_ShouldPublishNotificationToLandlordWithReason()
+    {
+        var listing = new Listing
+        {
+            Id = 102,
+            RoomId = 21,
+            LandlordId = 56,
+            Title = "Phong tro Cau Giay",
+            Slug = "phong-tro-cau-giay",
+            Status = "PENDING_APPROVAL",
+            DepositAmount = 4_000_000
+        };
+        var notifier = new FakeNotificationPublisher();
+        var handler = new RejectListingHandler(new FakeListingsRepo(listing), notifier);
+
+        var result = await handler.HandleAsync(new RejectListingCommand(AdminId: 1, ListingId: 102, Reason: "Thieu anh thuc te"));
+
+        Assert.True(result.IsSuccess);
+        var notification = Assert.Single(notifier.Items);
+        Assert.Equal(56, notification.UserId);
+        Assert.Equal("LISTING_REJECTED", notification.Type);
+        Assert.Contains("Thieu anh thuc te", notification.Content);
+        Assert.Equal("LISTING", notification.ReferenceType);
+        Assert.Equal(102, notification.ReferenceId);
+    }
+
+    [Fact]
+    public async Task AdminHideListing_ShouldPublishNotificationToLandlord()
+    {
+        var listing = new Listing
+        {
+            Id = 103,
+            RoomId = 22,
+            LandlordId = 57,
+            Title = "Phong tro Dong Da",
+            Slug = "phong-tro-dong-da",
+            Status = "PUBLISHED",
+            DepositAmount = 4_500_000
+        };
+        var notifier = new FakeNotificationPublisher();
+        var handler = new AdminHideListingHandler(new FakeListingsRepo(listing), notifier);
+
+        var result = await handler.HandleAsync(new AdminHideListingCommand(AdminId: 1, ListingId: 103, Reason: "Vi pham noi quy"));
+
+        Assert.True(result.IsSuccess);
+        var notification = Assert.Single(notifier.Items);
+        Assert.Equal(57, notification.UserId);
+        Assert.Equal("LISTING_HIDDEN", notification.Type);
+        Assert.Contains("Vi pham noi quy", notification.Content);
+        Assert.Equal("LISTING", notification.ReferenceType);
+        Assert.Equal(103, notification.ReferenceId);
+    }
+
+    private sealed class FakeNotificationPublisher : INotificationPublisher
+    {
+        public List<(long UserId, string Title, string Content, string Type, string? ReferenceType, long? ReferenceId)> Items { get; } = [];
+
+        public Task PublishAsync(
+            long userId,
+            string title,
+            string content,
+            string type,
+            string? referenceType = null,
+            long? referenceId = null,
+            CancellationToken cancellationToken = default)
+        {
+            Items.Add((userId, title, content, type, referenceType, referenceId));
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class FakeRoomReader : IRoomListingReader
+    {
+        public Task<IReadOnlyList<RoomListingSearchMatch>> SearchAvailableRoomsAsync(RoomListingSearchFilter filter, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<RoomListingSearchMatch>>([]);
+        public Task<RoomListingSnapshot?> GetRoomAsync(long roomId, CancellationToken cancellationToken) =>
+            Task.FromResult<RoomListingSnapshot?>(new RoomListingSnapshot(roomId, 1, 55, "AVAILABLE", "01", "00001", "72 Tran Dai Nghia", 21.0285m, 105.8542m));
+        public Task<RoomListingDetailSnapshot?> GetRoomDetailAsync(long roomId, CancellationToken cancellationToken) =>
+            Task.FromResult<RoomListingDetailSnapshot?>(null);
+        public Task<IReadOnlyDictionary<long, RoomListingSnapshot>> GetRoomsAsync(IReadOnlyCollection<long> roomIds, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<long, RoomListingSnapshot>>(new Dictionary<long, RoomListingSnapshot>());
+        public Task<IReadOnlyDictionary<long, RoomCardSummary>> GetRoomCardSummariesAsync(IReadOnlyCollection<long> roomIds, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<long, RoomCardSummary>>(new Dictionary<long, RoomCardSummary>());
+        public Task<bool> HasElectricityAndWaterRatesAsync(long roomId, DateOnly date, CancellationToken cancellationToken) =>
+            Task.FromResult(true);
+        public Task<IReadOnlyList<RoomListingTariffSnapshot>> GetEffectiveRoomTariffsAsync(long roomId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<RoomListingTariffSnapshot>>([]);
+        public Task<bool> RoomTypeExistsAsync(string code, CancellationToken cancellationToken) =>
+            Task.FromResult(true);
     }
 }

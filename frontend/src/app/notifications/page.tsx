@@ -112,6 +112,26 @@ export default function NotificationsPage() {
   const [filter, setFilter] = useState<"ALL" | "UNREAD" | "READ">("ALL");
   const [isLoading, setIsLoading] = useState(true);
   const [markingAll, setMarkingAll] = useState(false);
+  const [browserNotifPermission, setBrowserNotifPermission] = useState<
+    NotificationPermission | "unsupported"
+  >("unsupported");
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && "Notification" in window) {
+      setBrowserNotifPermission(window.Notification.permission);
+    }
+  }, []);
+
+  const handleEnableBrowserNotifications = async () => {
+    if (typeof window === "undefined" || !("Notification" in window)) return;
+    const permission = await window.Notification.requestPermission();
+    setBrowserNotifPermission(permission);
+    if (permission === "granted") {
+      showToast("Đã bật thông báo trình duyệt khi mở tab nền.", "success");
+    } else if (permission === "denied") {
+      showToast("Bạn đã chặn quyền thông báo trên trình duyệt.", "info");
+    }
+  };
 
   const roleConfig =
     ROLE_NOTIFICATION_CONFIG[(role || "tenant").toLowerCase()] ??
@@ -266,7 +286,18 @@ export default function NotificationsPage() {
           <p className="text-xs text-slate-500 mt-1">{roleConfig.subtitle}</p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          {browserNotifPermission === "default" && (
+            <button
+              type="button"
+              onClick={handleEnableBrowserNotifications}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100/70 text-blue-700 text-xs font-bold transition-colors"
+            >
+              <Bell className="w-3.5 h-3.5" />
+              <span>Bật thông báo trình duyệt</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={loadNotifications}

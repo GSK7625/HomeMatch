@@ -408,6 +408,7 @@ function LandlordPropertiesPageContent() {
       });
 
       if (res.isSuccess && res.data) {
+        const createdProperty = res.data;
         showToast("Tạo mới bất động sản thành công!", "success");
         setIsCreatePropOpen(false);
         setNewPropName("");
@@ -415,8 +416,15 @@ function LandlordPropertiesPageContent() {
         setNewPropLat(null);
         setNewPropLng(null);
         setNewLocationConfirmed(false);
+        setIsBackendConnected(true);
+        setProperties((prev) => [
+          createdProperty,
+          ...prev.filter((p) => p.id !== createdProperty.id),
+        ]);
+        setSelectedPropertyId(createdProperty.id);
+        setRooms([]);
         await loadProperties();
-        setSelectedPropertyId(res.data.id);
+        setSelectedPropertyId(createdProperty.id);
       } else {
         const detailMsg = res.error?.details
           ?.map((d) => (d.field ? `${d.field}: ${d.message}` : d.message))

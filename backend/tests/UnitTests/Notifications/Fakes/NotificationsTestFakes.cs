@@ -12,6 +12,21 @@ internal sealed class FakeNotificationRepo(params Notification[] seed) : INotifi
     public Task<Notification?> GetByIdAsync(long id, CancellationToken cancellationToken = default) =>
         Task.FromResult(Notifications.FirstOrDefault(n => n.Id == id));
 
+    public Task<Notification?> FindRecentUnreadAsync(
+        long userId,
+        string type,
+        string? referenceType,
+        long? referenceId,
+        DateTimeOffset sinceUtc,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Notifications.LastOrDefault(n =>
+            n.UserId == userId &&
+            !n.IsRead &&
+            n.Type == type &&
+            n.ReferenceType == referenceType &&
+            n.ReferenceId == referenceId &&
+            n.CreatedAt >= sinceUtc));
+
     public Task<(IReadOnlyList<Notification> Items, int TotalCount, int UnreadCount)> GetPagedByUserAsync(long userId, bool? isRead, int page, int pageSize, CancellationToken cancellationToken = default) =>
         Task.FromResult<(IReadOnlyList<Notification>, int, int)>((Notifications, Notifications.Count, Notifications.Count(n => !n.IsRead)));
 

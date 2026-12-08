@@ -1,5 +1,6 @@
 using HomeMatch.Modules.Listings.Application.DTOs;
 using HomeMatch.Modules.Listings.Application.Features.Listings.SearchListings;
+using HomeMatch.Modules.Listings.Application.Features.Listings.SearchMapPins;
 using HomeMatch.Modules.Listings.Application.Interfaces;
 using HomeMatch.Modules.Listings.Domain.Entities;
 using HomeMatch.Shared.Common;
@@ -53,6 +54,14 @@ internal sealed class FakeListingRepository : IListingRepository
         LastSearchQuery = query;
         return Task.FromResult(SearchResult);
     }
+
+    public Task<SpatialMapPinBatchDto> GetSpatialMapPinCandidatesAsync(
+        SearchMapPinsQuery query, int offset, int batchSize, CancellationToken cancellationToken) =>
+        Task.FromResult(new SpatialMapPinBatchDto([], false));
+
+    public Task<IReadOnlyDictionary<long, string?>> GetCoverImagesBatchAsync(
+        IReadOnlyCollection<long> listingIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<long, string?>>(new Dictionary<long, string?>());
 
     public Task<Listing?> GetByIdAsync(long listingId, CancellationToken cancellationToken) =>
         Task.FromResult(ById.TryGetValue(listingId, out var l) && l.DeletedAt is null ? l : null);

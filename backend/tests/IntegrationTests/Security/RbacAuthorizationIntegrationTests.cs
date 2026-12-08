@@ -1,9 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using HomeMatch.IntegrationTests.Infrastructure;
 
-namespace HomeMatch.IntegrationTests;
+namespace HomeMatch.IntegrationTests.Security;
 
+[Trait("Category", "Integration")]
 public class RbacAuthorizationIntegrationTests(HomeMatchApiFactory factory) : IClassFixture<HomeMatchApiFactory>
 {
     [Theory]

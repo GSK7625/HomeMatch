@@ -1,3 +1,4 @@
+using HomeMatch.IntegrationTests.Infrastructure;
 using HomeMatch.Modules.Billing.Domain.Entities;
 using HomeMatch.Modules.Billing.Domain.Enums;
 using HomeMatch.Modules.Billing.Infrastructure.Persistence;
@@ -13,19 +14,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NetTopologySuite.Geometries;
 
-namespace HomeMatch.IntegrationTests;
+namespace HomeMatch.IntegrationTests.Database;
 
-public sealed class PostgresIntegrationFactAttribute : FactAttribute
-{
-    public PostgresIntegrationFactAttribute()
-    {
-        if (string.IsNullOrWhiteSpace(HomeMatchApiFactory.PostgresConnectionString))
-        {
-            Skip = "Bỏ qua do chưa cấu hình biến môi trường TEST_CONNECTION_STRING trỏ tới PostgreSQL/PostGIS.";
-        }
-    }
-}
-
+[Trait("Category", "Integration")]
+[Trait("Category", "Postgres")]
 public class DatabaseConstraintsAndPostGisTests(HomeMatchApiFactory factory) : IClassFixture<HomeMatchApiFactory>
 {
     [PostgresIntegrationFact]

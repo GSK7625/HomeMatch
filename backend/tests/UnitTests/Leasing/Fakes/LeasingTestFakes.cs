@@ -123,6 +123,9 @@ internal sealed class FakeUsersReader : IIdentityUserReader
         [301] = new IdentityUserInfo(301, "Người thuê B", "tenant@test.vn", "0902000002", "Tenant")
     };
 
+    public void SetUser(IdentityUserInfo user) => _users[user.Id] = user;
+    public void RemoveUser(long userId) => _users.Remove(userId);
+
     public Task<IdentityUserInfo?> GetUserByIdAsync(long userId, CancellationToken cancellationToken = default) =>
         Task.FromResult(_users.TryGetValue(userId, out var u) ? u : null);
 
@@ -170,9 +173,13 @@ internal sealed class FakeOtpService(string validOtp) : IIdentityOtpService
 internal sealed class FakeEmailService : ILeasingEmailService
 {
     public int SignedEmailsSent { get; private set; }
+    public List<(string ToEmail, string ContractCode, string Otp)> OtpEmailsSent { get; } = [];
 
-    public Task SendSignatureOtpEmailAsync(string toEmail, string recipientName, string contractCode, string otp, CancellationToken cancellationToken = default) =>
-        Task.CompletedTask;
+    public Task SendSignatureOtpEmailAsync(string toEmail, string recipientName, string contractCode, string otp, CancellationToken cancellationToken = default)
+    {
+        OtpEmailsSent.Add((toEmail, contractCode, otp));
+        return Task.CompletedTask;
+    }
 
     public Task SendContractSignedNotificationAsync(string toEmail, string recipientName, string contractCode, CancellationToken cancellationToken = default)
     {

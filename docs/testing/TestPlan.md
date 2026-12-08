@@ -26,7 +26,7 @@ Hệ thống kiểm thử của HomeMatch tách bạch 3 phần để dễ bảo
 HomeMatch/
 ├── docs/testing/                      # 01. Tài liệu kế hoạch, kịch bản & báo cáo kiểm thử
 │   ├── TestPlan.md                    #     Kế hoạch kiểm thử tổng thể (tài liệu này)
-│   ├── TestCases.xlsx                 #     4 sheets: Test Plan, Test Cases (129), Execution, Summary
+│   ├── TestCases.xlsx                 #     4 sheets: Test Plan, Test Cases (302), Execution, Summary
 │   └── TestReport.md                  #     Báo cáo kết quả thực thi khớp số liệu từ file .trx
 │
 ├── backend/tests/                     # 02. Mã nguồn Automated Tests (.NET 10 / xUnit 2.9.3)

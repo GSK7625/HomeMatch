@@ -6,6 +6,7 @@ using HomeMatch.Shared.Common;
 using HomeMatch.Shared.Contracts;
 using HomeMatch.Shared.Contracts.Admin;
 using HomeMatch.Shared.Contracts.Identity;
+using HomeMatch.Shared.Contracts.Viewings;
 
 namespace HomeMatch.UnitTests.Listings.Fakes;
 
@@ -13,6 +14,7 @@ internal sealed class FakeListingRepository : IListingRepository
 {
     private readonly bool _recordViewResult;
     private readonly Listing? _singleListing;
+    private long _nextId = 1;
 
     public FakeListingRepository(Listing? listing = null, bool recordViewResult = false)
     {
@@ -20,19 +22,27 @@ internal sealed class FakeListingRepository : IListingRepository
         _recordViewResult = recordViewResult;
         if (listing is not null)
         {
+            if (listing.Id == 0) listing.Id = _nextId++;
+            else if (listing.Id >= _nextId) _nextId = listing.Id + 1;
             ById[listing.Id] = listing;
             AdminStats = new AdminListingStatsSnapshot(1, listing.Status == "PUBLISHED" ? 1 : 0, 0, 0, 0, 0, 0, listing.ViewCount, 1);
         }
     }
 
     public Dictionary<long, Listing> ById { get; } = [];
+    public List<Listing> AddedListings { get; } = [];
     public Dictionary<long, ListingCoordinates> Coords { get; } = [];
+    public List<(long ListingId, double Longitude, double Latitude)> SetCoordinatesCalls { get; } = [];
     public ListingCoordinates? DefaultCoordinates { get; set; }
     public IReadOnlyList<Listing> PublicByRoom { get; set; } = [];
     public (IReadOnlyList<ListingSearchItemDto> Items, int TotalCount) SearchResult { get; set; } = ([], 0);
     public SearchListingsQuery? LastSearchQuery { get; private set; }
     public AdminListingStatsSnapshot AdminStats { get; set; } = new(0, 0, 0, 0, 0, 0, 0, 0, 0);
     public List<(long ListingId, long? UserId, string? IpAddress)> RecordedViews { get; } = [];
+    public bool RoomHasListing { get; set; }
+    public bool HasOtherPublished { get; set; }
+    public HashSet<string> ExistingSlugs { get; } = [];
+    public Result SaveResult { get; set; } = Result.Success();
 
     public Task<int> ExpirePublishedAsync(DateTimeOffset now, long? roomId, CancellationToken cancellationToken) =>
         Task.FromResult(0);
@@ -45,16 +55,16 @@ internal sealed class FakeListingRepository : IListingRepository
     }
 
     public Task<Listing?> GetByIdAsync(long listingId, CancellationToken cancellationToken) =>
-        Task.FromResult(ById.TryGetValue(listingId, out var l) ? l : null);
+        Task.FromResult(ById.TryGetValue(listingId, out var l) && l.DeletedAt is null ? l : null);
 
     public Task<IReadOnlyList<Listing>> GetPublicByRoomIdsAsync(IReadOnlyCollection<long> roomIds, CancellationToken cancellationToken) =>
         Task.FromResult(PublicByRoom);
 
     public Task<Listing?> GetOwnedAsync(long landlordId, long listingId, CancellationToken cancellationToken) =>
-        Task.FromResult<Listing?>(null);
+        Task.FromResult(ById.TryGetValue(listingId, out var l) && l.LandlordId == landlordId && l.DeletedAt is null ? l : null);
 
     public Task<Listing?> GetOwnedForDeletionAsync(long landlordId, long listingId, CancellationToken cancellationToken) =>
-        Task.FromResult<Listing?>(null);
+        Task.FromResult(ById.TryGetValue(listingId, out var l) && l.LandlordId == landlordId ? l : null);
 
     public Task<IReadOnlyList<Listing>> GetMineAsync(long landlordId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<Listing>>([]);
@@ -76,13 +86,15 @@ internal sealed class FakeListingRepository : IListingRepository
         Task.FromResult<IReadOnlyList<Listing>>([]);
 
     public Task<bool> SlugExistsAsync(string slug, long? exceptId, CancellationToken cancellationToken) =>
-        Task.FromResult(false);
+        Task.FromResult(ExistingSlugs.Contains(slug)
+            || ById.Values.Any(l => l.Slug == slug && (!exceptId.HasValue || l.Id != exceptId.Value)));
 
     public Task<bool> HasOtherPublishedAsync(long roomId, long listingId, CancellationToken cancellationToken) =>
-        Task.FromResult(false);
+        Task.FromResult(HasOtherPublished
+            || ById.Values.Any(l => l.RoomId == roomId && l.Id != listingId && l.Status == "PUBLISHED" && l.DeletedAt is null));
 
     public Task<bool> RoomHasListingAsync(long roomId, CancellationToken cancellationToken) =>
-        Task.FromResult(false);
+        Task.FromResult(RoomHasListing || ById.Values.Any(l => l.RoomId == roomId && l.DeletedAt is null));
 
     public Task<ListingCoordinates?> GetCoordinatesAsync(long listingId, CancellationToken cancellationToken) =>
         Task.FromResult(Coords.TryGetValue(listingId, out var c) ? c : DefaultCoordinates);
@@ -91,8 +103,12 @@ internal sealed class FakeListingRepository : IListingRepository
         IReadOnlyCollection<long> listingIds, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyDictionary<long, ListingCoordinates>>(Coords);
 
-    public Task SetCoordinatesAsync(Listing listing, double longitude, double latitude, CancellationToken cancellationToken) =>
-        Task.CompletedTask;
+    public Task SetCoordinatesAsync(Listing listing, double longitude, double latitude, CancellationToken cancellationToken)
+    {
+        Coords[listing.Id] = new ListingCoordinates(longitude, latitude);
+        SetCoordinatesCalls.Add((listing.Id, longitude, latitude));
+        return Task.CompletedTask;
+    }
 
     public Task<bool> RecordViewAsync(long listingId, long? userId, string? ipAddress, DateTimeOffset viewedAt, CancellationToken cancellationToken)
     {
@@ -100,10 +116,16 @@ internal sealed class FakeListingRepository : IListingRepository
         return Task.FromResult(_recordViewResult);
     }
 
-    public void Add(Listing entity) { }
+    public void Add(Listing entity)
+    {
+        if (entity.Id == 0) entity.Id = _nextId++;
+        else if (entity.Id >= _nextId) _nextId = entity.Id + 1;
+        ById[entity.Id] = entity;
+        AddedListings.Add(entity);
+    }
 
     public Task<Result> SaveChangesAsync(CancellationToken cancellationToken) =>
-        Task.FromResult(Result.Success());
+        Task.FromResult(SaveResult);
 }
 
 internal sealed class FakeRoomListingReader(string? defaultStatus = null) : IRoomListingReader
@@ -111,14 +133,21 @@ internal sealed class FakeRoomListingReader(string? defaultStatus = null) : IRoo
     public List<RoomListingSearchMatch> Matches { get; } = [];
     public Dictionary<long, RoomCardSummary> Cards { get; } = [];
     public Dictionary<long, string> RoomStatuses { get; } = [];
+    public Dictionary<long, RoomListingSnapshot> RoomSnapshots { get; } = [];
+    public bool HasRates { get; set; } = true;
 
     public Task<IReadOnlyList<RoomListingSearchMatch>> SearchAvailableRoomsAsync(RoomListingSearchFilter filter, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<RoomListingSearchMatch>>(Matches);
 
-    public Task<RoomListingSnapshot?> GetRoomAsync(long roomId, CancellationToken cancellationToken) =>
-        Task.FromResult(RoomStatuses.TryGetValue(roomId, out var status)
+    public Task<RoomListingSnapshot?> GetRoomAsync(long roomId, CancellationToken cancellationToken)
+    {
+        if (RoomSnapshots.TryGetValue(roomId, out var snapshot))
+            return Task.FromResult<RoomListingSnapshot?>(snapshot);
+
+        return Task.FromResult(RoomStatuses.TryGetValue(roomId, out var status)
             ? new RoomListingSnapshot(roomId, 1, 201, status, "01", "001", "Số 1")
             : null);
+    }
 
     public Task<RoomListingDetailSnapshot?> GetRoomDetailAsync(long roomId, CancellationToken cancellationToken)
     {
@@ -149,7 +178,7 @@ internal sealed class FakeRoomListingReader(string? defaultStatus = null) : IRoo
         Task.FromResult<IReadOnlyDictionary<long, RoomCardSummary>>(Cards);
 
     public Task<bool> HasElectricityAndWaterRatesAsync(long roomId, DateOnly date, CancellationToken cancellationToken) =>
-        Task.FromResult(true);
+        Task.FromResult(HasRates);
 
     public Task<IReadOnlyList<RoomListingTariffSnapshot>> GetEffectiveRoomTariffsAsync(long roomId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<RoomListingTariffSnapshot>>([]);
@@ -216,4 +245,15 @@ internal sealed class FakePropertyStatsReader : IAdminPropertyStatsReader
 {
     public Task<AdminPropertyStats> GetStatsAsync(DateTimeOffset? fromUtc, CancellationToken cancellationToken = default) =>
         Task.FromResult(new AdminPropertyStats(2, 5, 3, 2, 0, 2));
+}
+
+internal sealed class FakeViewingCancellationWriter : IViewingCancellationWriter
+{
+    public List<long> CancelledListingIds { get; } = [];
+
+    public Task CancelForListingAsync(long listingId, CancellationToken cancellationToken)
+    {
+        CancelledListingIds.Add(listingId);
+        return Task.CompletedTask;
+    }
 }

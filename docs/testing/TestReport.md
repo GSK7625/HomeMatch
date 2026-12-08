@@ -10,10 +10,10 @@ Tài liệu này ghi nhận **kết quả thực thi thực tế** của bộ ki
 |---|---|
 | **Nhánh Git** | `feature/backend-testing-suite` |
 | **SDK / Runtime** | `.NET SDK 10.0.402` (`net10.0`) trên Windows |
-| **Phiên Unit & Architecture Tests** | `2026-12-08T20:30:47+07:00` → `2026-12-08T20:30:48+07:00` (duration runner: `351 ms`) |
-| **Phiên Integration Tests** | `2026-12-08T20:30:50+07:00` → `2026-12-08T20:30:54+07:00` (duration runner: `2 s`) |
+| **Phiên Unit & Architecture Tests** | `2026-12-08T22:23:20+07:00` → `2026-12-08T22:23:30+07:00` (duration runner: `3 s`) |
+| **Phiên Integration Tests** | `2026-12-08T22:23:32+07:00` → `2026-12-08T22:23:46+07:00` (duration runner: `9 s`) |
 | **File minh chứng `.trx`** | `backend/TestResults/unit-tests.trx`, `backend/TestResults/integration-tests.trx` |
-| **Bảng đối chiếu chi tiết** | [TestCases.xlsx](TestCases.xlsx) |
+| **Bảng đối chiếu chi tiết** | [TestCases.xlsx](TestCases.xlsx) *(4 sheets: 294 Automated + 8 Manual = 302 cases)* |
 
 ---
 
@@ -23,17 +23,17 @@ Tài liệu này ghi nhận **kết quả thực thi thực tế** của bộ ki
 
 | Test Suite | File `.trx` | Total | Executed | Passed | Failed | Skipped | Tỉ lệ Pass |
 |---|---|---:|---:|---:|---:|---:|---:|
-| **HomeMatch.UnitTests** *(86 Unit + 4 Architecture)* | `backend/TestResults/unit-tests.trx` | **90** | 90 | **90** | 0 | 0 | **100.0%** |
+| **HomeMatch.UnitTests** *(259 Unit + 4 Architecture)* | `backend/TestResults/unit-tests.trx` | **263** | 263 | **263** | 0 | 0 | **100.0%** |
 | **HomeMatch.IntegrationTests** *(28 RBAC + 3 Postgres)* | `backend/TestResults/integration-tests.trx` | **31** | 28 | **28** | 0 | **3** | **90.3%** *(100% trên số đã chạy)* |
-| **Tổng Automated Tests** | — | **121** | **118** | **118** | **0** | **3** | **97.5%** *(100% trên 118 case đã chạy)* |
+| **Tổng Automated Tests** | — | **294** | **291** | **291** | **0** | **3** | **99.0%** *(100% trên 291 case đã chạy)* |
 
-> Ngoài 121 automated tests, bộ [TestCases.xlsx](TestCases.xlsx) có định nghĩa **8 kịch bản Manual / E2E** (`MN001`–`MN008`) cho UI Next.js, SignalR, Cloudflare R2, VNPay Sandbox và chạy PostgreSQL thực tế; các case này được ghi nhận trung thực là **`NOT RUN`** trong phiên tự động.
+> Ngoài 294 automated tests khớp 1-1 với `.trx`, bộ [TestCases.xlsx](TestCases.xlsx) có định nghĩa thêm **8 kịch bản Manual / E2E** (`MN001`–`MN008`) cho UI Next.js, SignalR, Cloudflare R2, VNPay Sandbox và chạy PostgreSQL thực tế; các case này được ghi nhận trung thực là **`NOT RUN`** trong phiên tự động.
 
 ### 2.2 Kết quả theo Lọc `Trait` (`dotnet test --filter`)
 
 | Lệnh lọc | Total | Passed | Failed | Skipped |
 |---|---:|---:|---:|---:|
-| `--filter "Category=Unit"` | 86 | **86** | 0 | 0 |
+| `--filter "Category=Unit"` | 259 | **259** | 0 | 0 |
 | `--filter "Category=Architecture"` | 4 | **4** | 0 | 0 |
 | `--filter "Category=Integration"` | 31 | **28** | 0 | 3 |
 
@@ -45,17 +45,17 @@ Tài liệu này ghi nhận **kết quả thực thi thực tế** của bộ ki
 |---|---|---|---:|---:|---:|---:|---:|---|
 | `AR` | **Architecture** | Architecture | 4 | 4 | 0 | 0 | 0 | `backend/tests/UnitTests/Architecture/` |
 | `SH` | **Shared** | Common / Envelope | 9 | 9 | 0 | 0 | 0 | `backend/tests/UnitTests/Shared/` |
-| `ID` | **Identity** | Application | 11 | 11 | 0 | 0 | 1 | `backend/tests/UnitTests/Identity/` |
-| `PR` | **Properties** | Application | 3 | 3 | 0 | 0 | 1 | `backend/tests/UnitTests/Properties/` |
-| `LS` | **Listings** | Application | 12 | 12 | 0 | 0 | 1 | `backend/tests/UnitTests/Listings/` |
+| `ID` | **Identity** | Application (Handlers + Validators) | 57 | 57 | 0 | 0 | 1 | `backend/tests/UnitTests/Identity/` |
+| `PR` | **Properties** | Application (Properties, Rooms, Tariffs, Catalogs) | 35 | 35 | 0 | 0 | 1 | `backend/tests/UnitTests/Properties/` |
+| `LS` | **Listings** | Application (Listings, Moderation, Validators, Reports) | 73 | 73 | 0 | 0 | 1 | `backend/tests/UnitTests/Listings/` |
 | `VW` | **Viewings** | Application | 4 | 4 | 0 | 0 | 0 | `backend/tests/UnitTests/Viewings/` |
 | `MS` | **Messaging** | Application | 5 | 5 | 0 | 0 | 1 | `backend/tests/UnitTests/Messaging/` |
-| `LE` | **Leasing** | Domain (12) + Application (6) | 18 | 18 | 0 | 0 | 1 | `backend/tests/UnitTests/Leasing/` |
+| `LE` | **Leasing** | Domain (20) + Application (32) | 52 | 52 | 0 | 0 | 1 | `backend/tests/UnitTests/Leasing/` |
 | `BL` | **Billing** | Domain (3) + Application (18) | 21 | 21 | 0 | 0 | 1 | `backend/tests/UnitTests/Billing/` |
 | `NT` | **Notifications** | Application | 3 | 3 | 0 | 0 | 1 | `backend/tests/UnitTests/Notifications/` |
 | `SC` | **Security (HTTP / RBAC)** | Presentation / Security | 28 | 28 | 0 | 0 | 0 | `backend/tests/IntegrationTests/Security/` |
 | `DB` | **Database & PostGIS** | Infrastructure / DB | 3 | 0 | 0 | **3** | 1 | `backend/tests/IntegrationTests/Database/` |
-| — | **Tổng cộng** | — | **121** | **118** | **0** | **3** | **8** | — |
+| — | **Tổng cộng** | — | **294** | **291** | **0** | **3** | **8** | — |
 
 ---
 
@@ -90,9 +90,9 @@ Bài kiểm thử `ModularMonolithArchitectureTests` đã kiểm tra toàn bộ 
 ## 6. Checklist Minh chứng Bảo vệ Đồ án
 
 - [x] **Test Plan:** [docs/testing/TestPlan.md](TestPlan.md)
-- [x] **Bảng Test Cases & Mapping chi tiết:** [docs/testing/TestCases.xlsx](TestCases.xlsx) (4 sheets)
+- [x] **Bảng Test Cases & Mapping chi tiết:** [docs/testing/TestCases.xlsx](TestCases.xlsx) (4 sheets, 302 cases đã đồng bộ khớp `.trx`)
 - [x] **Báo cáo Kết quả Thực thi:** [docs/testing/TestReport.md](TestReport.md)
-- [x] **Source code Unit Tests + Architecture Tests:** `backend/tests/UnitTests/` (90 tests Passed)
+- [x] **Source code Unit Tests + Architecture Tests:** `backend/tests/UnitTests/` (263 tests Passed)
 - [x] **Source code Integration Tests:** `backend/tests/IntegrationTests/` (28 Security/RBAC Passed + 3 Database/PostGIS)
 - [x] **File `.trx` đối chiếu:** `backend/TestResults/unit-tests.trx` & `backend/TestResults/integration-tests.trx`
 - [ ] **Chạy 3 Postgres/PostGIS tests với DB thật (`TEST_CONNECTION_STRING`)** để chuyển `DB001`–`DB003` từ `SKIPPED` sang `PASS`

@@ -14,23 +14,38 @@ internal sealed class FakeIdentityAccountService : IIdentityAccountService
     public VerifyCredentialsResult VerifyResult { get; set; } = new(true, 10, "user@test.vn", "Tenant", UserStatus.Active, true, 1);
     public UserAccountDetails? UserDetails { get; set; }
     public long? UserByEmail { get; set; }
+    public bool IsEmailConfirmed { get; set; } = true;
+    public CreateUserResult CreateUserResult { get; set; } = new(true, 1, []);
+    public OperationResult ConfirmEmailResult { get; set; } = new(true, []);
+    public OperationResult ResetPasswordResult { get; set; } = new(true, []);
+    public OperationResult UpdatePhoneNumberResult { get; set; } = new(true, []);
     public OperationResult ChangePasswordResult { get; set; } = new(true, []);
     public int IncrementSecurityVersionCount { get; private set; }
+    public int CreateUserCallCount { get; private set; }
+    public string? LastConfirmToken { get; private set; }
+    public string? LastResetToken { get; private set; }
+    public string? LastUpdatedPhoneNumber { get; private set; }
 
-    public Task<CreateUserResult> CreateUserAsync(string email, string password, string role, CancellationToken cancellationToken = default) =>
-        Task.FromResult(new CreateUserResult(true, 1, []));
+    public Task<CreateUserResult> CreateUserAsync(string email, string password, string role, CancellationToken cancellationToken = default)
+    {
+        CreateUserCallCount++;
+        return Task.FromResult(CreateUserResult);
+    }
 
     public Task<string> GenerateEmailConfirmationTokenAsync(long userId, CancellationToken cancellationToken = default) =>
-        Task.FromResult("confirm-tok");
+        Task.FromResult("confirm+tok/1");
 
-    public Task<OperationResult> ConfirmEmailAsync(long userId, string token, CancellationToken cancellationToken = default) =>
-        Task.FromResult(new OperationResult(true, []));
+    public Task<OperationResult> ConfirmEmailAsync(long userId, string token, CancellationToken cancellationToken = default)
+    {
+        LastConfirmToken = token;
+        return Task.FromResult(ConfirmEmailResult);
+    }
 
     public Task<bool> CheckEmailExistsAsync(string email, CancellationToken cancellationToken = default) =>
         Task.FromResult(UserByEmail.HasValue);
 
     public Task<bool> IsEmailConfirmedAsync(string email, CancellationToken cancellationToken = default) =>
-        Task.FromResult(true);
+        Task.FromResult(IsEmailConfirmed);
 
     public Task<long?> GetUserIdByEmailAsync(string email, CancellationToken cancellationToken = default) =>
         Task.FromResult(UserByEmail);
@@ -50,11 +65,17 @@ internal sealed class FakeIdentityAccountService : IIdentityAccountService
     public Task<string> GeneratePasswordResetTokenAsync(long userId, CancellationToken cancellationToken = default) =>
         Task.FromResult("reset-tok");
 
-    public Task<OperationResult> ResetPasswordAsync(long userId, string token, string newPassword, CancellationToken cancellationToken = default) =>
-        Task.FromResult(new OperationResult(true, []));
+    public Task<OperationResult> ResetPasswordAsync(long userId, string token, string newPassword, CancellationToken cancellationToken = default)
+    {
+        LastResetToken = token;
+        return Task.FromResult(ResetPasswordResult);
+    }
 
-    public Task<OperationResult> UpdatePhoneNumberAsync(long userId, string? phoneNumber, CancellationToken cancellationToken = default) =>
-        Task.FromResult(new OperationResult(true, []));
+    public Task<OperationResult> UpdatePhoneNumberAsync(long userId, string? phoneNumber, CancellationToken cancellationToken = default)
+    {
+        LastUpdatedPhoneNumber = phoneNumber;
+        return Task.FromResult(UpdatePhoneNumberResult);
+    }
 
     public Task<OperationResult> ChangePasswordAsync(long userId, string currentPassword, string newPassword, CancellationToken cancellationToken = default) =>
         Task.FromResult(ChangePasswordResult);
@@ -90,6 +111,8 @@ internal sealed class FakeRefreshTokenRepo(params RefreshToken[] seed) : IRefres
 internal sealed class FakeProfileRepo(params UserProfile[] seed) : IUserProfileRepository
 {
     private readonly List<UserProfile> _profiles = [.. seed];
+
+    public List<UserProfile> Profiles => _profiles;
 
     public Task AddAsync(UserProfile profile, CancellationToken cancellationToken = default)
     {

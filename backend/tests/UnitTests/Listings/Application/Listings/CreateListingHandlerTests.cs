@@ -80,7 +80,7 @@ public class CreateListingHandlerTests
         Assert.Equal("Phòng Studio Hoàn Kiếm", result.Value.Title);
         Assert.Equal("Đầy đủ nội thất", result.Value.Description);
         Assert.Equal("Không nuôi thú cưng", result.Value.HouseRules);
-        Assert.StartsWith("phong-studio-hoan-kiem-", result.Value.Slug);
+        Assert.Equal("phong-studio-hoan-kiem", result.Value.Slug);
         Assert.Equal(21.0285, result.Value.Latitude);
         Assert.Equal(105.8542, result.Value.Longitude);
         Assert.Single(repo.AddedListings);

@@ -1,7 +1,10 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import { cn } from "@/lib/utils";
+import { Input } from "@/components/Input";
+import { Button } from "@/components/Button";
 import { Eraser, PenTool, Type } from "lucide-react";
 
 interface SignaturePadProps {
@@ -10,7 +13,7 @@ interface SignaturePadProps {
 
 const INK_COLORS = [
   { label: "Xanh mực", value: "#1e3a8a" },
-  { label: "Đen", value: "#0f172a" },
+  { label: "Đen", value: "#1c1917" },
 ];
 
 export function SignaturePad({ onChange }: SignaturePadProps) {
@@ -169,38 +172,51 @@ export function SignaturePad({ onChange }: SignaturePadProps) {
   return (
     <div className="space-y-2.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-bold text-slate-700">Chữ ký tên điện tử:</span>
+        <span className="text-xs font-semibold text-ink-secondary">Chữ ký tên điện tử:</span>
 
-        <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg">
+        <div
+          role="tablist"
+          aria-label="Phương thức tạo chữ ký"
+          className="flex items-center gap-1 bg-subtle border border-stone-200 p-0.5 rounded-lg"
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={mode === "draw"}
             onClick={() => setMode("draw")}
             className={cn(
-              "px-2 py-1 rounded-md text-[10px] font-bold inline-flex items-center gap-1 transition-colors",
-              mode === "draw" ? "bg-white text-blue-700 shadow-xs" : "text-slate-500 hover:text-slate-700"
+              "px-2.5 py-1 rounded-md text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer",
+              mode === "draw"
+                ? "bg-surface text-primary-700 shadow-card"
+                : "text-ink-muted hover:text-ink-primary"
             )}
           >
-            <PenTool className="w-3 h-3" />
+            <PenTool className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Ký tay</span>
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={mode === "type"}
             onClick={() => setMode("type")}
             className={cn(
-              "px-2 py-1 rounded-md text-[10px] font-bold inline-flex items-center gap-1 transition-colors",
-              mode === "type" ? "bg-white text-blue-700 shadow-xs" : "text-slate-500 hover:text-slate-700"
+              "px-2.5 py-1 rounded-md text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer",
+              mode === "type"
+                ? "bg-surface text-primary-700 shadow-card"
+                : "text-ink-muted hover:text-ink-primary"
             )}
           >
-            <Type className="w-3 h-3" />
+            <Type className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Theo tên</span>
           </button>
         </div>
       </div>
 
       {mode === "draw" ? (
-        <div className="relative rounded-xl border-2 border-dashed border-slate-300 bg-white overflow-hidden">
+        <div className="relative rounded-xl border-2 border-dashed border-stone-300 bg-surface overflow-hidden">
           <canvas
             ref={canvasRef}
+            aria-label="Khung vẽ chữ ký điện tử"
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
@@ -208,56 +224,62 @@ export function SignaturePad({ onChange }: SignaturePadProps) {
             className="w-full h-[115px] touch-none cursor-crosshair block"
           />
           {!hasStroke && (
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-[11px] text-slate-400">
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-ink-muted px-3 text-center">
               Dùng chuột hoặc ngón tay ký tên vào khung này
             </div>
           )}
-          <div className="px-2.5 py-1.5 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
+          <div className="px-2.5 py-1.5 border-t border-stone-200 bg-subtle flex items-center justify-between">
+            <div className="flex items-center gap-2" role="group" aria-label="Chọn màu mực chữ ký">
               {INK_COLORS.map((c) => (
                 <button
                   key={c.value}
                   type="button"
                   onClick={() => setInkColor(c.value)}
+                  aria-label={`Chọn màu mực ${c.label}`}
+                  aria-pressed={inkColor === c.value}
                   title={c.label}
                   className={cn(
-                    "w-4 h-4 rounded-full border-2 transition-transform",
-                    inkColor === c.value ? "border-blue-500 scale-110" : "border-white shadow-xs"
+                    "w-5 h-5 rounded-full border-2 transition-transform cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600",
+                    inkColor === c.value ? "border-primary-600 scale-110" : "border-white shadow-card"
                   )}
                   style={{ backgroundColor: c.value }}
                 />
               ))}
             </div>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="sm"
               onClick={clearDraw}
-              className="text-[10px] font-bold text-slate-500 hover:text-rose-600 inline-flex items-center gap-1"
+              leftIcon={<Eraser className="w-3.5 h-3.5" aria-hidden="true" />}
+              className="h-7 px-2 text-xs text-ink-muted hover:text-rose-700"
             >
-              <Eraser className="w-3 h-3" />
-              <span>Xóa ký lại</span>
-            </button>
+              Xóa ký lại
+            </Button>
           </div>
         </div>
       ) : (
         <div className="space-y-2">
           <div className="flex items-center gap-2">
-            <input
+            <Input
               type="text"
+              aria-label="Nhập họ tên để tạo chữ ký"
               value={typedName}
               onChange={(e) => setTypedName(e.target.value)}
               placeholder="Nhập họ tên để tạo chữ ký..."
-              className="flex-1 px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:border-blue-500"
+              containerClassName="flex-1"
             />
-            <div className="flex items-center gap-1.5 px-2">
+            <div className="flex items-center gap-2 px-1" role="group" aria-label="Chọn màu mực chữ ký">
               {INK_COLORS.map((c) => (
                 <button
                   key={c.value}
                   type="button"
                   onClick={() => setInkColor(c.value)}
+                  aria-label={`Chọn màu mực ${c.label}`}
+                  aria-pressed={inkColor === c.value}
                   title={c.label}
                   className={cn(
-                    "w-4 h-4 rounded-full border-2 transition-transform",
-                    inkColor === c.value ? "border-blue-500 scale-110" : "border-white shadow-xs"
+                    "w-5 h-5 rounded-full border-2 transition-transform cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600",
+                    inkColor === c.value ? "border-primary-600 scale-110" : "border-white shadow-card"
                   )}
                   style={{ backgroundColor: c.value }}
                 />
@@ -265,15 +287,18 @@ export function SignaturePad({ onChange }: SignaturePadProps) {
             </div>
           </div>
 
-          <div className="h-[92px] rounded-xl border-2 border-dashed border-slate-300 bg-white flex items-center justify-center px-3 overflow-hidden">
+          <div className="h-[92px] rounded-xl border-2 border-dashed border-stone-300 bg-surface flex items-center justify-center px-3 overflow-hidden">
             {typedPreviewUrl ? (
-              <img
+              <Image
                 src={typedPreviewUrl}
                 alt="Xem trước chữ ký"
-                className="max-h-[76px] max-w-full object-contain select-none"
+                width={280}
+                height={76}
+                unoptimized
+                className="max-h-[76px] max-w-full w-auto h-auto object-contain select-none"
               />
             ) : (
-              <span className="text-[11px] text-slate-400">Chữ ký mẫu sẽ hiển thị tại đây</span>
+              <span className="text-xs text-ink-muted">Chữ ký mẫu sẽ hiển thị tại đây</span>
             )}
           </div>
         </div>

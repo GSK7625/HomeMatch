@@ -33,8 +33,20 @@ assert.ok(listingMoneyErrors(3000000.5, 0).price, 'fractional price must be reje
 assert.ok(listingMoneyErrors(3000000, 0.5).deposit, 'fractional deposit must be rejected');
 assert.ok(listingMoneyErrors(Number.MAX_SAFE_INTEGER + 1, 0).price, 'unsafe integer price must be rejected');
 assert.equal(listingMoneyErrors(3000000, 0).price, '');
-const landlordListingsSource = fs.readFileSync(path.join(__dirname, '../src/app/landlord/listings/page.tsx'), 'utf8');
-assert.ok(!landlordListingsSource.includes('step="any"'), 'landlord listing money inputs must use integer step={1}');
+const listingModalsSource = fs.readFileSync(path.join(__dirname, '../src/features/listings/LandlordListingModals.tsx'), 'utf8');
+const listingModalsAst = ts.createSourceFile('LandlordListingModals.tsx', listingModalsSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+const moneyInputSteps = [];
+function collectMoneyInputs(node) {
+  if (ts.isJsxSelfClosingElement(node) && node.tagName.getText() === 'Input') {
+    const attributes = new Map(node.attributes.properties.filter(ts.isJsxAttribute).map(attr => [attr.name.getText(), attr.initializer?.getText()]));
+    if (/^\{(?:price|deposit)\}$/.test(attributes.get('value') ?? '')) {
+      moneyInputSteps.push(attributes.get('step'));
+    }
+  }
+  ts.forEachChild(node, collectMoneyInputs);
+}
+collectMoneyInputs(listingModalsAst);
+assert.deepEqual(moneyInputSteps, ['{1}', '{1}', '{1}', '{1}'], 'create and edit listing money fields must use integer steps');
 assert.deepEqual(Array.from(selectedCatalogIds([1, 1, 2, 99], [{ id: 1 }, { id: 2 }])), [1, 2]);
 assert.deepEqual(Array.from(selectedCatalogIds([], [{ id: 1 }])), []);
 
@@ -43,9 +55,86 @@ let mounted = 0;
 let redirects = [];
 let effects = [];
 function ProtectedChild() { mounted++; return React.createElement('p', null, 'protected'); }
+const mockCn = (...classes) => classes.filter(Boolean).join(' ');
+const ButtonModule = load('components/Button.tsx', { '@/lib/utils': { cn: mockCn } });
+const InputModule = load('components/Input.tsx', { '@/lib/utils': { cn: mockCn } });
+const SelectModule = load('components/Select.tsx', { '@/lib/utils': { cn: mockCn }, '@/components/Input': InputModule });
+const FeedbackStatesModule = load('components/FeedbackStates.tsx', { '@/lib/utils': { cn: mockCn }, '@/components/Button': ButtonModule });
+{
+  const effects = [];
+  const refs = [];
+  const listeners = new Map();
+  const document = { body: { style: {} } };
+  const opener = { focus() { document.activeElement = this; } };
+  const closeButton = { focus: opener.focus, offsetParent: {} };
+  const input = { focus: opener.focus, offsetParent: {} };
+  const dialog = {
+    querySelector: () => closeButton,
+    querySelectorAll: () => [closeButton, input],
+    contains: element => element === closeButton || element === input,
+  };
+  let effectIndex, refIndex, pendingFrame;
+  const window = {
+    requestAnimationFrame(callback) { pendingFrame = callback; return 1; },
+    cancelAnimationFrame() { pendingFrame = undefined; },
+    addEventListener(type, handler) { listeners.set(type, handler); },
+    removeEventListener(type) { listeners.delete(type); },
+  };
+  const { Modal } = load('components/Modal.tsx', {
+    react: {
+      ...React,
+      useState: () => [true, () => {}],
+      useId: () => 'dialog',
+      useRef(initial) {
+        const index = refIndex++;
+        return refs[index] ?? (refs[index] = { current: initial });
+      },
+      useEffect(callback, deps) {
+        const index = effectIndex++;
+        const previous = effects[index];
+        if (previous && deps.every((value, i) => Object.is(value, previous.deps[i]))) return;
+        previous?.cleanup?.();
+        effects[index] = { deps, cleanup: callback() };
+      },
+    },
+    'react-dom': { createPortal: element => element },
+    '@/lib/utils': { cn: mockCn },
+    '@/components/Button': ButtonModule,
+  }, { document, window });
+  function renderModal(isOpen, onClose) {
+    effectIndex = 0;
+    refIndex = 0;
+    const modal = Modal({ isOpen, onClose, title: 'Test' });
+    if (modal) modal.props.children.props.ref.current = dialog;
+    const frame = pendingFrame;
+    pendingFrame = undefined;
+    frame?.();
+  }
+  const closed = [];
+  opener.focus();
+  renderModal(true, () => closed.push('first'));
+  assert.equal(document.activeElement, closeButton);
+  input.focus();
+  renderModal(true, () => closed.push('latest'));
+  assert.equal(document.activeElement, input, 'changing onClose while typing must preserve focus');
+  listeners.get('keydown')({ key: 'Tab', preventDefault() {} });
+  assert.equal(document.activeElement, closeButton, 'Tab on the last field must wrap inside the dialog');
+  listeners.get('keydown')({ key: 'Escape', stopPropagation() {} });
+  assert.deepEqual(closed, ['latest']);
+  renderModal(false, () => {});
+  assert.equal(document.activeElement, opener, 'closing the dialog restores the opener');
+  console.log('PASS: modal focus persists across renders, traps Tab, and restores the opener');
+}
+const FilterPanelModule = load('features/listings/ListingsFilterPanel.tsx', {
+  '@/components/Select': SelectModule,
+  '@/components/Button': ButtonModule,
+  '@/lib/utils': { cn: mockCn },
+});
+
 const { RoleGuard } = load('features/auth/RoleGuard.tsx', {
   react: { ...React, useEffect: effect => effects.push(effect) },
   './AuthContext': { useAuth: () => auth },
+  '@/components/FeedbackStates': FeedbackStatesModule,
   'next/navigation': { usePathname: () => '/landlord/listings', useRouter: () => ({ replace(target) { redirects.push(target); } }) },
 });
 function render(role) {
@@ -126,15 +215,25 @@ assert.deepEqual(search.getAll('amenityIds'), ['1', '2']);
 console.log('PASS: ordinary keyword and catalog filters preserve their query values');
 
 const { default: ListingsPage } = load('app/listings/page.tsx', {
+  'next/dynamic': () => () => null,
+  '@/components/Modal': { useDialogFocus: () => ({ current: null }) },
   'next/link': ({ children, ...props }) => React.createElement('a', props, children),
   'next/navigation': { useSearchParams: () => new URLSearchParams() },
   '@/features/listings/search-params': { searchParamsFor },
   '@/lib/api-client': { getStoredToken: () => null },
   '@/features/auth/AuthContext': { useAuth: () => auth },
   '@/features/favorites/FavoritesContext': { useFavorites: () => ({ savedIds: new Set() }) },
+  '@/components/Select': {
+    Select: ({ label, children, id }) =>
+      React.createElement('div', null, label ? React.createElement('label', { htmlFor: id }, label) : null, React.createElement('select', { id }, children)),
+  },
   '@/features/listings/ListingCard': { ListingCard: () => null },
+  '@/features/listings/ListingsFilterPanel': FilterPanelModule,
+  '@/components/Button': ButtonModule,
+  '@/components/Input': InputModule,
+  '@/components/FeedbackStates': FeedbackStatesModule,
   '@/components/Toast': { useToast: () => ({ showToast() {} }) },
-  '@/lib/utils': { cn: (...classes) => classes.filter(Boolean).join(' ') },
+  '@/lib/utils': { cn: mockCn },
   '@/components/ListingsInteractiveMap': { ListingsInteractiveMap: () => null },
 });
 const results = renderToStaticMarkup(React.createElement(ListingsPage));
@@ -201,12 +300,16 @@ const { default: HomePage } = load('app/page.tsx', {
   '@/features/auth/AuthContext': { useAuth: () => ({ user: null, role: 'Guest', isLoading: false }) },
   '@/features/favorites/FavoritesContext': { useFavorites: () => ({ savedIds: new Set() }) },
   '@/lib/api-client': {
-    fetchHealth: async () => null,
     listingsApi: { getPublicListings: async () => ({ isSuccess: true, data: [] }), searchListings: async () => ({ isSuccess: true, data: { items: [] } }) },
     catalogsApi: { getProvinces: async () => ({ isSuccess: true, data: [] }) },
   },
+  '@/components/Select': {
+    Select: ({ label, children, id }) =>
+      React.createElement('div', null, label ? React.createElement('label', { htmlFor: id }, label) : null, React.createElement('select', { id }, children)),
+  },
+  '@/components/FeedbackStates': FeedbackStatesModule,
   '@/features/listings/ListingCard': { ListingCard: () => null },
-  '@/lib/utils': { cn: (...classes) => classes.filter(Boolean).join(' '), getListingDetailPath, mapListingSummaryToCard: x => x, matchesLocationFilter: () => true },
+  '@/lib/utils': { cn: (...classes) => classes.filter(Boolean).join(' '), getListingDetailPath, mapListingSummaryToCard: x => x },
 });
 const homeMarkup = renderToStaticMarkup(React.createElement(HomePage));
 assert.ok(homeMarkup.includes('Từ khóa tìm kiếm') && homeMarkup.includes('Tỉnh / Thành phố'), 'home search bar keeps keyword and province');
@@ -374,7 +477,12 @@ console.log('PASS: listings catalog controls, functional quick filters, portal R
       '@/features/auth/AuthContext': { useAuth: () => detailAuth },
       '@/features/favorites/FavoritesContext': { useFavorites: () => ({ savedIds: new Set() }) },
       '@/components/Toast': { useToast: () => ({ showToast() {} }) },
-      '@/components/Modal': { Modal: () => null },
+      '@/components/Badge': { Badge: ({ children, ...p }) => React.createElement('span', p, children) },
+      '@/components/Button': ButtonModule,
+      '@/components/FeedbackStates': FeedbackStatesModule,
+      'next/dynamic': () => () => null,
+      '@/features/listings/ListingDetailSidebar': { ListingDetailSidebar: () => null, ListingMobileCtaBar: () => null },
+      '@/features/listings/ListingDetailModals': { ListingBookingModal: () => null, ListingReportModal: () => null },
       '@/components/MapLocationViewer': { MapLocationViewer: () => null },
       '@/features/listings/ListingMedia': { ListingMedia: () => null },
       '@/lib/utils': { cn: (...c) => c.filter(Boolean).join(' '), getListingDetailPath, isValidListingSlugSegment, mapPublicDetailToCard },
@@ -740,6 +848,7 @@ console.log('PASS: listings catalog controls, functional quick filters, portal R
         },
         leaflet: { __esModule: true, default: mockLeaflet },
         'leaflet/dist/leaflet.css': {},
+        '@/components/map-styles.css': {},
         '@/features/listings/map-clustering': {
           buildClusterPopupHtml,
           clusterListingsByZoom,

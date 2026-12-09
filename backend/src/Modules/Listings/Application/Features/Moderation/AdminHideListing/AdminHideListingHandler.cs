@@ -1,12 +1,15 @@
 using HomeMatch.Modules.Listings.Application.DTOs;
 using HomeMatch.Modules.Listings.Application.Interfaces;
 using HomeMatch.Shared.Common;
+using HomeMatch.Shared.Contracts.Notifications;
 
 namespace HomeMatch.Modules.Listings.Application.Features.Moderation.AdminHideListing;
 
 public sealed record AdminHideListingCommand(long AdminId, long ListingId, string? Reason = null);
 
-public sealed class AdminHideListingHandler(IListingRepository listings)
+public sealed class AdminHideListingHandler(
+    IListingRepository listings,
+    INotificationPublisher? notifications = null)
 {
     public async Task<Result<ListingDto>> HandleAsync(
         AdminHideListingCommand command,
@@ -37,6 +40,17 @@ public sealed class AdminHideListingHandler(IListingRepository listings)
 
             var saved = await listings.SaveChangesAsync(cancellationToken);
             if (saved.IsFailure) return Result.Failure<ListingDto>(saved.Error);
+            var reasonSuffix = string.IsNullOrWhiteSpace(listing.RejectionReason)
+                ? string.Empty
+                : $" Lý do: {listing.RejectionReason}";
+            await ModerationNotificationHelper.TryNotifyLandlordAsync(
+                notifications,
+                listing.LandlordId,
+                listing.Id,
+                "Tin đăng đã bị ẩn bởi quản trị viên",
+                $"Tin đăng \"{listing.Title}\" đã bị ẩn khỏi danh sách công khai.{reasonSuffix}",
+                "LISTING_HIDDEN",
+                cancellationToken);
         }
 
         return Result.Success(ListingMapping.ToResult(listing, await listings.GetCoordinatesAsync(listing.Id, cancellationToken)));

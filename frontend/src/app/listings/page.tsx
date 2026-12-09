@@ -1,14 +1,29 @@
 "use client";
 
 import React, { useState, useMemo, useEffect, useCallback, Suspense } from "react";
-import Link from "next/link";
-import { searchParamsFor } from "@/features/listings/search-params";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
+import { searchParamsFor } from "@/features/listings/search-params";
 import { listingsApi, catalogsApi } from "@/lib/api-client";
-import { useAuth } from "@/features/auth/AuthContext";
 import { useFavorites } from "@/features/favorites/FavoritesContext";
-import { MapViewportBounds, PropertyListing, ProvinceDto, WardDto, AmenityDto, RoomTypeDto } from "@/types";
+import {
+  MapViewportBounds,
+  PropertyListing,
+  ProvinceDto,
+  WardDto,
+  AmenityDto,
+  RoomTypeDto,
+} from "@/types";
 import { ListingCard } from "@/features/listings/ListingCard";
+import {
+  AREA_RANGE_OPTIONS,
+  ListingsFilterPanel,
+  PRICE_RANGE_OPTIONS,
+} from "@/features/listings/ListingsFilterPanel";
+import { Button } from "@/components/Button";
+import { Input } from "@/components/Input";
+import { useDialogFocus } from "@/components/Modal";
+import { CardSkeleton, EmptyState, ErrorState, Skeleton } from "@/components/FeedbackStates";
 import { useToast } from "@/components/Toast";
 import {
   Search,
@@ -17,26 +32,67 @@ import {
   List,
   Map as MapIcon,
   X,
-  Loader2,
   Navigation,
+  RotateCcw,
 } from "lucide-react";
-import { cn, mapListingSummaryToCard, mapMapPinToCard, normalizeLocationName } from "@/lib/utils";
-import { ListingsInteractiveMap } from "@/components/ListingsInteractiveMap";
+import {
+  cn,
+  formatFriendlyNetworkError,
+  mapListingSummaryToCard,
+  mapMapPinToCard,
+  normalizeLocationName,
+} from "@/lib/utils";
 
-const ROOM_TYPE_OPTIONS = [
-  { code: "", label: "Tất cả loại phòng" },
-  { code: "SINGLE", label: "Phòng trọ đơn" },
-  { code: "STUDIO", label: "Phòng Studio / CCMN" },
-  { code: "1B1B", label: "Căn hộ 1 phòng ngủ (1B1B)" },
-  { code: "2B1B", label: "Căn hộ 2 phòng ngủ (2B1B)" },
-  { code: "DORMITORY", label: "Ký túc xá / Ở ghép" },
-] as const;
+function MapLoadingSkeleton() {
+  return (
+    <div
+      aria-hidden="true"
+      className="bg-surface rounded-xl border border-stone-200 shadow-card p-4 sm:p-5 space-y-3.5"
+    >
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Skeleton className="w-10 h-10" rounded="lg" />
+          <div className="space-y-1.5">
+            <Skeleton className="h-4 w-44" />
+            <Skeleton className="h-3.5 w-64" />
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Skeleton className="h-10 w-28" rounded="md" />
+          <Skeleton className="h-10 w-10" rounded="md" />
+        </div>
+      </div>
+      <Skeleton className="w-full h-[340px] sm:h-[420px]" rounded="lg" />
+    </div>
+  );
+}
+
+const DynamicListingsInteractiveMap = dynamic(
+  () => import("@/components/ListingsInteractiveMap").then((mod) => mod.ListingsInteractiveMap),
+  {
+    ssr: false,
+    loading: () => <MapLoadingSkeleton />,
+  }
+);
+
+const PROPERTY_TYPE_LABELS: Record<string, string> = {
+  BOARDING_HOUSE: "Phòng trọ / Dãy trọ",
+  APARTMENT: "Chung cư",
+  SERVICED_APARTMENT: "Căn hộ dịch vụ",
+  HOMESTAY: "Homestay",
+};
 
 function normalizeRoomTypeParam(raw: string | null): string {
   if (!raw || raw === "all") return "";
   if (raw === "Chung cư mini" || raw === "Căn hộ dịch vụ") return "";
   const upper = raw.trim().toUpperCase();
-  if (upper === "SINGLE" || upper === "STUDIO" || upper === "1B1B" || upper === "2B1B" || upper === "DORMITORY") {
+  if (
+    upper === "SINGLE" ||
+    upper === "STUDIO" ||
+    upper === "1B1B" ||
+    upper === "2B1B" ||
+    upper === "DORMITORY"
+  ) {
     return upper;
   }
   const lower = raw.trim().toLowerCase();
@@ -74,15 +130,23 @@ function resolveRangeBounds(priceRange: string, areaRange: string) {
   return { minPrice, maxPrice, minArea, maxArea };
 }
 
+function formatFriendlySearchError(raw?: string | null): string {
+  return formatFriendlyNetworkError(
+    raw,
+    "Không thể tải danh sách phòng từ máy chủ. Vui lòng thử lại sau ít phút.",
+    "Không thể kết nối đến máy chủ dữ liệu. Vui lòng kiểm tra kết nối mạng hoặc thử lại sau."
+  );
+}
+
 function ListingsContent() {
   const searchParams = useSearchParams();
-  const { user, role } = useAuth();
   const { showToast } = useToast();
 
   const [listings, setListings] = useState<PropertyListing[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
   const [mapResult, setMapResult] = useState<{
     items: PropertyListing[];
     totalCount: number | null;
@@ -115,14 +179,23 @@ function ListingsContent() {
   const [provinceCode, setProvinceCode] = useState(searchParams.get("provinceCode") || "");
   const [wardCode, setWardCode] = useState(searchParams.get("wardCode") || "");
   const [occupants, setOccupants] = useState<number>(Number(searchParams.get("occupants")) || 0);
-  const [propertyType, setPropertyType] = useState(searchParams.get("propertyType") || (searchParams.get("roomType") === "Chung cư mini" ? "APARTMENT" : searchParams.get("roomType") === "Căn hộ dịch vụ" ? "SERVICED_APARTMENT" : ""));
+  const [propertyType, setPropertyType] = useState(
+    searchParams.get("propertyType") ||
+      (searchParams.get("roomType") === "Chung cư mini"
+        ? "APARTMENT"
+        : searchParams.get("roomType") === "Căn hộ dịch vụ"
+        ? "SERVICED_APARTMENT"
+        : "")
+  );
   const [radiusMeters, setRadiusMeters] = useState(3000);
   const [selectedRoomType, setSelectedRoomType] = useState<string>(
     normalizeRoomTypeParam(searchParams.get("roomType"))
   );
   const [priceRange, setPriceRange] = useState(searchParams.get("price") || "all");
   const [areaRange, setAreaRange] = useState(searchParams.get("area") || "all");
-  const [selectedAmenityIds, setSelectedAmenityIds] = useState<number[]>(parseAmenityIds(searchParams.getAll("amenityIds")));
+  const [selectedAmenityIds, setSelectedAmenityIds] = useState<number[]>(
+    parseAmenityIds(searchParams.getAll("amenityIds"))
+  );
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [showMap, setShowMap] = useState(false);
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
@@ -131,6 +204,7 @@ function ListingsContent() {
 
   const { savedIds } = useFavorites();
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
+  const mobileFilterRef = useDialogFocus(isMobileFilterOpen, () => setIsMobileFilterOpen(false));
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
@@ -144,7 +218,17 @@ function ListingsContent() {
     if (occupants > 0) count++;
     count += selectedAmenityIds.length;
     return count;
-  }, [propertyType, userCoords, provinceCode, wardCode, selectedRoomType, priceRange, areaRange, occupants, selectedAmenityIds]);
+  }, [
+    propertyType,
+    userCoords,
+    provinceCode,
+    wardCode,
+    selectedRoomType,
+    priceRange,
+    areaRange,
+    occupants,
+    selectedAmenityIds,
+  ]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -152,6 +236,17 @@ function ListingsContent() {
     }, 250);
     return () => clearTimeout(timer);
   }, [keyword]);
+
+  useEffect(() => {
+    if (!isMobileFilterOpen) return;
+    const desktop = window.matchMedia("(min-width: 1024px)");
+    const closeOnDesktop = () => {
+      if (desktop.matches) setIsMobileFilterOpen(false);
+    };
+    closeOnDesktop();
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, [isMobileFilterOpen]);
 
   useEffect(() => {
     const nextKw = searchParams.get("keyword") ?? searchParams.get("q") ?? "";
@@ -169,7 +264,14 @@ function ListingsContent() {
     setCityParam(nextCity);
     setProvinceCode(nextProvinceCode);
     setWardCode(nextWardCode);
-    setPropertyType(searchParams.get("propertyType") || (searchParams.get("roomType") === "Chung cư mini" ? "APARTMENT" : searchParams.get("roomType") === "Căn hộ dịch vụ" ? "SERVICED_APARTMENT" : ""));
+    setPropertyType(
+      searchParams.get("propertyType") ||
+        (searchParams.get("roomType") === "Chung cư mini"
+          ? "APARTMENT"
+          : searchParams.get("roomType") === "Căn hộ dịch vụ"
+          ? "SERVICED_APARTMENT"
+          : "")
+    );
     setSelectedRoomType(nextRoomType);
     setPriceRange(nextPrice);
     setOccupants(Number(searchParams.get("occupants")) || 0);
@@ -179,15 +281,24 @@ function ListingsContent() {
   }, [searchParams]);
 
   useEffect(() => {
-    catalogsApi.getProvinces().then((res) => {
-      if (res.isSuccess && res.data) setProvinces(res.data);
-    }).catch(() => null);
-    catalogsApi.getAmenities().then((res) => {
-      if (res.isSuccess && res.data) setCatalogAmenities(res.data);
-    }).catch(() => null);
-    catalogsApi.getRoomTypes().then((res) => {
-      if (res.isSuccess && res.data) setCatalogRoomTypes(res.data);
-    }).catch(() => null);
+    catalogsApi
+      .getProvinces()
+      .then((res) => {
+        if (res.isSuccess && res.data) setProvinces(res.data);
+      })
+      .catch(() => null);
+    catalogsApi
+      .getAmenities()
+      .then((res) => {
+        if (res.isSuccess && res.data) setCatalogAmenities(res.data);
+      })
+      .catch(() => null);
+    catalogsApi
+      .getRoomTypes()
+      .then((res) => {
+        if (res.isSuccess && res.data) setCatalogRoomTypes(res.data);
+      })
+      .catch(() => null);
   }, []);
 
   useEffect(() => {
@@ -209,21 +320,30 @@ function ListingsContent() {
       setWardCode("");
       return;
     }
-    catalogsApi.getWards(provinceCode).then((res) => {
-      if (res.isSuccess && res.data) setWards(res.data);
-    }).catch(() => null);
+    catalogsApi
+      .getWards(provinceCode)
+      .then((res) => {
+        if (res.isSuccess && res.data) setWards(res.data);
+      })
+      .catch(() => null);
   }, [provinceCode]);
 
   const handleNearMe = () => {
-    if (!navigator.geolocation) { showToast("Trình duyệt không hỗ trợ định vị.", "error"); return; }
+    if (!navigator.geolocation) {
+      showToast("Trình duyệt không hỗ trợ định vị.", "error");
+      return;
+    }
     showToast("Đang lấy vị trí...", "info");
-    navigator.geolocation.getCurrentPosition(({ coords }) => {
-      setUserCoords({ lat: coords.latitude, lng: coords.longitude });
-      setMapViewport(null);
-      setShowMap(true);
-      setPage(1);
-    }, () => showToast("Không lấy được vị trí. Hãy cấp quyền và thử lại.", "error"),
-    { timeout: 10000, enableHighAccuracy: true });
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setUserCoords({ lat: coords.latitude, lng: coords.longitude });
+        setMapViewport(null);
+        setShowMap(true);
+        setPage(1);
+      },
+      () => showToast("Không lấy được vị trí. Hãy cấp quyền và thử lại.", "error"),
+      { timeout: 10000, enableHighAccuracy: true }
+    );
   };
 
   const mapFilterKey = useMemo(
@@ -276,7 +396,9 @@ function ListingsContent() {
       try {
         const searchRes = await listingsApi.searchListings({
           keyword: debouncedKeyword || undefined,
-          propertyType: propertyType || undefined, latitude: userCoords?.lat, longitude: userCoords?.lng,
+          propertyType: propertyType || undefined,
+          latitude: userCoords?.lat,
+          longitude: userCoords?.lng,
           radiusMeters: userCoords ? radiusMeters : undefined,
           provinceCode: provinceCode || undefined,
           wardCode: wardCode || undefined,
@@ -298,13 +420,13 @@ function ListingsContent() {
         } else {
           setListings([]);
           setTotalCount(0);
-          setErrorMsg(searchRes.error?.message || "Không thể tải danh sách phòng từ máy chủ.");
+          setErrorMsg(formatFriendlySearchError(searchRes.error?.message));
         }
       } catch {
         if (!isMounted) return;
         setListings([]);
         setTotalCount(0);
-        setErrorMsg("Lỗi kết nối máy chủ khi tìm kiếm phòng.");
+        setErrorMsg(formatFriendlySearchError(null));
       } finally {
         if (isMounted) setIsLoading(false);
       }
@@ -315,7 +437,10 @@ function ListingsContent() {
       isMounted = false;
     };
   }, [
-    debouncedKeyword, propertyType, userCoords, radiusMeters,
+    debouncedKeyword,
+    propertyType,
+    userCoords,
+    radiusMeters,
     provinceCode,
     wardCode,
     priceRange,
@@ -324,6 +449,7 @@ function ListingsContent() {
     occupants,
     selectedAmenityIds,
     page,
+    retryNonce,
   ]);
 
   useEffect(() => {
@@ -332,59 +458,62 @@ function ListingsContent() {
     const requestFilterKey = mapFilterKey;
     const { minPrice, maxPrice, minArea, maxArea } = resolveRangeBounds(priceRange, areaRange);
 
-    const timer = setTimeout(async () => {
-      setIsLoadingMap(true);
-      try {
-        const res = await listingsApi.getMapPins({
-          keyword: debouncedKeyword || undefined,
-          propertyType: propertyType || undefined,
-          latitude: userCoords?.lat,
-          longitude: userCoords?.lng,
-          radiusMeters: userCoords ? radiusMeters : undefined,
-          provinceCode: provinceCode || undefined,
-          wardCode: wardCode || undefined,
-          minPrice,
-          maxPrice,
-          minArea,
-          maxArea,
-          roomType: selectedRoomType || undefined,
-          occupants: occupants > 0 ? occupants : undefined,
-          amenityIds: selectedAmenityIds.length > 0 ? selectedAmenityIds : undefined,
-          minLat: mapViewport?.minLat,
-          maxLat: mapViewport?.maxLat,
-          minLng: mapViewport?.minLng,
-          maxLng: mapViewport?.maxLng,
-          limit: 200,
-        });
-
-        if (!isMounted) return;
-        if (res.isSuccess && res.data) {
-          setMapResult({
-            items: res.data.items.map(mapMapPinToCard),
-            totalCount: res.data.totalCount,
-            truncated: res.data.truncated,
-            filterKey: requestFilterKey,
+    const timer = setTimeout(
+      async () => {
+        setIsLoadingMap(true);
+        try {
+          const res = await listingsApi.getMapPins({
+            keyword: debouncedKeyword || undefined,
+            propertyType: propertyType || undefined,
+            latitude: userCoords?.lat,
+            longitude: userCoords?.lng,
+            radiusMeters: userCoords ? radiusMeters : undefined,
+            provinceCode: provinceCode || undefined,
+            wardCode: wardCode || undefined,
+            minPrice,
+            maxPrice,
+            minArea,
+            maxArea,
+            roomType: selectedRoomType || undefined,
+            occupants: occupants > 0 ? occupants : undefined,
+            amenityIds: selectedAmenityIds.length > 0 ? selectedAmenityIds : undefined,
+            minLat: mapViewport?.minLat,
+            maxLat: mapViewport?.maxLat,
+            minLng: mapViewport?.minLng,
+            maxLng: mapViewport?.maxLng,
+            limit: 200,
           });
-        } else {
+
+          if (!isMounted) return;
+          if (res.isSuccess && res.data) {
+            setMapResult({
+              items: res.data.items.map(mapMapPinToCard),
+              totalCount: res.data.totalCount,
+              truncated: res.data.truncated,
+              filterKey: requestFilterKey,
+            });
+          } else {
+            setMapResult({
+              items: [],
+              totalCount: 0,
+              truncated: false,
+              filterKey: requestFilterKey,
+            });
+          }
+        } catch {
+          if (!isMounted) return;
           setMapResult({
             items: [],
             totalCount: 0,
             truncated: false,
             filterKey: requestFilterKey,
           });
+        } finally {
+          if (isMounted) setIsLoadingMap(false);
         }
-      } catch {
-        if (!isMounted) return;
-        setMapResult({
-          items: [],
-          totalCount: 0,
-          truncated: false,
-          filterKey: requestFilterKey,
-        });
-      } finally {
-        if (isMounted) setIsLoadingMap(false);
-      }
-    }, mapViewport ? 250 : 0);
+      },
+      mapViewport ? 250 : 0
+    );
 
     return () => {
       isMounted = false;
@@ -405,16 +534,43 @@ function ListingsContent() {
     selectedRoomType,
     occupants,
     selectedAmenityIds,
+    retryNonce,
   ]);
 
   useEffect(() => {
-    const next = searchParamsFor({ keyword: debouncedKeyword, provinceCode, wardCode, propertyType,
-      roomType: selectedRoomType, price: priceRange, area: areaRange, occupants: occupants || undefined,
-      amenityIds: selectedAmenityIds, page: page > 1 ? page : undefined,
-      city: !provinceCode && cityParam !== "Tất cả" ? cityParam : undefined });
-    if (window.location.search.slice(1) !== next.toString())
-      window.history.replaceState(window.history.state, "", `${window.location.pathname}${next.size ? "?" + next : ""}`);
-  }, [debouncedKeyword, provinceCode, wardCode, propertyType, selectedRoomType, priceRange, areaRange, occupants, selectedAmenityIds, page, cityParam]);
+    const next = searchParamsFor({
+      keyword: debouncedKeyword,
+      provinceCode,
+      wardCode,
+      propertyType,
+      roomType: selectedRoomType,
+      price: priceRange,
+      area: areaRange,
+      occupants: occupants || undefined,
+      amenityIds: selectedAmenityIds,
+      page: page > 1 ? page : undefined,
+      city: !provinceCode && cityParam !== "Tất cả" ? cityParam : undefined,
+    });
+    if (window.location.search.slice(1) !== next.toString()) {
+      window.history.replaceState(
+        window.history.state,
+        "",
+        `${window.location.pathname}${next.size ? "?" + next : ""}`
+      );
+    }
+  }, [
+    debouncedKeyword,
+    provinceCode,
+    wardCode,
+    propertyType,
+    selectedRoomType,
+    priceRange,
+    areaRange,
+    occupants,
+    selectedAmenityIds,
+    page,
+    cityParam,
+  ]);
 
   const toggleAmenityId = (amenityId: number) => {
     setSelectedAmenityIds((prev) =>
@@ -425,7 +581,8 @@ function ListingsContent() {
 
   const resetFilters = () => {
     setKeyword("");
-    setPropertyType(""); setUserCoords(null);
+    setPropertyType("");
+    setUserCoords(null);
     setDebouncedKeyword("");
     setCityParam("Tất cả");
     setProvinceCode("");
@@ -450,625 +607,769 @@ function ListingsContent() {
     };
   }, [catalogAmenities]);
 
-  const renderFilterFormContent = () => (
-    <>
-      <div>
-        <label className="block text-xs font-bold mb-2">Loại bất động sản</label>
-        <select className="w-full p-2 border rounded-xl" value={propertyType} onChange={e => { setPropertyType(e.target.value); setPage(1); }}>
-          <option value="">Tất cả</option><option value="BOARDING_HOUSE">Dãy trọ</option>
-          <option value="APARTMENT">Chung cư</option><option value="SERVICED_APARTMENT">Căn hộ dịch vụ</option><option value="HOMESTAY">Homestay</option>
-        </select>
-      </div>
-      {userCoords && <div>
-        <label className="block text-xs font-bold mb-2">Bán kính gần tôi</label>
-        <select value={radiusMeters} onChange={e => { setRadiusMeters(Number(e.target.value)); setPage(1); }}>
-          {[1000,3000,5000,10000].map(r => <option key={r} value={r}>{r / 1000} km</option>)}
-        </select>
-        <button className="ml-3 text-blue-600" onClick={() => { setUserCoords(null); setPage(1); }}>Tắt gần tôi</button>
-      </div>}
-      {/* Province (Backend Catalog) */}
-      <div>
-        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-          Tỉnh / Thành phố
-        </label>
-        <select
-          value={provinceCode}
-          onChange={(e) => {
-            setProvinceCode(e.target.value);
-            setWardCode("");
-            setPage(1);
-          }}
-          className="w-full p-2.5 text-xs rounded-xl border border-slate-200 bg-slate-50 font-medium"
-        >
-          <option value="">Tất cả địa điểm</option>
-          {provinces.map((p) => (
-            <option key={p.code} value={p.code}>
-              {p.fullName || p.name}
-            </option>
-          ))}
-        </select>
-      </div>
+  const selectedProvinceName = useMemo(() => {
+    if (!provinceCode) return "";
+    const match = provinces.find((p) => p.code === provinceCode);
+    return match ? match.fullName || match.name : "";
+  }, [provinceCode, provinces]);
 
-      {/* Ward (Backend Catalog) */}
-      <div>
-        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-          Phường / Xã
-        </label>
-        <select
-          value={wardCode}
-          disabled={!provinceCode}
-          onChange={(e) => {
-            setWardCode(e.target.value);
-            setPage(1);
-          }}
-          className="w-full p-2.5 text-xs rounded-xl border border-slate-200 bg-slate-50 font-medium disabled:opacity-60"
-        >
-          <option value="">
-            {provinceCode ? "Tất cả phường / xã" : "Chọn Tỉnh / Thành phố trước"}
-          </option>
-          {wards.map((w) => (
-            <option key={w.code} value={w.code}>
-              {w.fullName || w.name}
-            </option>
-          ))}
-        </select>
-      </div>
+  const selectedWardName = useMemo(() => {
+    if (!wardCode) return "";
+    const match = wards.find((w) => w.code === wardCode);
+    return match ? match.fullName || match.name : "";
+  }, [wardCode, wards]);
 
-      {/* Occupants */}
-      <div>
-        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-          Số người ở tối thiểu
-        </label>
-        <select
-          value={occupants}
-          onChange={(e) => {
-            setOccupants(Number(e.target.value));
-            setPage(1);
-          }}
-          className="w-full p-2.5 text-xs rounded-xl border border-slate-200 bg-slate-50 font-medium"
-        >
-          <option value={0}>Không giới hạn</option>
-          <option value={1}>1 người</option>
-          <option value={2}>Từ 2 người</option>
-          <option value={3}>Từ 3 người</option>
-          <option value={4}>Từ 4 người trở lên</option>
-        </select>
-      </div>
+  const activeFilterChips = useMemo(() => {
+    const chips: Array<{ key: string; label: string; onRemove: () => void }> = [];
 
-      {/* Room Type (aligned with Backend Catalog / enum) */}
-      <div>
-        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-          Loại hình phòng
-        </label>
-        <div className="space-y-2 text-xs">
-          {(catalogRoomTypes.length > 0
-            ? [
-                { code: "", label: "Tất cả loại phòng" },
-                ...catalogRoomTypes.map((rt) => ({ code: rt.code, label: rt.name })),
-              ]
-            : ROOM_TYPE_OPTIONS
-          ).map((opt) => (
-            <label key={opt.code || "ALL"} className="flex items-center gap-2 cursor-pointer select-none">
-              <input
-                type="radio"
-                name="roomType"
-                checked={selectedRoomType === opt.code}
-                onChange={() => {
-                  setSelectedRoomType(opt.code);
-                  setPage(1);
-                }}
-                className="w-4 h-4 text-blue-600 border-slate-300 focus:ring-blue-500"
-              />
-              <span className="text-slate-700">{opt.label}</span>
-            </label>
-          ))}
-        </div>
-      </div>
+    if (keyword.trim()) {
+      chips.push({
+        key: "keyword",
+        label: `Từ khóa: "${keyword.trim()}"`,
+        onRemove: () => {
+          setKeyword("");
+          setDebouncedKeyword("");
+          setPage(1);
+        },
+      });
+    }
+    if (userCoords) {
+      chips.push({
+        key: "nearMe",
+        label: `Gần tôi (${radiusMeters / 1000} km)`,
+        onRemove: () => {
+          setUserCoords(null);
+          setPage(1);
+        },
+      });
+    }
+    if (propertyType) {
+      chips.push({
+        key: "propertyType",
+        label: PROPERTY_TYPE_LABELS[propertyType] || propertyType,
+        onRemove: () => {
+          setPropertyType("");
+          setPage(1);
+        },
+      });
+    }
+    if (provinceCode && selectedProvinceName) {
+      chips.push({
+        key: "province",
+        label: selectedProvinceName,
+        onRemove: () => {
+          setProvinceCode("");
+          setWardCode("");
+          setPage(1);
+        },
+      });
+    }
+    if (wardCode && selectedWardName) {
+      chips.push({
+        key: "ward",
+        label: selectedWardName,
+        onRemove: () => {
+          setWardCode("");
+          setPage(1);
+        },
+      });
+    }
+    if (occupants > 0) {
+      chips.push({
+        key: "occupants",
+        label: `Từ ${occupants} người`,
+        onRemove: () => {
+          setOccupants(0);
+          setPage(1);
+        },
+      });
+    }
+    if (selectedRoomType) {
+      const rtLabel =
+        catalogRoomTypes.find((r) => r.code === selectedRoomType)?.name ||
+        (selectedRoomType === "1B1B" ? "Căn hộ 1B1B" : selectedRoomType);
+      chips.push({
+        key: "roomType",
+        label: rtLabel,
+        onRemove: () => {
+          setSelectedRoomType("");
+          setPage(1);
+        },
+      });
+    }
+    if (priceRange !== "all") {
+      const priceLabel =
+        PRICE_RANGE_OPTIONS.find((p) => p.id === priceRange)?.label || priceRange;
+      chips.push({
+        key: "price",
+        label: priceLabel,
+        onRemove: () => {
+          setPriceRange("all");
+          setPage(1);
+        },
+      });
+    }
+    if (areaRange !== "all") {
+      const areaLabel = AREA_RANGE_OPTIONS.find((a) => a.id === areaRange)?.label || areaRange;
+      chips.push({
+        key: "area",
+        label: areaLabel,
+        onRemove: () => {
+          setAreaRange("all");
+          setPage(1);
+        },
+      });
+    }
+    for (const amenityId of selectedAmenityIds) {
+      const name = catalogAmenities.find((a) => a.id === amenityId)?.name;
+      if (name) {
+        chips.push({
+          key: `amenity-${amenityId}`,
+          label: name,
+          onRemove: () => toggleAmenityId(amenityId),
+        });
+      }
+    }
 
-      {/* Price Range */}
-      <div>
-        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-          Khoảng giá thuê
-        </label>
-        <div className="space-y-2 text-xs">
-          {[
-            { id: "all", label: "Tất cả mức giá" },
-            { id: "under3", label: "Dưới 3 triệu" },
-            { id: "3to5", label: "3 - 5 triệu" },
-            { id: "5to8", label: "5 - 8 triệu" },
-            { id: "over8", label: "Trên 8 triệu" },
-          ].map((p) => (
-            <label key={p.id} className="flex items-center gap-2 cursor-pointer select-none">
-              <input
-                type="radio"
-                name="price"
-                checked={priceRange === p.id}
-                onChange={() => {
-                  setPriceRange(p.id);
-                  setPage(1);
-                }}
-                className="w-4 h-4 text-blue-600 border-slate-300 focus:ring-blue-500"
-              />
-              <span className="text-slate-700">{p.label}</span>
-            </label>
-          ))}
-        </div>
-      </div>
+    return chips;
+  }, [
+    keyword,
+    userCoords,
+    radiusMeters,
+    propertyType,
+    provinceCode,
+    selectedProvinceName,
+    wardCode,
+    selectedWardName,
+    occupants,
+    selectedRoomType,
+    catalogRoomTypes,
+    priceRange,
+    areaRange,
+    selectedAmenityIds,
+    catalogAmenities,
+  ]);
 
-      {/* Area Range */}
-      <div>
-        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-          Diện tích
-        </label>
-        <div className="space-y-2 text-xs">
-          {[
-            { id: "all", label: "Tất cả diện tích" },
-            { id: "under25", label: "Dưới 25 m²" },
-            { id: "25to40", label: "25 - 40 m²" },
-            { id: "over40", label: "Trên 40 m²" },
-          ].map((a) => (
-            <label key={a.id} className="flex items-center gap-2 cursor-pointer select-none">
-              <input
-                type="radio"
-                name="area"
-                checked={areaRange === a.id}
-                onChange={() => {
-                  setAreaRange(a.id);
-                  setPage(1);
-                }}
-                className="w-4 h-4 text-blue-600 border-slate-300 focus:ring-blue-500"
-              />
-              <span className="text-slate-700">{a.label}</span>
-            </label>
-          ))}
-        </div>
-      </div>
-
-      {/* Amenities Pills (from Backend Catalog) */}
-      {catalogAmenities.length > 0 && (
-        <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-            Tiện ích đi kèm
-          </label>
-          <div className="flex flex-wrap gap-1.5">
-            {catalogAmenities.map((amenity) => {
-              const isChecked = selectedAmenityIds.includes(amenity.id);
-              return (
-                <button
-                  key={amenity.id}
-                  type="button"
-                  onClick={() => toggleAmenityId(amenity.id)}
-                  className={cn(
-                    "px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors",
-                    isChecked
-                      ? "bg-blue-600 text-white border-blue-600"
-                      : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
-                  )}
-                >
-                  {amenity.name}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-    </>
-  );
+  const filterPanelSharedProps = {
+    activeFilterCount,
+    propertyType,
+    onPropertyTypeChange: (val: string) => {
+      setPropertyType(val);
+      setPage(1);
+    },
+    nearMeActive: Boolean(userCoords),
+    radiusMeters,
+    onRadiusMetersChange: (val: number) => {
+      setRadiusMeters(val);
+      setPage(1);
+    },
+    onClearNearMe: () => {
+      setUserCoords(null);
+      setPage(1);
+    },
+    provinceCode,
+    onProvinceCodeChange: (val: string) => {
+      setProvinceCode(val);
+      setWardCode("");
+      setPage(1);
+    },
+    wardCode,
+    onWardCodeChange: (val: string) => {
+      setWardCode(val);
+      setPage(1);
+    },
+    occupants,
+    onOccupantsChange: (val: number) => {
+      setOccupants(val);
+      setPage(1);
+    },
+    selectedRoomType,
+    onRoomTypeChange: (val: string) => {
+      setSelectedRoomType(val);
+      setPage(1);
+    },
+    priceRange,
+    onPriceRangeChange: (val: string) => {
+      setPriceRange(val);
+      setPage(1);
+    },
+    areaRange,
+    onAreaRangeChange: (val: string) => {
+      setAreaRange(val);
+      setPage(1);
+    },
+    selectedAmenityIds,
+    onToggleAmenityId: toggleAmenityId,
+    provinces,
+    wards,
+    roomTypes: catalogRoomTypes,
+    amenities: catalogAmenities,
+    onResetAll: resetFilters,
+  };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-8 w-full flex-1">
-      {/* Search Results Header Banner when filtering */}
-      {(keyword.trim() || activeFilterCount > 0) && (
-        <div className="mb-4 bg-blue-50/70 border border-blue-200/80 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 flex-wrap">
-            <Search className="w-4 h-4 text-blue-600 shrink-0" />
-            <h1 className="text-sm font-black text-slate-900">
-              {keyword.trim() ? (
-                <>
-                  Kết quả tìm kiếm cho{" "}
-                  <span className="text-blue-700">&ldquo;{keyword.trim()}&rdquo;</span>
-                </>
-              ) : (
-                "Kết quả lọc phòng phù hợp"
-              )}
-            </h1>
-            <span className="px-2.5 py-0.5 rounded-full bg-white text-blue-700 border border-blue-200 text-xs font-bold">
-              {isLoading ? "Đang tải..." : errorMsg ? "Chưa tải được kết quả" : `${totalCount} phòng`}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={resetFilters}
-            className="text-xs font-bold text-blue-700 hover:text-blue-900 inline-flex items-center gap-1"
-          >
-            <X className="w-3.5 h-3.5" />
-            <span>Xóa điều kiện tìm kiếm</span>
-          </button>
-        </div>
-      )}
-
-      {/* Top Search & Actions bar */}
-      <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 shadow-xs mb-6 sm:mb-8 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 sm:gap-4">
-        <div className="relative w-full md:max-w-md">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            placeholder="Tìm theo từ khóa, tên đường, tiêu đề tin..."
-            value={keyword}
-            onChange={(e) => {
-              setKeyword(e.target.value);
-              setPage(1);
-            }}
-            className="w-full h-10 pl-10 pr-4 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-all"
-          />
-        </div>
-
-        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto justify-end">
-          {/* Mobile Filter Button */}
-          <button
-            onClick={() => setIsMobileFilterOpen(true)}
-            className="h-10 lg:hidden flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition-colors whitespace-nowrap shrink-0"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-            <span>Bộ lọc</span>
-            {activeFilterCount > 0 && (
-              <span className="w-4 h-4 rounded-full bg-white text-blue-600 text-[10px] font-black flex items-center justify-center shrink-0">
-                {activeFilterCount}
-              </span>
+    <div className="bg-canvas min-h-screen w-full flex-1">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+        {/* Permanent Page Header (always includes 1 <h1> in every state) */}
+        <header className="space-y-1.5">
+          <h1 className="font-heading text-2xl sm:text-3xl font-bold text-ink-primary tracking-tight">
+            {keyword.trim() ? (
+              <>
+                Kết quả tìm kiếm cho{" "}
+                <span className="text-primary-700">&ldquo;{keyword.trim()}&rdquo;</span>
+              </>
+            ) : selectedProvinceName ? (
+              `Phòng trọ & căn hộ tại ${selectedProvinceName}`
+            ) : (
+              "Tìm phòng trọ & căn hộ cho thuê"
             )}
-          </button>
+          </h1>
+          <p className="text-sm text-ink-muted">
+            Khám phá phòng thật giá minh bạch, lọc theo tiện ích và xem vị trí trực quan trên bản đồ.
+          </p>
+        </header>
 
-          {/* Near me button */}
-          <button
-            onClick={handleNearMe}
-            className="h-10 flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200/80 transition-colors whitespace-nowrap shrink-0"
-          >
-            <Navigation className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-            <span className="hidden sm:inline">Tìm phòng gần tôi</span>
-            <span className="sm:hidden">Gần tôi</span>
-          </button>
-
-          {/* Map toggle */}
-          <button
-            onClick={() => {
-              const next = !showMap;
-              if (!next) {
-                setMapViewport(null);
-              }
-              setShowMap(next);
-              if (next) {
-                setTimeout(() => {
-                  document.getElementById("listings-map-section")?.scrollIntoView({
-                    behavior: "smooth",
-                    block: "start",
-                  });
-                }, 100);
-              }
-            }}
-            className={cn(
-              "h-10 flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 rounded-xl text-xs font-bold border transition-colors whitespace-nowrap shrink-0",
-              showMap
-                ? "bg-blue-600 text-white border-blue-600 shadow-xs"
-                : "bg-white text-slate-700 border-slate-200/80 hover:bg-slate-50"
-            )}
-          >
-            <MapIcon className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden sm:inline">{showMap ? "Ẩn bản đồ" : "Xem trên bản đồ"}</span>
-            <span className="sm:hidden">{showMap ? "Ẩn map" : "Bản đồ"}</span>
-          </button>
-
-          {/* View Mode */}
-          <div className="hidden sm:inline-flex items-center h-10 border border-slate-200 rounded-xl p-1 bg-slate-50 shrink-0 gap-0.5">
-            <button
-              onClick={() => setViewMode("grid")}
-              className={cn(
-                "h-8 w-8 rounded-lg flex items-center justify-center text-slate-600 transition-colors",
-                viewMode === "grid" && "bg-white text-blue-600 shadow-xs"
-              )}
-              title="Xem dạng lưới"
-            >
-              <Grid className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => setViewMode("list")}
-              className={cn(
-                "h-8 w-8 rounded-lg flex items-center justify-center text-slate-600 transition-colors",
-                viewMode === "list" && "bg-white text-blue-600 shadow-xs"
-              )}
-              title="Xem dạng danh sách"
-            >
-              <List className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Grid: Sidebar Filters + Listings */}
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
-        {/* Sidebar Filter - Desktop only */}
-        <aside className="hidden lg:block lg:col-span-1 space-y-6">
-          <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-6 sticky top-20">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2 font-bold text-slate-900 text-sm">
-                <SlidersHorizontal className="w-4 h-4 text-blue-600" />
-                <span>Bộ Lọc Tìm Kiếm</span>
-              </div>
-              <button
-                onClick={resetFilters}
-                className="text-xs font-medium text-blue-600 hover:text-blue-700"
-              >
-                Xóa tất cả
-              </button>
-            </div>
-
-            {renderFilterFormContent()}
-          </div>
-        </aside>
-
-        {/* Mobile Slide-Over Filter Drawer */}
-        {isMobileFilterOpen && (
-          <div className="fixed inset-0 z-50 lg:hidden flex justify-end">
-            <div
-              className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity"
-              onClick={() => setIsMobileFilterOpen(false)}
-            />
-            <div className="relative w-full max-w-sm sm:max-w-md bg-white h-full shadow-2xl flex flex-col z-10 animate-in slide-in-from-right duration-200">
-              <div className="flex items-center justify-between p-4 border-b border-slate-200 bg-white">
-                <div className="flex items-center gap-2">
-                  <SlidersHorizontal className="w-4 h-4 text-blue-600" />
-                  <h3 className="font-bold text-sm text-slate-900">Bộ Lọc Tìm Kiếm</h3>
-                  {activeFilterCount > 0 && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700">
-                      {activeFilterCount}
-                    </span>
-                  )}
-                </div>
-                <button
-                  onClick={() => setIsMobileFilterOpen(false)}
-                  className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-500"
-                  aria-label="Đóng bộ lọc"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              <div className="flex-1 overflow-y-auto p-4 space-y-5">
-                {renderFilterFormContent()}
-              </div>
-
-              <div className="p-4 border-t border-slate-200 bg-white flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={resetFilters}
-                  className="flex-1 py-2.5 px-3 rounded-xl border border-slate-200 font-bold text-xs text-slate-700 hover:bg-slate-50"
-                >
-                  Xóa tất cả
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsMobileFilterOpen(false)}
-                  className="flex-1 py-2.5 px-3 rounded-xl bg-blue-600 text-white font-bold text-xs hover:bg-blue-700 shadow-sm"
-                >
-                  {isLoading ? "Đang tải..." : errorMsg ? "Đóng bộ lọc" : `Xem ${totalCount} phòng`}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Listings Result View */}
-        <div className="lg:col-span-3 space-y-6">
-          {/* Real Interactive PostGIS Leaflet Map */}
-          {showMap && !errorMsg && (
-            <div id="listings-map-section" className="scroll-mt-24 animate-in fade-in duration-200">
-              <ListingsInteractiveMap
-                listings={mapResult.items}
-                totalCount={mapResult.totalCount}
-                truncated={mapResult.truncated}
-                isLoading={isLoadingMap}
-                userLocation={userCoords}
-                radiusMeters={userCoords ? radiusMeters : undefined}
-                fitTriggerKey={mapFilterKey}
-                pinsFilterKey={mapResult.filterKey}
-                onBoundsChange={handleMapBoundsChange}
-                onLocateMe={handleNearMe}
+        {/* Top Search Toolbar + Quick Filters + Active Summary */}
+        <section
+          aria-label="Thanh tìm kiếm và lọc nhanh"
+          className="bg-surface p-4 rounded-xl border border-stone-200 shadow-card space-y-3.5"
+        >
+          <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+            <div className="w-full lg:flex-1 lg:max-w-xl">
+              <Input
+                type="text"
+                aria-label="Tìm theo từ khóa, tên đường, tiêu đề tin"
+                placeholder="Tìm theo từ khóa, tên đường, khu vực..."
+                value={keyword}
+                onChange={(e) => {
+                  setKeyword(e.target.value);
+                  setPage(1);
+                }}
+                leftIcon={<Search className="w-4 h-4" aria-hidden="true" />}
+                rightIcon={
+                  keyword ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setKeyword("");
+                        setDebouncedKeyword("");
+                        setPage(1);
+                      }}
+                      aria-label="Xóa từ khóa tìm kiếm"
+                      className="w-7 h-7 rounded-md flex items-center justify-center text-ink-muted hover:text-ink-primary hover:bg-subtle transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600"
+                    >
+                      <X className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  ) : undefined
+                }
               />
             </div>
-          )}
 
-          {/* Quick Filter Chips */}
-          <div className="flex flex-wrap items-center gap-2 pb-1 text-xs">
-            <span className="text-slate-400 font-semibold text-[11px] whitespace-nowrap">Lọc nhanh:</span>
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+              <Button
+                variant={activeFilterCount > 0 ? "primary" : "outline"}
+                size="lg"
+                onClick={() => setIsMobileFilterOpen(true)}
+                leftIcon={<SlidersHorizontal className="w-4 h-4" aria-hidden="true" />}
+                className="lg:hidden flex-1 sm:flex-initial whitespace-nowrap"
+              >
+                <span>
+                  Bộ lọc{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
+                </span>
+              </Button>
+
+              <Button
+                variant={userCoords ? "primary" : "outline"}
+                size="lg"
+                onClick={handleNearMe}
+                aria-pressed={Boolean(userCoords)}
+                leftIcon={<Navigation className="w-4 h-4" aria-hidden="true" />}
+                className="flex-1 sm:flex-initial whitespace-nowrap"
+              >
+                <span className="hidden sm:inline">Tìm phòng gần tôi</span>
+                <span className="sm:hidden">Gần tôi</span>
+              </Button>
+
+              <Button
+                variant={showMap ? "primary" : "outline"}
+                size="lg"
+                onClick={() => {
+                  const next = !showMap;
+                  if (!next) {
+                    setMapViewport(null);
+                  }
+                  setShowMap(next);
+                  if (next) {
+                    setTimeout(() => {
+                      document.getElementById("listings-map-section")?.scrollIntoView({
+                        behavior: "smooth",
+                        block: "start",
+                      });
+                    }, 100);
+                  }
+                }}
+                aria-pressed={showMap}
+                leftIcon={<MapIcon className="w-4 h-4" aria-hidden="true" />}
+                className="flex-1 sm:flex-initial whitespace-nowrap"
+              >
+                <span className="hidden sm:inline">{showMap ? "Ẩn bản đồ" : "Xem trên bản đồ"}</span>
+                <span className="sm:hidden">{showMap ? "Ẩn bản đồ" : "Bản đồ"}</span>
+              </Button>
+            </div>
+          </div>
+
+          {/* Quick Filters Bar */}
+          <div className="flex items-center gap-2 pt-1 min-w-0">
+            <span className="text-xs font-semibold text-ink-muted whitespace-nowrap shrink-0">
+              Lọc nhanh:
+            </span>
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar min-w-0 flex-1 py-0.5">
+
             <button
+              type="button"
+              aria-pressed={priceRange === "under3"}
+              onClick={() => {
+                setPriceRange((prev) => (prev === "under3" ? "all" : "under3"));
+                setPage(1);
+              }}
+              className={cn(
+                "min-h-[36px] px-3 py-1.5 rounded-full text-xs font-medium border transition-colors whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600 focus-visible:ring-offset-1",
+                priceRange === "under3"
+                  ? "bg-primary-600 text-white border-primary-600"
+                  : "bg-surface text-ink-secondary border-stone-200 hover:border-stone-300 hover:bg-subtle"
+              )}
+            >
+              <span>Dưới 3 triệu</span>
+              {priceRange === "under3" && <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={priceRange === "3to5"}
               onClick={() => {
                 setPriceRange((prev) => (prev === "3to5" ? "all" : "3to5"));
                 setPage(1);
               }}
               className={cn(
-                "px-3 py-1.5 rounded-full font-semibold border transition-all whitespace-nowrap flex items-center gap-1.5",
+                "min-h-[36px] px-3 py-1.5 rounded-full text-xs font-medium border transition-colors whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600 focus-visible:ring-offset-1",
                 priceRange === "3to5"
-                  ? "bg-blue-600 text-white border-blue-600 shadow-xs"
-                  : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                  ? "bg-primary-600 text-white border-primary-600"
+                  : "bg-surface text-ink-secondary border-stone-200 hover:border-stone-300 hover:bg-subtle"
               )}
             >
               <span>3 - 5 triệu/tháng</span>
-              {priceRange === "3to5" && <X className="w-3 h-3 text-white/90 shrink-0" />}
+              {priceRange === "3to5" && <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
             </button>
-            {quickAmenityIds.washingMachine && (
-              <button
-                onClick={() => toggleAmenityId(quickAmenityIds.washingMachine!.id)}
-                className={cn(
-                  "px-3 py-1.5 rounded-full font-semibold border transition-all whitespace-nowrap flex items-center gap-1.5",
-                  selectedAmenityIds.includes(quickAmenityIds.washingMachine.id)
-                    ? "bg-blue-600 text-white border-blue-600 shadow-xs"
-                    : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-                )}
-              >
-                <span>{quickAmenityIds.washingMachine.name}</span>
-                {selectedAmenityIds.includes(quickAmenityIds.washingMachine.id) && (
-                  <X className="w-3 h-3 text-white/90 shrink-0" />
-                )}
-              </button>
-            )}
-            {quickAmenityIds.balcony && (
-              <button
-                onClick={() => toggleAmenityId(quickAmenityIds.balcony!.id)}
-                className={cn(
-                  "px-3 py-1.5 rounded-full font-semibold border transition-all whitespace-nowrap flex items-center gap-1.5",
-                  selectedAmenityIds.includes(quickAmenityIds.balcony.id)
-                    ? "bg-blue-600 text-white border-blue-600 shadow-xs"
-                    : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-                )}
-              >
-                <span>{quickAmenityIds.balcony.name}</span>
-                {selectedAmenityIds.includes(quickAmenityIds.balcony.id) && (
-                  <X className="w-3 h-3 text-white/90 shrink-0" />
-                )}
-              </button>
-            )}
-            {quickAmenityIds.pets && (
-              <button
-                onClick={() => toggleAmenityId(quickAmenityIds.pets!.id)}
-                className={cn(
-                  "px-3 py-1.5 rounded-full font-semibold border transition-all whitespace-nowrap flex items-center gap-1.5",
-                  selectedAmenityIds.includes(quickAmenityIds.pets.id)
-                    ? "bg-blue-600 text-white border-blue-600 shadow-xs"
-                    : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-                )}
-              >
-                <span>{quickAmenityIds.pets.name}</span>
-                {selectedAmenityIds.includes(quickAmenityIds.pets.id) && (
-                  <X className="w-3 h-3 text-white/90 shrink-0" />
-                )}
-              </button>
-            )}
+
             <button
+              type="button"
+              aria-pressed={selectedRoomType === "STUDIO"}
+              onClick={() => {
+                setSelectedRoomType((prev) => (prev === "STUDIO" ? "" : "STUDIO"));
+                setPage(1);
+              }}
+              className={cn(
+                "min-h-[36px] px-3 py-1.5 rounded-full text-xs font-medium border transition-colors whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600 focus-visible:ring-offset-1",
+                selectedRoomType === "STUDIO"
+                  ? "bg-primary-600 text-white border-primary-600"
+                  : "bg-surface text-ink-secondary border-stone-200 hover:border-stone-300 hover:bg-subtle"
+              )}
+            >
+              <span>Studio</span>
+              {selectedRoomType === "STUDIO" && (
+                <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={selectedRoomType === "1B1B"}
               onClick={() => {
                 setSelectedRoomType((prev) => (prev === "1B1B" ? "" : "1B1B"));
                 setPage(1);
               }}
               className={cn(
-                "px-3 py-1.5 rounded-full font-semibold border transition-all whitespace-nowrap flex items-center gap-1.5",
+                "min-h-[36px] px-3 py-1.5 rounded-full text-xs font-medium border transition-colors whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600 focus-visible:ring-offset-1",
                 selectedRoomType === "1B1B"
-                  ? "bg-blue-600 text-white border-blue-600 shadow-xs"
-                  : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                  ? "bg-primary-600 text-white border-primary-600"
+                  : "bg-surface text-ink-secondary border-stone-200 hover:border-stone-300 hover:bg-subtle"
               )}
             >
               <span>Căn hộ 1B1B</span>
-              {selectedRoomType === "1B1B" && <X className="w-3 h-3 text-white/90 shrink-0" />}
+              {selectedRoomType === "1B1B" && (
+                <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              )}
             </button>
+
+            {quickAmenityIds.washingMachine && (
+              <button
+                type="button"
+                aria-pressed={selectedAmenityIds.includes(quickAmenityIds.washingMachine.id)}
+                onClick={() => toggleAmenityId(quickAmenityIds.washingMachine!.id)}
+                className={cn(
+                  "min-h-[36px] px-3 py-1.5 rounded-full text-xs font-medium border transition-colors whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600 focus-visible:ring-offset-1",
+                  selectedAmenityIds.includes(quickAmenityIds.washingMachine.id)
+                    ? "bg-primary-600 text-white border-primary-600"
+                    : "bg-surface text-ink-secondary border-stone-200 hover:border-stone-300 hover:bg-subtle"
+                )}
+              >
+                <span>{quickAmenityIds.washingMachine.name}</span>
+                {selectedAmenityIds.includes(quickAmenityIds.washingMachine.id) && (
+                  <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                )}
+              </button>
+            )}
+
+            {quickAmenityIds.balcony && (
+              <button
+                type="button"
+                aria-pressed={selectedAmenityIds.includes(quickAmenityIds.balcony.id)}
+                onClick={() => toggleAmenityId(quickAmenityIds.balcony!.id)}
+                className={cn(
+                  "min-h-[36px] px-3 py-1.5 rounded-full text-xs font-medium border transition-colors whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600 focus-visible:ring-offset-1",
+                  selectedAmenityIds.includes(quickAmenityIds.balcony.id)
+                    ? "bg-primary-600 text-white border-primary-600"
+                    : "bg-surface text-ink-secondary border-stone-200 hover:border-stone-300 hover:bg-subtle"
+                )}
+              >
+                <span>{quickAmenityIds.balcony.name}</span>
+                {selectedAmenityIds.includes(quickAmenityIds.balcony.id) && (
+                  <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                )}
+              </button>
+            )}
+
+            {quickAmenityIds.pets && (
+              <button
+                type="button"
+                aria-pressed={selectedAmenityIds.includes(quickAmenityIds.pets.id)}
+                onClick={() => toggleAmenityId(quickAmenityIds.pets!.id)}
+                className={cn(
+                  "min-h-[36px] px-3 py-1.5 rounded-full text-xs font-medium border transition-colors whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600 focus-visible:ring-offset-1",
+                  selectedAmenityIds.includes(quickAmenityIds.pets.id)
+                    ? "bg-primary-600 text-white border-primary-600"
+                    : "bg-surface text-ink-secondary border-stone-200 hover:border-stone-300 hover:bg-subtle"
+                )}
+              >
+                <span>{quickAmenityIds.pets.name}</span>
+                {selectedAmenityIds.includes(quickAmenityIds.pets.id) && (
+                  <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                )}
+              </button>
+            )}
+            </div>
           </div>
 
-          {/* Results Summary */}
-          <div className="flex items-center justify-between flex-wrap gap-4 pb-2">
-            <div>
-              <p className="text-sm font-bold text-slate-800">
-                {isLoading ? "Đang tìm phòng phù hợp..." : errorMsg ? "Chưa tải được kết quả" : <>Tìm thấy <span className="text-blue-600 font-black">{totalCount}</span> phòng phù hợp</>}
-              </p>
-              {selectedAmenityIds.length > 0 && (
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Lọc theo:{" "}
-                  {selectedAmenityIds
-                    .map((id) => catalogAmenities.find((a) => a.id === id)?.name)
-                    .filter(Boolean)
-                    .join(", ")}
-                </p>
-              )}
-            </div>
-          </div>
-
-          {/* Listings List */}
-          {isLoading ? (
-            <div className="bg-white rounded-2xl border border-slate-200/80 p-6 sm:p-12 text-center space-y-3">
-              <Loader2 className="w-8 h-8 animate-spin text-blue-600 mx-auto" />
-              <p className="text-xs font-medium text-slate-500">Đang tải danh sách phòng từ máy chủ...</p>
-            </div>
-          ) : errorMsg ? (
-            <div className="bg-rose-50 rounded-2xl border border-rose-200 p-6 sm:p-10 text-center space-y-3">
-              <p className="text-sm font-bold text-rose-700">{errorMsg}</p>
-              <button
-                onClick={resetFilters}
-                className="px-4 py-2 bg-rose-600 text-white rounded-xl text-xs font-bold hover:bg-rose-700 transition-colors"
-              >
-                Đặt lại bộ lọc
-              </button>
-            </div>
-          ) : listings.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200/80 p-6 sm:p-12 text-center space-y-3">
-              <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mx-auto text-slate-400">
-                <Search className="w-6 h-6" />
-              </div>
-              <h3 className="font-bold text-slate-800 text-base">Không tìm thấy phòng nào</h3>
-              <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                Không có tin đăng nào phù hợp với các tiêu chí lọc hiện tại. Hãy thử bỏ chọn một số
-                tiện ích hoặc mở rộng khoảng giá.
-              </p>
-              <button
-                onClick={resetFilters}
-                className="px-4 py-2 bg-blue-50 text-blue-600 rounded-xl text-xs font-bold hover:bg-blue-100 transition-colors"
-              >
-                Đặt lại bộ lọc
-              </button>
-            </div>
-          ) : (
-            <div
-              className={cn(
-                "grid gap-6",
-                viewMode === "grid" ? "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3" : "grid-cols-1"
-              )}
-            >
-              {listings.map((listing) => (
-                <ListingCard
-                  key={listing.id}
-                  listing={listing}
-                  variant={viewMode}
-                  isFavorite={savedIds.has(listing.id)}
-                />
-              ))}
-            </div>
-          )}
-
-          {/* Server-side Pagination Controls */}
-          {!isLoading && !errorMsg && totalPages > 1 && (
-            <div className="flex flex-wrap items-center justify-center gap-2 pt-6">
-              <button
-                disabled={page === 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold disabled:opacity-40 hover:bg-slate-50"
-              >
-                Trước
-              </button>
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
+          {/* Active Filter Summary Chips */}
+          {activeFilterChips.length > 0 && (
+            <div className="pt-3 border-t border-stone-200 flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-ink-muted">Đang áp dụng:</span>
+              {activeFilterChips.map((chip) => (
                 <button
-                  key={p}
-                  onClick={() => setPage(p)}
-                  className={cn(
-                    "w-8 h-8 rounded-lg text-xs font-bold transition-colors",
-                    page === p ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100"
-                  )}
+                  key={chip.key}
+                  type="button"
+                  onClick={chip.onRemove}
+                  aria-label={`Bỏ lọc ${chip.label}`}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-primary-50 border border-primary-100 text-primary-800 hover:bg-primary-100 px-3 py-1 text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600"
                 >
-                  {p}
+                  <span>{chip.label}</span>
+                  <X className="w-3.5 h-3.5 text-primary-700 shrink-0" aria-hidden="true" />
                 </button>
               ))}
               <button
-                disabled={page === totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold disabled:opacity-40 hover:bg-slate-50"
+                type="button"
+                onClick={resetFilters}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold text-accent-600 hover:text-accent-700 hover:bg-accent-50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-600"
               >
-                Sau
+                <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                <span>Xóa tất cả</span>
               </button>
             </div>
           )}
+        </section>
+
+        {/* Main Two-Column Grid */}
+        <div className="flex flex-col lg:flex-row items-start gap-6 lg:gap-8">
+          {/* Desktop Sticky Sidebar Filter */}
+          <aside className="hidden lg:block w-[280px] shrink-0 bg-surface p-5 rounded-xl border border-stone-200 shadow-card sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto">
+            <ListingsFilterPanel idPrefix="desktop" {...filterPanelSharedProps} />
+          </aside>
+
+          {/* Accessible Mobile Filter Drawer */}
+          {isMobileFilterOpen && (
+            <div className="fixed inset-0 z-50 lg:hidden flex justify-end">
+              <div
+                className="fixed inset-0 bg-stone-900/50 animate-hm-fade-in"
+                onClick={() => setIsMobileFilterOpen(false)}
+                aria-hidden="true"
+              />
+              <div
+                ref={mobileFilterRef}
+                role="dialog"
+                tabIndex={-1}
+                aria-modal="true"
+                aria-labelledby="mobile-filter-title"
+                className="relative w-full max-w-sm sm:max-w-md bg-surface h-full shadow-modal flex flex-col z-10 animate-hm-slide-up focus:outline-none"
+              >
+                <div className="flex items-center justify-between px-4 py-3.5 border-b border-stone-200 bg-surface">
+                  <div className="flex items-center gap-2">
+                    <SlidersHorizontal className="w-4 h-4 text-primary-600" aria-hidden="true" />
+                    <h2 id="mobile-filter-title" className="font-heading font-bold text-base text-ink-primary">
+                      Bộ lọc tìm kiếm
+                    </h2>
+                    {activeFilterCount > 0 && (
+                      <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-xs font-semibold bg-primary-50 border border-primary-100 text-primary-700 tabular-nums">
+                        {activeFilterCount}
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsMobileFilterOpen(false)}
+                    className="w-11 h-11 rounded-lg hover:bg-subtle text-ink-secondary flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600"
+                    aria-label="Đóng bộ lọc"
+                  >
+                    <X className="w-5 h-5" aria-hidden="true" />
+                  </button>
+                </div>
+
+                <div className="flex-1 overflow-y-auto overscroll-contain p-4">
+                  <ListingsFilterPanel
+                    idPrefix="mobile"
+                    showHeader={false}
+                    {...filterPanelSharedProps}
+                  />
+                </div>
+
+                <div className="p-4 border-t border-stone-200 bg-surface flex items-center gap-3">
+                  <Button variant="outline" size="lg" fullWidth onClick={resetFilters}>
+                    Xóa lọc
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="lg"
+                    fullWidth
+                    onClick={() => setIsMobileFilterOpen(false)}
+                  >
+                    {isLoading
+                      ? "Đang tải..."
+                      : errorMsg
+                      ? "Xem trạng thái"
+                      : `Xem ${totalCount} phòng`}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Listings Results Column */}
+          <div className="w-full flex-1 min-w-0 space-y-5">
+            {/* Real Interactive PostGIS Leaflet Map */}
+            {showMap && (
+              <div id="listings-map-section" className="scroll-mt-24 animate-hm-fade-in">
+                <DynamicListingsInteractiveMap
+                  listings={mapResult.items}
+                  totalCount={mapResult.totalCount}
+                  truncated={mapResult.truncated}
+                  isLoading={isLoadingMap}
+                  userLocation={userCoords}
+                  radiusMeters={userCoords ? radiusMeters : undefined}
+                  fitTriggerKey={mapFilterKey}
+                  pinsFilterKey={mapResult.filterKey}
+                  onBoundsChange={handleMapBoundsChange}
+                  onLocateMe={handleNearMe}
+                />
+              </div>
+            )}
+
+            {/* Results Summary Toolbar */}
+            <div className="bg-surface border border-stone-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <p aria-live="polite" className="text-sm font-medium text-ink-secondary">
+                {isLoading ? (
+                  "Đang tìm phòng phù hợp..."
+                ) : errorMsg ? (
+                  "Không thể tải danh sách kết quả"
+                ) : (
+                  <>
+                    Tìm thấy{" "}
+                    <span className="font-heading font-bold text-primary-700 tabular-nums">
+                      {totalCount}
+                    </span>{" "}
+                    phòng phù hợp
+                  </>
+                )}
+              </p>
+
+              {/* Grid / List View Mode Switcher */}
+              <div
+                role="group"
+                aria-label="Chế độ hiển thị danh sách"
+                className="hidden sm:inline-flex items-center border border-stone-200 rounded-lg p-1 bg-subtle gap-1 shrink-0"
+              >
+                <button
+                  type="button"
+                  onClick={() => setViewMode("grid")}
+                  aria-label="Xem dạng lưới"
+                  aria-pressed={viewMode === "grid"}
+                  title="Xem dạng lưới"
+                  className={cn(
+                    "w-9 h-9 rounded-md flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600",
+                    viewMode === "grid"
+                      ? "bg-surface text-primary-700 shadow-card"
+                      : "text-ink-muted hover:text-ink-primary"
+                  )}
+                >
+                  <Grid className="w-4 h-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("list")}
+                  aria-label="Xem dạng danh sách"
+                  aria-pressed={viewMode === "list"}
+                  title="Xem dạng danh sách"
+                  className={cn(
+                    "w-9 h-9 rounded-md flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600",
+                    viewMode === "list"
+                      ? "bg-surface text-primary-700 shadow-card"
+                      : "text-ink-muted hover:text-ink-primary"
+                  )}
+                >
+                  <List className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            {/* Standardized Loading / Error / Empty / Data States */}
+            {isLoading ? (
+              <div
+                className={cn(
+                  "grid gap-5",
+                  viewMode === "grid" ? "grid-cols-1 md:grid-cols-2 xl:grid-cols-3" : "grid-cols-1"
+                )}
+              >
+                {Array.from({ length: 6 }, (_, index) => (
+                  <CardSkeleton key={index} />
+                ))}
+              </div>
+            ) : errorMsg ? (
+              <ErrorState
+                title="Không thể tải danh sách phòng"
+                message={errorMsg}
+                onRetry={() => setRetryNonce((n) => n + 1)}
+                action={
+                  activeFilterCount > 0 || keyword.trim() ? (
+                    <Button variant="outline" size="md" onClick={resetFilters}>
+                      Đặt lại bộ lọc
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ) : listings.length === 0 ? (
+              <EmptyState
+                icon={<Search className="w-6 h-6" aria-hidden="true" />}
+                title="Không tìm thấy phòng phù hợp"
+                description="Không có tin đăng nào khớp với tiêu chí lọc hiện tại. Hãy thử mở rộng khoảng giá, bỏ bớt tiện ích hoặc tìm ở khu vực khác."
+                action={
+                  <Button variant="primary" size="md" onClick={resetFilters}>
+                    Đặt lại bộ lọc
+                  </Button>
+                }
+              />
+            ) : (
+              <div
+                className={cn(
+                  "grid gap-5",
+                  viewMode === "grid" ? "grid-cols-1 md:grid-cols-2 xl:grid-cols-3" : "grid-cols-1"
+                )}
+              >
+                {listings.map((listing) => (
+                  <ListingCard
+                    key={listing.id}
+                    listing={listing}
+                    variant={viewMode}
+                    isFavorite={savedIds.has(listing.id)}
+                  />
+                ))}
+              </div>
+            )}
+
+            {/* Accessible Server-side Pagination */}
+            {!isLoading && !errorMsg && totalPages > 1 && (
+              <nav
+                aria-label="Phân trang kết quả"
+                className="flex flex-wrap items-center justify-center gap-1.5 pt-4"
+              >
+                <button
+                  type="button"
+                  disabled={page === 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  aria-label="Trang trước"
+                  className="min-w-[40px] h-10 px-3 rounded-lg border border-stone-200 bg-surface text-xs font-semibold text-ink-secondary hover:bg-subtle disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600"
+                >
+                  Trước
+                </button>
+                {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => {
+                  const isCurrent = page === p;
+                  return (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setPage(p)}
+                      aria-label={`Trang ${p}`}
+                      aria-current={isCurrent ? "page" : undefined}
+                      className={cn(
+                        "min-w-[40px] h-10 px-3 rounded-lg text-sm font-semibold tabular-nums transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600",
+                        isCurrent
+                          ? "bg-primary-600 text-white shadow-card"
+                          : "bg-surface border border-stone-200 text-ink-secondary hover:bg-subtle"
+                      )}
+                    >
+                      {p}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  disabled={page === totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  aria-label="Trang sau"
+                  className="min-w-[40px] h-10 px-3 rounded-lg border border-stone-200 bg-surface text-xs font-semibold text-ink-secondary hover:bg-subtle disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600"
+                >
+                  Sau
+                </button>
+              </nav>
+            )}
+          </div>
         </div>
       </div>
+    </div>
+  );
+}
 
+function ListingsSuspenseFallback() {
+  return (
+    <div className="bg-canvas min-h-screen w-full flex-1">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+        <div className="space-y-2">
+          <h1 className="font-heading text-2xl sm:text-3xl font-bold text-ink-primary tracking-tight">
+            Tìm phòng trọ &amp; căn hộ cho thuê
+          </h1>
+          <Skeleton className="h-4 w-96 max-w-full" />
+        </div>
+        <Skeleton className="h-24 w-full" rounded="lg" />
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+          {Array.from({ length: 6 }, (_, index) => (
+            <CardSkeleton key={index} />
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
 
 export default function ListingsPage() {
   return (
-    <Suspense fallback={<div className="p-12 text-center text-xs text-slate-500">Đang tải danh sách phòng...</div>}>
+    <Suspense fallback={<ListingsSuspenseFallback />}>
       <ListingsContent />
     </Suspense>
   );

@@ -14,31 +14,34 @@ flowchart TD
     end
 
     subgraph CI [GitHub Actions CI (.github/workflows/ci.yml)]
-        TriggerCI["Trigger on push & PR to dev, main"]
-        JobBackend["Job: Backend (.NET 10)\nRestore, Build, Unit & Integration Tests"]
-        JobFrontend["Job: Frontend (Next.js 15)\nInstall deps, Lint & Type-check, Next Build"]
-        JobCompose["Job: Compose Validation\ndocker compose config"]
+        TriggerCI["Trigger on push (main, dev, feature/**) & PR (main, dev)"]
+        JobBackend["Job 1: Backend (.NET 10)\nRestore, Build, Unit & Integration Tests"]
+        JobFrontend["Job 2: Frontend (Next.js 15)\nnpm ci, tsc --noEmit, npm audit, npm run build"]
+        JobCompose["Job 3: Compose Validation\ncompose.yaml & compose.prod.yaml"]
+        JobDocker["Job 4: Docker Images Build Check\nVerify Backend & Frontend Dockerfiles"]
         TriggerCI --> JobBackend
         TriggerCI --> JobFrontend
         TriggerCI --> JobCompose
+        TriggerCI --> JobDocker
     end
 
     subgraph BranchProtection [GitHub Branch Protection Rules]
-        GateCheck{"Tất cả 3 jobs CI Pass?"}
+        GateCheck{"Tất cả 4 jobs CI Pass?"}
         JobBackend --> GateCheck
         JobFrontend --> GateCheck
         JobCompose --> GateCheck
+        JobDocker --> GateCheck
         GateCheck -->|❌ FAIL| BlockMerge["Khóa nút Merge PR (Chặn code lỗi)"]
         GateCheck -->|✅ PASS| AllowMerge["Cho phép Merge PR"]
     end
 
     subgraph CD [GitHub Actions CD (.github/workflows/cd.yml)]
-        TriggerCD["Trigger on push/merge to main"] --> BuildImages["Build Backend & Frontend Docker Images"]
-        BuildImages --> PushGHCR["Push Images lên GitHub Container Registry\nghcr.io/<owner>/homematch/backend:latest\nghcr.io/<owner>/homematch/frontend:latest"]
+        TriggerCD["Trigger: push main / tag v*.*.* / manual"] --> BuildImages["Build, Push GHCR & Trivy Scan"]
+        BuildImages --> PushGHCR["ghcr.io/<owner>/homematch/{backend,frontend}"]
     end
 
     subgraph ProductionDeployment [Môi Trường Triển Khai (VPS / Server)]
-        PushGHCR --> PullDeploy["docker compose pull && docker compose up -d"]
+        PushGHCR --> PullDeploy["SSH: git pull main & ./infrastructure/scripts/deploy.sh\n(compose.yaml + compose.prod.yaml + auto-rollback)"]
     end
 
     Main --> TriggerCD
@@ -62,9 +65,9 @@ flowchart TD
   2. **`frontend-ci` (`Frontend (Next.js 15) Build & Lint`):**
      - Setup môi trường Node.js 22 với npm cache.
      - Cài đặt dependencies nghiêm ngặt theo lockfile: `npm ci`.
-     - Kiểm tra TypeScript: `npx tsc --noEmit`, kiểm tra `npm audit --audit-level=high` (tham khảo), và build production Next.js 15: `npm run build`.
+     - Kiểm tra TypeScript: `npx tsc --noEmit`, kiểm tra `npm audit --audit-level=high` (`continue-on-error: true`, mang tính tham khảo), và build production Next.js 15: `npm run build` *(lưu ý: workflow hiện tại chưa gọi `npm run lint`)*.
   3. **`docker-compose-validate` (`Validate Docker Compose`):**
-     - Kiểm tra cú pháp cho cả [`compose.yaml`](file:///c:/Users/dotru/Documents/HomeMatch/compose.yaml) (dev/local) và [`compose.prod.yaml`](file:///c:/Users/dotru/Documents/HomeMatch/compose.prod.yaml) (production override).
+     - Kiểm tra cú pháp cho cả [`compose.yaml`](../../compose.yaml) (dev/local) và [`compose.prod.yaml`](../../compose.prod.yaml) (production override).
   4. **`docker-build-check` (`Docker Images Build Check`):**
      - Chạy build thử cả `backend/Dockerfile` và `frontend/Dockerfile` (`push: false`, có Buildx GHA cache tách riêng `scope=backend` / `scope=frontend`) để phát hiện lỗi Dockerfile ngay trên PR trước khi merge vào `main`.
 
@@ -78,12 +81,13 @@ flowchart TD
   - Đóng gói 2 images và gắn tag `latest`, `sha-<7 ký tự>` và semver (`v*.*.*`):
     - `ghcr.io/<tên-tài-khoản>/homematch/backend`
     - `ghcr.io/<tên-tài-khoản>/homematch/frontend`
-  - Quét lỗ hổng container image bằng **Trivy** (`CRITICAL,HIGH`, bỏ qua lỗ hổng chưa có bản vá).
+  - Quét lỗ hổng container image bằng **Trivy** (`CRITICAL,HIGH`, bỏ qua lỗ hổng chưa có bản vá, chạy với `--exit-code 0` nên chỉ báo cáo kết quả, không chặn bước deploy).
 - **Job 2 — `deploy` (Tự động triển khai lên VPS + Healthcheck + Auto-Rollback):**
   - Tự động SSH vào VPS khi đã cấu hình đủ GitHub Secrets (`VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`). Nếu chưa cấu hình secrets, job sẽ tự bỏ qua an toàn kèm hướng dẫn chạy tay.
-  - Chạy [`infrastructure/scripts/deploy.sh`](file:///c:/Users/dotru/Documents/HomeMatch/infrastructure/scripts/deploy.sh) với đúng `IMAGE_TAG=sha-...`:
+  - Tự đăng nhập GHCR nếu có `GHCR_TOKEN` (dùng `secrets.GHCR_READ_TOKEN` hoặc fallback sang `secrets.GITHUB_TOKEN`) và đồng bộ nhánh `main` (`git fetch/checkout/pull --ff-only origin main`) nếu thư mục có `.git`.
+  - Chạy [`infrastructure/scripts/deploy.sh`](../../infrastructure/scripts/deploy.sh) với đúng `IMAGE_TAG=sha-...`:
     1. Lưu lại Image ID đang chạy trước đó để phục vụ rollback.
-    2. Tự động sao lưu database qua [`infrastructure/scripts/backup.sh`](file:///c:/Users/dotru/Documents/HomeMatch/infrastructure/scripts/backup.sh).
+    2. Tự động sao lưu database qua [`infrastructure/scripts/backup.sh`](../../infrastructure/scripts/backup.sh).
     3. Kéo image đã build sẵn từ GHCR và khởi động lại bằng `compose.yaml` + `compose.prod.yaml` với `--no-build` (không build lại trên VPS).
     4. Kiểm tra `/health` của backend; nếu thất bại sẽ tự động **rollback** về Image ID trước đó.
 
@@ -118,10 +122,11 @@ Theo yêu cầu môn học/dự án về Container Registry:
     - Tích chọn *Require approvals* (đặt số lượng: 1).
   - ✅ **Require status checks to pass before merging:**
     - Tích chọn *Require branches to be up to date before merging*.
-    - Tại ô tìm kiếm status checks, tìm và tích chọn cả 3 checks:
+    - Tại ô tìm kiếm status checks, tìm và tích chọn đủ 4 checks:
       - `Backend (.NET 10) Build & Tests`
       - `Frontend (Next.js 15) Build & Lint`
       - `Validate Docker Compose`
+      - `Docker Images Build Check`
   - ✅ **Do not allow bypassing the above settings:** Áp dụng luật này cho toàn bộ thành viên (kể cả Admin / Repo Owner).
 - Nhấn **Create** (hoặc **Save changes**).
 

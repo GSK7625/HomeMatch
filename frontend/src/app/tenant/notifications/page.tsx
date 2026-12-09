@@ -6,6 +6,9 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/features/auth/AuthContext";
 import { getStoredToken, notificationsApi } from "@/lib/api-client";
 import { NotificationDto } from "@/types";
+import { Badge } from "@/components/Badge";
+import { Button } from "@/components/Button";
+import { EmptyState, Skeleton } from "@/components/FeedbackStates";
 import { useToast } from "@/components/Toast";
 import {
   Bell,
@@ -14,7 +17,6 @@ import {
   CheckCheck,
   Check,
   ArrowRight,
-  RefreshCw,
   Sparkles,
   Home,
 } from "lucide-react";
@@ -32,31 +34,31 @@ function getNotificationMeta(type: string) {
     return {
       icon: Calendar,
       badgeText: "Lịch xem phòng",
-      iconWrapClass: "bg-blue-50 text-blue-600",
-      badgeClass: "bg-blue-50 text-blue-700 border-blue-200",
+      iconWrapClass: "bg-primary-50 text-primary-600",
+      badgeVariant: "primary" as const,
     };
   }
   if (upper.includes("MESSAGE")) {
     return {
       icon: MessageSquare,
       badgeText: "Tin nhắn mới",
-      iconWrapClass: "bg-emerald-50 text-emerald-600",
-      badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
+      iconWrapClass: "bg-emerald-50 text-emerald-700",
+      badgeVariant: "success" as const,
     };
   }
   if (upper.includes("LISTING")) {
     return {
       icon: Home,
       badgeText: "Tin phòng trọ",
-      iconWrapClass: "bg-amber-50 text-amber-600",
-      badgeClass: "bg-amber-50 text-amber-700 border-amber-200",
+      iconWrapClass: "bg-amber-50 text-amber-700",
+      badgeVariant: "warning" as const,
     };
   }
   return {
     icon: Sparkles,
     badgeText: "Hệ thống",
-    iconWrapClass: "bg-purple-50 text-purple-600",
-    badgeClass: "bg-purple-50 text-purple-700 border-purple-200",
+    iconWrapClass: "bg-subtle text-ink-secondary",
+    badgeVariant: "neutral" as const,
   };
 }
 
@@ -178,17 +180,17 @@ export default function TenantNotificationsPage() {
   if (!user) {
     return (
       <div className="max-w-md mx-auto px-4 py-20 text-center space-y-4">
-        <div className="w-16 h-16 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto shadow-xs">
-          <Bell className="w-8 h-8" />
+        <div className="w-16 h-16 rounded-2xl bg-primary-50 text-primary-600 border border-primary-100 flex items-center justify-center mx-auto shadow-card">
+          <Bell className="w-8 h-8" aria-hidden="true" />
         </div>
-        <h2 className="text-xl font-black text-slate-900">Trung Tâm Thông Báo</h2>
-        <p className="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
-          Vui lòng đăng nhập để xem thông báo xác nhận lịch hẹn xem phòng và tin nhắn từ chủ nhà.
+        <h1 className="font-heading text-2xl font-bold text-ink-primary">Trung Tâm Thông Báo</h1>
+        <p className="text-sm text-ink-muted max-w-sm mx-auto leading-relaxed">
+          Vui lòng đăng nhập để xem thông báo xác nhận lịch hẹn xem phòng, tin nhắn và cập nhật tài khoản.
         </p>
         <div className="pt-2">
           <Link
             href="/auth/login?redirect=/tenant/notifications"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 text-white font-bold text-xs hover:bg-blue-700 shadow-md shadow-blue-500/20 transition-all"
+            className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-semibold text-sm shadow-card transition-colors"
           >
             <span>Đăng nhập ngay</span>
           </Link>
@@ -200,40 +202,32 @@ export default function TenantNotificationsPage() {
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 w-full flex-1 space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-200">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-stone-200">
         <div>
-          <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight flex flex-wrap items-center gap-2 sm:gap-2.5">
+          <h1 className="font-heading text-xl sm:text-2xl font-black text-ink-primary tracking-tight flex flex-wrap items-center gap-2 sm:gap-2.5">
             <span>Trung Tâm Thông Báo</span>
             {unreadCount > 0 && (
-              <span className="px-2.5 py-0.5 rounded-full bg-rose-500 text-white text-xs font-black">
+              <span className="px-2.5 py-0.5 rounded-full bg-rose-600 text-white text-xs font-black tabular-nums">
                 {unreadCount} chưa đọc
               </span>
             )}
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Cập nhật tức thời mọi phản hồi lịch xem phòng, tin nhắn từ chủ trọ và cảnh báo tài khoản.
+          <p className="text-xs text-ink-muted mt-1">
+            Cập nhật tức thời lịch hẹn xem phòng, tin nhắn trao đổi và cảnh báo tài khoản.
           </p>
         </div>
 
         <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={loadNotifications}
-            className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:text-blue-600 hover:bg-slate-50 transition-colors"
-            title="Làm mới thông báo"
-          >
-            <RefreshCw className={cn("w-4 h-4", isLoading && "animate-spin")} />
-          </button>
-
-          <button
-            type="button"
-            disabled={unreadCount === 0 || markingAll}
+          <Button
+            variant="primary"
+            size="sm"
+            loading={markingAll}
+            disabled={unreadCount === 0}
             onClick={handleMarkAllAsRead}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition-all disabled:opacity-50"
+            leftIcon={<CheckCheck className="w-4 h-4" />}
           >
-            <CheckCheck className="w-4 h-4" />
-            <span>{markingAll ? "Đang xử lý..." : "Đánh dấu tất cả đã đọc"}</span>
-          </button>
+            {markingAll ? "Đang xử lý..." : "Đánh dấu tất cả đã đọc"}
+          </Button>
         </div>
       </div>
 
@@ -250,10 +244,10 @@ export default function TenantNotificationsPage() {
               type="button"
               onClick={() => setFilter(tab.key as "ALL" | "UNREAD" | "READ")}
               className={cn(
-                "px-3.5 py-2 rounded-xl text-xs font-bold border transition-all",
+                "px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer",
                 filter === tab.key
-                  ? "bg-blue-600 text-white border-blue-600 shadow-xs"
-                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                  ? "bg-primary-600 text-white border-primary-600 shadow-card"
+                  : "bg-surface text-ink-secondary border-stone-200 hover:bg-subtle"
               )}
             >
               {tab.label}
@@ -262,11 +256,23 @@ export default function TenantNotificationsPage() {
         </div>
 
         <Link
-          href="/tenant/dashboard"
-          className="text-xs font-bold text-blue-600 hover:text-blue-700 flex items-center gap-1"
+          href={
+            role === "Admin"
+              ? "/admin/dashboard"
+              : role === "Landlord"
+              ? "/landlord/dashboard"
+              : "/tenant/dashboard"
+          }
+          className="text-xs font-bold text-primary-700 hover:text-primary-800 flex items-center gap-1"
         >
-          <span>Về Dashboard người thuê</span>
-          <ArrowRight className="w-3.5 h-3.5" />
+          <span>
+            {role === "Admin"
+              ? "Về Dashboard quản trị"
+              : role === "Landlord"
+              ? "Về Dashboard chủ nhà"
+              : "Về Dashboard người thuê"}
+          </span>
+          <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
         </Link>
       </div>
 
@@ -276,25 +282,19 @@ export default function TenantNotificationsPage() {
           {[1, 2, 3].map((s) => (
             <div
               key={s}
-              className="bg-white rounded-2xl border border-slate-200 p-5 animate-pulse space-y-2"
+              className="bg-surface rounded-2xl border border-stone-200 p-5 space-y-2.5"
             >
-              <div className="h-4 bg-slate-100 rounded w-1/4" />
-              <div className="h-4 bg-slate-100 rounded w-3/4" />
+              <Skeleton className="h-4 w-1/4" />
+              <Skeleton className="h-4 w-3/4" />
             </div>
           ))}
         </div>
       ) : notifications.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-6 sm:p-14 text-center space-y-3">
-          <div className="w-14 h-14 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
-            <Bell className="w-7 h-7" />
-          </div>
-          <h3 className="text-base font-bold text-slate-800">
-            Không có thông báo nào trong mục này
-          </h3>
-          <p className="text-xs text-slate-500 max-w-sm mx-auto">
-            Khi bạn đặt lịch xem phòng hoặc nhắn tin với chủ nhà, mọi thông báo mới sẽ xuất hiện tại đây.
-          </p>
-        </div>
+        <EmptyState
+          icon={<Bell className="w-6 h-6" aria-hidden="true" />}
+          title="Không có thông báo nào trong mục này"
+          description="Khi bạn đặt lịch xem phòng hoặc nhắn tin với chủ nhà, mọi thông báo mới sẽ xuất hiện tại đây."
+        />
       ) : (
         <div className="space-y-3">
           {notifications.map((item) => {
@@ -307,8 +307,8 @@ export default function TenantNotificationsPage() {
                 className={cn(
                   "rounded-2xl border p-4 sm:p-5 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4",
                   item.isRead
-                    ? "bg-white border-slate-200/80"
-                    : "bg-blue-50/40 border-blue-200 shadow-xs"
+                    ? "bg-surface border-stone-200"
+                    : "bg-primary-50/40 border-primary-200 shadow-card"
                 )}
               >
                 <div className="flex items-start gap-3.5 min-w-0">
@@ -323,20 +323,13 @@ export default function TenantNotificationsPage() {
 
                   <div className="space-y-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span
-                        className={cn(
-                          "px-2.5 py-0.5 rounded-full text-[10px] font-bold border",
-                          meta.badgeClass
-                        )}
-                      >
-                        {meta.badgeText}
-                      </span>
-                      <span className="text-[11px] text-slate-400">
+                      <Badge variant={meta.badgeVariant}>{meta.badgeText}</Badge>
+                      <span className="text-xs text-ink-muted">
                         {new Date(item.createdAt).toLocaleString("vi-VN")}
                       </span>
                       {!item.isRead && (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-black text-blue-600">
-                          <span className="w-2 h-2 rounded-full bg-blue-600" />
+                        <span className="inline-flex items-center gap-1 text-xs font-black text-primary-700">
+                          <span className="w-2 h-2 rounded-full bg-primary-600" />
                           MỚI
                         </span>
                       )}
@@ -346,14 +339,14 @@ export default function TenantNotificationsPage() {
                       className={cn(
                         "text-sm",
                         item.isRead
-                          ? "font-bold text-slate-800"
-                          : "font-black text-slate-900"
+                          ? "font-bold text-ink-primary"
+                          : "font-black text-ink-primary"
                       )}
                     >
                       {item.title}
                     </h3>
 
-                    <p className="text-xs text-slate-600 leading-relaxed">
+                    <p className="text-xs text-ink-secondary leading-relaxed">
                       {item.content}
                     </p>
                   </div>
@@ -361,24 +354,24 @@ export default function TenantNotificationsPage() {
 
                 <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
                   {!item.isRead && (
-                    <button
-                      type="button"
+                    <Button
+                      variant="outline"
+                      size="sm"
                       onClick={() => handleMarkAsRead(item)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors"
+                      leftIcon={<Check className="w-3.5 h-3.5 text-emerald-700" />}
                     >
-                      <Check className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Đã đọc</span>
-                    </button>
+                      Đã đọc
+                    </Button>
                   )}
 
-                  <button
-                    type="button"
+                  <Button
+                    variant="primary"
+                    size="sm"
                     onClick={() => handleOpenNotificationTarget(item)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors"
+                    rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
                   >
-                    <span>Mở chi tiết</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
+                    Mở chi tiết
+                  </Button>
                 </div>
               </div>
             );

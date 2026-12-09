@@ -20,6 +20,27 @@ internal sealed class NotificationRepository : INotificationRepository
             .FirstOrDefaultAsync(n => n.Id == id, cancellationToken);
     }
 
+    public async Task<Notification?> FindRecentUnreadAsync(
+        long userId,
+        string type,
+        string? referenceType,
+        long? referenceId,
+        DateTimeOffset sinceUtc,
+        CancellationToken cancellationToken = default)
+    {
+        return await _dbContext.Notifications
+            .Where(n =>
+                n.UserId == userId &&
+                !n.IsRead &&
+                n.Type == type &&
+                n.ReferenceType == referenceType &&
+                n.ReferenceId == referenceId &&
+                n.CreatedAt >= sinceUtc)
+            .OrderByDescending(n => n.CreatedAt)
+            .ThenByDescending(n => n.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
     public async Task<(IReadOnlyList<Notification> Items, int TotalCount, int UnreadCount)> GetPagedByUserAsync(
         long userId,
         bool? isRead,

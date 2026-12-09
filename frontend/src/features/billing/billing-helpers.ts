@@ -16,55 +16,72 @@ import {
 
 export { formatDate, formatDateTime, formatVnd };
 
+export type BillingBadgeVariant =
+  | "success"
+  | "warning"
+  | "danger"
+  | "info"
+  | "neutral"
+  | "primary";
+
 export interface BillingStatusMeta {
   label: string;
   badgeClass: string;
   dotClass: string;
+  badgeVariant: BillingBadgeVariant;
 }
 
 export const INVOICE_STATUS_META: Record<string, BillingStatusMeta> = {
   UNPAID: {
     label: "Chờ thanh toán",
-    badgeClass: "bg-amber-50 text-amber-700 border-amber-200",
+    badgeClass: "bg-amber-50 text-amber-800 border-amber-200",
     dotClass: "bg-amber-500",
+    badgeVariant: "warning",
   },
   OVERDUE: {
     label: "Quá hạn",
     badgeClass: "bg-rose-50 text-rose-700 border-rose-200",
     dotClass: "bg-rose-500",
+    badgeVariant: "danger",
   },
   PAID: {
     label: "Đã thanh toán",
     badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
     dotClass: "bg-emerald-500",
+    badgeVariant: "success",
   },
   CANCELLED: {
     label: "Đã hủy",
-    badgeClass: "bg-slate-100 text-slate-600 border-slate-200",
-    dotClass: "bg-slate-400",
+    badgeClass: "bg-stone-100 text-stone-700 border-stone-200",
+    dotClass: "bg-stone-400",
+    badgeVariant: "neutral",
   },
 };
 
 export const PAYMENT_STATUS_META: Record<string, BillingStatusMeta> = {
   PENDING: {
     label: "Đang chờ VNPay",
-    badgeClass: "bg-amber-50 text-amber-700 border-amber-200",
+    badgeClass: "bg-amber-50 text-amber-800 border-amber-200",
     dotClass: "bg-amber-500",
+    badgeVariant: "warning",
   },
   SUCCESS: {
     label: "Thành công",
     badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
     dotClass: "bg-emerald-500",
+    badgeVariant: "success",
   },
   FAILED: {
     label: "Thất bại",
     badgeClass: "bg-rose-50 text-rose-700 border-rose-200",
     dotClass: "bg-rose-500",
+    badgeVariant: "danger",
   },
   EXPIRED: {
     label: "Hết hạn",
-    badgeClass: "bg-slate-100 text-slate-600 border-slate-200",
-    dotClass: "bg-slate-400",
+    badgeClass: "bg-stone-100 text-stone-700 border-stone-200",
+    dotClass: "bg-stone-400",
+    badgeVariant: "neutral",
   },
 };
 
@@ -85,8 +102,8 @@ export const INVOICE_STATUS_FILTER_OPTIONS = [
 
 export const AGING_GROUP_BADGE_MAP: Record<string, string> = {
   NotDue: "bg-blue-50 text-blue-700 border-blue-200",
-  Overdue1To30: "bg-amber-50 text-amber-700 border-amber-200",
-  Overdue31To60: "bg-orange-50 text-orange-700 border-orange-200",
+  Overdue1To30: "bg-amber-50 text-amber-800 border-amber-200",
+  Overdue31To60: "bg-accent-50 text-accent-700 border-accent-200",
   OverdueOver60: "bg-rose-50 text-rose-700 border-rose-200",
 };
 
@@ -94,8 +111,9 @@ export function getInvoiceStatusMeta(status: BillingInvoiceStatus): BillingStatu
   return (
     INVOICE_STATUS_META[status] ?? {
       label: status,
-      badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
-      dotClass: "bg-slate-400",
+      badgeClass: "bg-stone-100 text-stone-700 border-stone-200",
+      dotClass: "bg-stone-400",
+      badgeVariant: "neutral",
     }
   );
 }
@@ -104,8 +122,9 @@ export function getPaymentStatusMeta(status: BillingPaymentStatus): BillingStatu
   return (
     PAYMENT_STATUS_META[status] ?? {
       label: status,
-      badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
-      dotClass: "bg-slate-400",
+      badgeClass: "bg-stone-100 text-stone-700 border-stone-200",
+      dotClass: "bg-stone-400",
+      badgeVariant: "neutral",
     }
   );
 }

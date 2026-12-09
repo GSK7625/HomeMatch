@@ -1,7 +1,8 @@
 using HomeMatch.Shared.Common;
 
-namespace HomeMatch.UnitTests;
+namespace HomeMatch.UnitTests.Shared;
 
+[Trait("Category", "Unit")]
 public class ResultTests
 {
     [Fact]

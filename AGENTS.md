@@ -1,151 +1,152 @@
-# AGENTS.md — HomeMatch Project Rules & AI Agent Operating Protocol
+# AGENTS.md — Quy tắc dự án HomeMatch & Giao thức vận hành AI Agent
 
-> **CRITICAL DIRECTIVE FOR ALL AI AGENTS (Cursor, Copilot, Claude, Windsurf, Antigravity, Aider, etc.):**
+> **CHỈ THỊ BẮT BUỘC CHO MỌI AI AGENT (Cursor, Copilot, Claude, Windsurf, Antigravity, Aider, v.v.):**
 >
-> You are operating within the **HomeMatch** repository. You MUST read, understand, and strictly follow every rule defined in this document.
+> Bạn đang làm việc trong repository **HomeMatch**. Bạn BẮT BUỘC phải đọc, hiểu và tuân thủ nghiêm ngặt mọi quy tắc trong tài liệu này.
 >
-> ⚠️ **MANDATORY FIRST-TURN ACKNOWLEDGMENT PROTOCOL:**
-> In your **very first response** to any task or user prompt, before creating or modifying any code, you **MUST** output the following compliance block:
+> ⚠️ **GIAO THỨC XÁC NHẬN BẮT BUỘC Ở LƯỢT ĐẦU TIÊN:**
+> Trong **phản hồi đầu tiên** cho bất kỳ nhiệm vụ hoặc yêu cầu nào của người dùng, trước khi tạo hoặc chỉnh sửa bất kỳ dòng code nào, bạn **BẮT BUỘC** phải xuất khối kiểm tra tuân thủ sau:
 >
 > ```markdown
-> ### 🛡️ AGENTS.md Compliance Check
-> - **Task Scope:** [Brief description of the assigned task and boundaries]
-> - **Target Module/Files:** [List specific directories/files to be touched]
-> - **Architecture Docs Consulted:** [e.g., modular-monolith.md, schema-design.md, api-guidelines.md]
-> - **Proposed Plan:** [Step-by-step implementation plan]
-> - **Status:** ⏸️ Awaiting human approval before touching any code.
+> ### 🛡️ Kiểm tra tuân thủ AGENTS.md
+> - **Phạm vi nhiệm vụ:** [Mô tả ngắn gọn nhiệm vụ được giao và giới hạn phạm vi]
+> - **Module/File tác động:** [Liệt kê cụ thể các thư mục/file dự kiến chỉnh sửa]
+> - **Tài liệu kiến trúc đã đọc:** [Ví dụ: modular-monolith.md, schema-design.md, api-guidelines.md]
+> - **Kế hoạch đề xuất:** [Kế hoạch triển khai từng bước]
+> - **Trạng thái:** ⏸️ Đang chờ người dùng phê duyệt trước khi chỉnh sửa code.
 > ```
 >
-> **DO NOT modify or create any code until the user explicitly approves the implementation plan.**
+> **TUYỆT ĐỐI KHÔNG chỉnh sửa hoặc tạo bất kỳ code nào cho đến khi người dùng phê duyệt rõ ràng kế hoạch triển khai.**
 
 ---
 
-## 1. Project Context & Architecture
+## 1. Bối cảnh dự án & Kiến trúc
 
-HomeMatch is a Monorepo comprising a Next.js 15 Frontend and an ASP.NET Core .NET 10 Modular Monolith Backend with PostgreSQL 16 + PostGIS.
+HomeMatch là một Monorepo gồm Next.js 15 Frontend và ASP.NET Core .NET 10 Modular Monolith Backend sử dụng PostgreSQL 16 + PostGIS.
 
-### 1.1 Repository Structure
+### 1.1 Cấu trúc Repository
 - `frontend/`: Next.js 15 (App Router), TypeScript, Tailwind CSS.
-  - Business features are isolated in `src/features/` (`auth`, `properties`, `listings`, `favorites`, `viewings`, `messaging`, `leasing`, `billing`, `notifications`).
-  - Shared components in `src/components/`, common logic in `src/lib/`, `src/hooks/`, `src/types/`.
+  - Các feature nghiệp vụ được cô lập trong `src/features/` (`auth`, `properties`, `listings`, `favorites`, `viewings`, `messaging`, `leasing`, `billing`, `notifications`).
+  - Component dùng chung nằm trong `src/components/`, logic dùng chung nằm trong `src/lib/`, `src/hooks/`, `src/types/`.
 - `backend/`: ASP.NET Core (.NET 10) Modular Monolith.
-  - `src/HomeMatch.Api/`: Entry point, routing, middleware, Swagger/Scalar docs.
-  - `src/HomeMatch.Shared/`: Shared contracts, common abstractions (`IDomainEvent`, `IEntity`), and API response types (`ApiResponse<T>`, `Result<T>`).
-  - `src/Modules/`: 8 independent business modules (`Identity`, `Properties`, `Listings`, `Viewings`, `Messaging`, `Leasing`, `Billing`, `Notifications`).
-  - `tests/`: `UnitTests/` and `IntegrationTests/`.
-- `infrastructure/`: Docker Compose (`compose.yaml`), Nginx reverse proxy configuration, and PostgreSQL initialization scripts.
-- `docs/`: Technical specifications.
+  - `src/HomeMatch.Api/`: Entry point, routing, middleware, tài liệu OpenAPI & Swagger UI (`/swagger`).
+  - `src/HomeMatch.Shared/`: Shared contracts, các kiểu response API (`ApiResponse<T>`, `Result<T>`) và abstraction dùng chung (`IDomainEvent`, `IEntity`).
+  - `src/Modules/`: 8 module nghiệp vụ độc lập (`Identity`, `Properties`, `Listings`, `Viewings`, `Messaging`, `Leasing`, `Billing`, `Notifications`).
+  - `tests/`: `UnitTests/` và `IntegrationTests/`.
+- `compose.yaml`, `compose.prod.yaml`: Cấu hình Docker Compose ở thư mục gốc repository.
+- `infrastructure/`: Cấu hình Nginx reverse proxy (`nginx.conf`, `nginx.ssl.conf`), script triển khai/backup (`deploy.sh`, `backup.sh`) và script SQL tham khảo.
+- `docs/`: Tài liệu đặc tả kỹ thuật.
 
-### 1.2 Mandatory Architectural Documents to Read Before Coding
-Agents MUST inspect and adhere to the relevant documentation in `docs/`:
-- **Architecture:** `docs/architecture/modular-monolith.md`
-  - *Strict Rule:* Modules are completely isolated. **Never** reference another module's `DbContext` or internal entities directly. Cross-module communication must go through `HomeMatch.Shared/Contracts` or asynchronous In-Memory / Outbox events.
-- **Database:** `docs/database/schema-design.md`
-  - *Strict Rule:* Single PostgreSQL database with dedicated schemas per module (`identity`, `properties`, `listings`, etc.). Spatial queries must use PostGIS (`geography(Point, 4326)` with GiST index). Media must be stored on Cloudflare R2 (DB stores URLs only).
-- **API Guidelines:** `docs/api/api-guidelines.md`
-  - *Strict Rule:* RESTful standard (`/api/v1/<resource>`). Responses must wrap data in `ApiResponse<T>`. Follow standard HTTP status codes (`200`, `201`, `204`, `400`, `401`, `403`, `404`, `500`).
-
----
-
-## 2. Task Scope & Boundaries
-
-- **Single Scope Focus:** Only modify files within the assigned task scope (e.g., if working on the `Listings` module, do not touch `Identity` or `Billing`).
-- **No Unrelated Features:** Do not implement features outside the user's explicit prompt.
-- **No Unsolicited Refactoring:** Do not clean up, rename, or reformat files unrelated to the task.
-- **Dependency Guardrail:** Do not install new npm packages, NuGet packages, or external libraries without explicit user confirmation.
+### 1.2 Tài liệu kiến trúc bắt buộc đọc trước khi code
+AI Agent BẮT BUỘC phải kiểm tra và tuân thủ các tài liệu liên quan trong `docs/`:
+- **Kiến trúc (Architecture):** `docs/architecture/modular-monolith.md`
+  - *Quy tắc nghiêm ngặt:* Các module hoàn toàn độc lập. **TUYỆT ĐỐI KHÔNG** tham chiếu trực tiếp tới `DbContext` hoặc internal entity của module khác. Giao tiếp liên module bắt buộc phải đi qua `HomeMatch.Shared/Contracts` (DI đồng bộ in-process; có thể mở rộng sang In-Memory / Outbox events khi cần bất đồng bộ).
+- **Cơ sở dữ liệu (Database):** `docs/database/schema-design.md`
+  - *Quy tắc nghiêm ngặt:* Một PostgreSQL database duy nhất với schema riêng cho từng module (`identity`, `properties`, `listings`, v.v.). Truy vấn không gian (spatial queries) bắt buộc dùng PostGIS (`geography(Point, 4326)` kèm GiST index). Media phải được lưu trên Cloudflare R2 (DB chỉ lưu URL).
+- **Quy chuẩn API (API Guidelines):** `docs/api/api-guidelines.md`
+  - *Quy tắc nghiêm ngặt:* Chuẩn RESTful (`/api/v1/<resource>`). Mọi response nghiệp vụ bắt buộc phải bọc dữ liệu trong `ApiResponse<T>` (ngoại trừ `/health`, `/api/v1/system/status`, `/api/v1/<module>/ping` và VNPay callback `/vnpay-return`, `/vnpay-ipn`). Tuân thủ các HTTP status code chuẩn (`200`, `201`, `204`, `400`, `401`, `403`, `404`, `409`, `429`, `500`).
 
 ---
 
-## 3. Before Coding (Workflow Gate)
+## 2. Phạm vi & Giới hạn nhiệm vụ
 
-Every agent MUST execute the following sequence before writing any implementation code:
-
-1. **Understand Task:** Read and fully understand the assigned task requirements and acceptance criteria.
-2. **Review Documentation:** Read the relevant project documentation in `docs/` (`modular-monolith.md`, `schema-design.md`, `api-guidelines.md`).
-3. **Inspect Existing Code:** Explore existing patterns in the target module or feature to ensure consistency.
-4. **Identify Affected Files:** Determine exact files that need to be created, modified, or deleted.
-5. **Propose Implementation Plan:** Present a clear, step-by-step implementation plan to the user.
-6. **Hard Gate:** **Do not modify any code until the user approves the implementation plan.**
+- **Tập trung đơn phạm vi:** Chỉ chỉnh sửa các file nằm trong phạm vi nhiệm vụ được giao (ví dụ: nếu làm việc ở module `Listings`, KHÔNG ĐƯỢC đụng vào `Identity` hay `Billing`).
+- **Không thêm tính năng ngoài yêu cầu:** Không tự ý triển khai các tính năng nằm ngoài yêu cầu rõ ràng của người dùng.
+- **Không refactor ngoài yêu cầu:** Không tự ý dọn dẹp, đổi tên hoặc format lại các file không liên quan đến nhiệm vụ.
+- **Kiểm soát thư viện phụ thuộc:** KHÔNG ĐƯỢC cài đặt thêm npm package, NuGet package hoặc thư viện ngoài khi chưa có xác nhận rõ ràng từ người dùng.
 
 ---
 
-## 4. During Coding Rules
+## 3. Quy trình trước khi code (Workflow Gate)
 
-- **Minimal Change Principle:** Make only the minimum changes necessary to satisfy the assigned task.
-- **Preserve Public Interfaces:** Keep existing public APIs, contracts, and method signatures intact unless a breaking change has been explicitly approved.
-- **Strict Clean Architecture:** Respect module layering (`Domain` -> `Application` -> `Infrastructure` -> `Presentation`). Domain layers must remain free of external dependencies.
-- **Testing:** Add or update unit tests in `backend/tests/UnitTests/` or integration tests in `backend/tests/IntegrationTests/` for any new business logic.
-- **No Overwriting:** Do not overwrite, remove, or discard comments, docstrings, or code written by team members without explicit instruction.
-- **Conflict Stop:** If a merge conflict, scope conflict, or design clash is detected, stop immediately and report it to the user.
+Mọi AI Agent BẮT BUỘC phải thực hiện đúng trình tự sau trước khi viết bất kỳ code triển khai nào:
 
----
-
-## 5. Git & Branching Rules
-
-- **Never Commit/Push Directly to `main`:** All work must be conducted on an isolated feature branch.
-- **Branch Naming Convention:** `feature/<module-name>-<task-name>` (e.g., `feature/listings-search-filter`, `feature/identity-jwt-login`).
-- **Commit Message Rules (Mandatory for Agent commits & pushes):**
-  - **Unaccented Vietnamese Subject Line:** The commit message subject MUST be written in unaccented Vietnamese (tiếng Việt không dấu) without diacritics or tone marks (e.g., `them api dat lich xem phong`, `sua loi xac thuc token`, `cap nhat giao dien trang chu`).
-  - **Single-Line Title Only:** Strictly **DO NOT** write detailed commit bodies, descriptions, or bullet points. Only use a single-line title command: `git commit -m "<unaccented vietnamese title>"`.
-- **Pushing via Agent:** When an Agent commits and pushes to GitHub, it must verify that it is on the assigned feature branch and strictly adheres to the single-line unaccented Vietnamese commit message rule above.
-- **No History Rewrites:** Never force push (`--force`, `-f`) or rewrite history on shared branches.
-- **No Auto-Merge:** Never automatically merge Pull Requests.
-- **Protect Shared Configs:** Do not modify shared infrastructure or CI files (`compose.yaml`, `.github/workflows/*`, `nginx.conf`, root `.env.example`, `.sln` configuration) without prior approval.
+1. **Hiểu rõ nhiệm vụ:** Đọc và nắm chắc toàn bộ yêu cầu cũng như tiêu chí nghiệm thu (acceptance criteria) của nhiệm vụ.
+2. **Đọc tài liệu kỹ thuật:** Đọc các tài liệu dự án liên quan trong `docs/` (`modular-monolith.md`, `schema-design.md`, `api-guidelines.md`).
+3. **Kiểm tra code hiện có:** Khảo sát các pattern đang dùng trong module hoặc feature mục tiêu để đảm bảo tính nhất quán.
+4. **Xác định file tác động:** Xác định chính xác các file cần tạo mới, chỉnh sửa hoặc xóa.
+5. **Đề xuất kế hoạch triển khai:** Trình bày kế hoạch triển khai từng bước rõ ràng cho người dùng.
+6. **Hard Gate:** **TUYỆT ĐỐI KHÔNG chỉnh sửa bất kỳ code nào cho đến khi người dùng phê duyệt kế hoạch triển khai.**
 
 ---
 
-## 6. Definition of Done (DoD)
+## 4. Quy tắc trong khi code
 
-A task is considered complete ONLY when all of the following conditions are met:
+- **Nguyên tắc thay đổi tối thiểu:** Chỉ thực hiện các thay đổi tối thiểu cần thiết để đáp ứng đúng nhiệm vụ được giao.
+- **Giữ nguyên Public Interface:** Giữ nguyên các public API, contract và chữ ký hàm (method signatures) hiện có trừ khi breaking change đã được phê duyệt rõ ràng.
+- **Tuân thủ nghiêm ngặt Clean Architecture:** Tôn trọng phân tầng trong module (`Domain` -> `Application` -> `Infrastructure` -> `Presentation`). Tầng `Domain` bắt buộc phải độc lập, không phụ thuộc thư viện bên ngoài.
+- **Kiểm thử (Testing):** Bổ sung hoặc cập nhật unit test trong `backend/tests/UnitTests/` hoặc integration test trong `backend/tests/IntegrationTests/` cho mọi logic nghiệp vụ mới.
+- **Không ghi đè code/comment hiện có:** KHÔNG ĐƯỢC ghi đè, xóa bỏ hoặc làm mất các comment, docstring hay code do thành viên khác viết nếu không có chỉ thị rõ ràng.
+- **Dừng ngay khi có xung đột:** Nếu phát hiện xung đột merge, xung đột phạm vi hoặc mâu thuẫn thiết kế, phải dừng lại ngay lập tức và báo cho người dùng.
 
-1. All acceptance criteria specified by the user are fully satisfied.
-2. All relevant unit and integration tests pass successfully (`dotnet test backend/HomeMatch.sln`).
-3. Build and lint checks pass without errors:
+---
+
+## 5. Quy tắc Git & Branching
+
+- **Không bao giờ Commit/Push trực tiếp lên `main`:** Mọi công việc BẮT BUỘC phải thực hiện trên một feature branch riêng biệt.
+- **Quy ước đặt tên branch:** `feature/<module-name>-<task-name>` (ví dụ: `feature/listings-search-filter`, `feature/identity-jwt-login`).
+- **Quy tắc Commit Message (Bắt buộc cho mọi commit & push của Agent):**
+  - **Tiêu đề tiếng Việt không dấu:** Dòng tiêu đề commit message BẮT BUỘC phải viết bằng tiếng Việt không dấu (ví dụ: `them api dat lich xem phong`, `sua loi xac thuc token`, `cap nhat giao dien trang chu`).
+  - **Chỉ 1 dòng tiêu đề duy nhất:** **TUYỆT ĐỐI KHÔNG** viết phần thân (commit body), mô tả dài dòng hay gạch đầu dòng. Chỉ dùng lệnh 1 dòng: `git commit -m "<tieu de tieng viet khong dau>"`.
+- **Khi Agent thực hiện Push:** Khi commit và push lên GitHub, Agent BẮT BUỘC phải kiểm tra chắc chắn đang đứng đúng feature branch được giao và tuân thủ tuyệt đối quy tắc commit 1 dòng tiếng Việt không dấu ở trên.
+- **Không viết lại lịch sử Git:** TUYỆT ĐỐI KHÔNG force push (`--force`, `-f`) hoặc sửa lại lịch sử trên các branch dùng chung.
+- **Không Auto-Merge:** TUYỆT ĐỐI KHÔNG tự động merge Pull Request.
+- **Bảo vệ file cấu hình dùng chung:** KHÔNG ĐƯỢC chỉnh sửa các file hạ tầng hoặc CI dùng chung (`compose.yaml`, `.github/workflows/*`, `nginx.conf`, file `.env.example` ở thư mục gốc, cấu hình `.sln`) nếu chưa được phê duyệt trước.
+
+---
+
+## 6. Tiêu chí hoàn thành — Definition of Done (DoD)
+
+Một nhiệm vụ CHỈ được coi là hoàn thành khi đáp ứng ĐẦY ĐỦ tất cả các điều kiện sau:
+
+1. Mọi tiêu chí nghiệm thu do người dùng đặt ra đều được đáp ứng đầy đủ.
+2. Toàn bộ unit test và integration test liên quan đều pass (`dotnet test backend/HomeMatch.sln`).
+3. Build và lint check đều pass không có lỗi:
    - Backend: `dotnet build backend/HomeMatch.sln`
    - Frontend: `cd frontend && npm run build`
-4. No files outside the assigned scope were modified.
-5. All changes are clearly documented and summarized.
-6. The code is ready for human Code Review.
+4. Không có bất kỳ file nào ngoài phạm vi được giao bị chỉnh sửa.
+5. Mọi thay đổi được ghi nhận và tóm tắt rõ ràng.
+6. Code sẵn sàng cho bước Code Review của con người.
 
 ---
 
-## 7. Stop Conditions (When the Agent Must Halt)
+## 7. Điều kiện bắt buộc dừng (Stop Conditions)
 
-The AI Agent must **immediately halt execution and ask the user for approval** when:
+AI Agent BẮT BUỘC phải **dừng thực thi ngay lập tức và hỏi ý kiến phê duyệt của người dùng** khi:
 
-- The task requirements, business logic, or acceptance criteria are ambiguous or contradictory.
-- System architectural changes are required (e.g., adding a new module, changing cross-module communications).
-- Changes to database schemas, migrations, or tables of another module are needed.
-- Modifications to shared contracts (`HomeMatch.Shared/Contracts`) or breaking changes to existing APIs are needed.
-- Proposed changes may break existing functionality or test suites.
+- Yêu cầu nhiệm vụ, logic nghiệp vụ hoặc tiêu chí nghiệm thu bị mơ hồ hoặc mâu thuẫn nhau.
+- Cần thay đổi kiến trúc hệ thống (ví dụ: thêm module mới, thay đổi cơ chế giao tiếp liên module).
+- Cần thay đổi database schema, migration hoặc bảng dữ liệu của một module khác.
+- Cần chỉnh sửa shared contract (`HomeMatch.Shared/Contracts`) hoặc tạo breaking change cho API hiện có.
+- Thay đổi dự kiến có nguy cơ làm hỏng chức năng hiện tại hoặc làm fail bộ test hiện có.
 
-> 🚫 **The AI Agent is strictly forbidden from making independent assumptions or decisions in the above scenarios.**
+> 🚫 **AI Agent TUYỆT ĐỐI BỊ CẤM tự ý suy đoán hoặc tự quyết định trong các tình huống nêu trên.**
 
 ---
 
-## 8. Final Report Template
+## 8. Mẫu báo cáo hoàn thành (Final Report Template)
 
-Upon completing any task, the AI Agent must provide a final closing report formatted as follows:
+Khi hoàn thành bất kỳ nhiệm vụ nào, AI Agent BẮT BUỘC phải trả về báo cáo tổng kết theo đúng mẫu sau:
 
 ```markdown
-### 📋 Task Completion Report
+### 📋 Báo cáo hoàn thành nhiệm vụ
 
-#### 1. Implemented Features
-- [Summary of completed functionality and acceptance criteria satisfied]
+#### 1. Tính năng / Công việc đã thực hiện
+- [Tóm tắt các chức năng đã hoàn thiện và các tiêu chí nghiệm thu đã đáp ứng]
 
-#### 2. Modified Files
-- `[path/to/created_file]` (Created)
-- `[path/to/modified_file]` (Modified)
-- `[path/to/deleted_file]` (Deleted)
+#### 2. Các file đã thay đổi
+- `[duong/dan/toi/file_moi]` (Created)
+- `[duong/dan/toi/file_da_sua]` (Modified)
+- `[duong/dan/toi/file_da_xoa]` (Deleted)
 
-#### 3. Test & Verification Results
-- **Build Status:** [Passed / Not run - specify command]
-- **Unit/Integration Tests:** [Passed / Not run - specify command]
-- **Lint/Type Check:** [Passed / Not run - specify command]
+#### 3. Kết quả kiểm thử & xác minh
+- **Build Status:** [Passed / Not run - ghi rõ câu lệnh]
+- **Unit/Integration Tests:** [Passed / Not run - ghi rõ câu lệnh]
+- **Lint/Type Check:** [Passed / Not run - ghi rõ câu lệnh]
 
-#### 4. Risks & Limitations
-- [Identify any known limitations, edge cases, technical debt, or dependencies]
+#### 4. Rủi ro & Giới hạn
+- [Nêu rõ các giới hạn, edge case, nợ kỹ thuật hoặc phụ thuộc nếu có]
 
-#### 5. Deviations from Approved Plan
-- [Report any differences from the originally approved implementation plan, or state "None"]
+#### 5. Sai lệch so với kế hoạch đã duyệt
+- [Ghi rõ các điểm khác biệt so với kế hoạch ban đầu, hoặc ghi "Không có"]
 ```

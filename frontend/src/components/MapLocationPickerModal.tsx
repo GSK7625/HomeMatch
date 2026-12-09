@@ -3,7 +3,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import type L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import "@/components/map-styles.css";
 import { Modal } from "@/components/Modal";
+import { Button } from "@/components/Button";
+import { Input } from "@/components/Input";
+import { Checkbox } from "@/components/Checkbox";
 import { propertiesApi } from "@/lib/api-client";
 import type { GeocodingResult } from "@/types";
 import {
@@ -23,16 +27,16 @@ interface MapLocationPickerModalProps {
   onConfirm: (coords: { latitude: number; longitude: number; address?: GeocodingResult }) => void;
 }
 
-// Custom modern SVG pin icon for Leaflet
+// Custom modern SVG pin icon for Leaflet (Pine Teal #0F766E)
 const createCustomPinIcon = (leaflet: typeof L) => {
   return leaflet.divIcon({
     className: "hm-leaflet-marker",
     html: `
       <div style="position: relative; width: 34px; height: 34px; transform: translate(-50%, -100%);">
-        <div style="width: 34px; height: 34px; background: #2563eb; border: 2.5px solid #ffffff; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); box-shadow: 0 4px 10px rgba(0,0,0,0.35); display: flex; align-items: center; justify-content: center;">
+        <div style="width: 34px; height: 34px; background: #0f766e; border: 2.5px solid #ffffff; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); box-shadow: 0 4px 10px rgba(28,25,23,0.3); display: flex; align-items: center; justify-content: center;">
           <div style="width: 10px; height: 10px; background: #ffffff; border-radius: 50%; transform: rotate(45deg);"></div>
         </div>
-        <div style="position: absolute; bottom: -4px; left: 50%; transform: translateX(-50%); width: 8px; height: 3px; background: rgba(0,0,0,0.25); border-radius: 50%; filter: blur(1px);"></div>
+        <div style="position: absolute; bottom: -4px; left: 50%; transform: translateX(-50%); width: 8px; height: 3px; background: rgba(28,25,23,0.25); border-radius: 50%; filter: blur(1px);"></div>
       </div>
     `,
     iconSize: [34, 34],
@@ -293,68 +297,87 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
       <div className="space-y-3.5">
         {/* Quick Toolbar: GPS Button */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs text-slate-600">
+          <span className="text-xs text-ink-secondary">
             Click trực tiếp trên bản đồ hoặc kéo thả ghim để chọn tọa độ chính xác.
           </span>
-          <button
-            type="button"
+          <Button
+            variant="outline"
+            size="sm"
             onClick={handleGetCurrentLocation}
             disabled={isLocating}
-            className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl border border-blue-200 bg-blue-50/80 text-blue-700 hover:bg-blue-100 transition-colors shrink-0"
+            leftIcon={
+              <Navigation
+                className={`w-3.5 h-3.5 text-primary-600 ${isLocating ? "animate-spin" : ""}`}
+              />
+            }
           >
-            <Navigation className={`w-3.5 h-3.5 ${isLocating ? "animate-spin text-blue-600" : ""}`} />
-            <span>{isLocating ? "Đang dò GPS..." : "Vị trí hiện tại"}</span>
-          </button>
+            {isLocating ? "Đang dò GPS..." : "Vị trí hiện tại"}
+          </Button>
         </div>
 
         {addressContext && (
-          <div className="text-[11px] bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-1.5 text-slate-600 truncate">
+          <div className="text-xs bg-subtle border border-stone-200 rounded-xl px-3 py-1.5 text-ink-secondary truncate">
             <strong>Địa chỉ đăng ký:</strong> {addressContext}
           </div>
         )}
 
         {infoMessage && (
-          <div className="flex items-center gap-2 p-2.5 bg-blue-50 text-blue-800 rounded-xl border border-blue-200 text-xs">
-            <Check className="w-4 h-4 shrink-0 text-blue-600" />
+          <div className="flex items-center gap-2 p-2.5 bg-primary-50 text-primary-800 rounded-xl border border-primary-200 text-xs">
+            <Check className="w-4 h-4 shrink-0 text-primary-600" />
             <span>{infoMessage}</span>
           </div>
         )}
 
-        <div className="flex flex-wrap gap-2 text-xs">
-          <button type="button" onClick={() => lookup(false)}
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => lookup(false)}
             disabled={isSearching || isLocating || !addressQuery?.addressDetail.trim() || !addressQuery.provinceCode || !addressQuery.wardCode}
-            className="px-3 py-2 rounded-lg border border-blue-200 text-blue-700 disabled:opacity-50">
+          >
             Tìm địa chỉ trên bản đồ
-          </button>
-          <button type="button" onClick={() => lookup(true)} disabled={isSearching || isLocating}
-            className="px-3 py-2 rounded-lg border border-blue-200 text-blue-700 disabled:opacity-50">
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => lookup(true)}
+            disabled={isSearching || isLocating}
+          >
             Lấy địa chỉ tại ghim
-          </button>
-          {isSearching && <span role="status" className="py-2">Đang tra cứu...</span>}
+          </Button>
+          {isSearching && <span role="status" className="text-ink-muted py-1">Đang tra cứu...</span>}
         </div>
         {results.length > 0 && <ul className="max-h-36 overflow-auto space-y-1" aria-label="Kết quả tìm vị trí">
           {results.map((result, index) => <li key={index}>
-            <button type="button" onClick={() => selectResult(result)} className="w-full text-left text-xs border rounded-lg p-2 hover:bg-blue-50">
+            <button type="button" onClick={() => selectResult(result)} className="w-full text-left text-xs border border-stone-200 rounded-lg p-2 hover:bg-primary-50 transition-colors cursor-pointer">
               {result.formattedAddress}
               <span className="block text-amber-700">{result.precision === "AREA" ? "Chỉ tìm được khu vực chung" : result.precision === "STREET" ? "Vị trí theo đường, cần kiểm tra số nhà" : "Vị trí gợi ý theo tòa nhà"}
                 {result.matchStatus !== "MATCHED" && " · Chưa đối chiếu đủ tỉnh/phường"}</span>
             </button>
           </li>)}
         </ul>}
-        {selectedAddress && <div className="text-xs p-3 border rounded-xl space-y-2" aria-live="polite">
+        {selectedAddress && <div className="text-xs p-3 border border-stone-200 bg-subtle/40 rounded-xl space-y-2" aria-live="polite">
           <p><strong>Địa chỉ gợi ý:</strong> {selectedAddress.formattedAddress}</p>
           {selectedAddress.matchStatus === "MATCHED" ? (
-            <p className="text-emerald-700 font-medium">✓ Đã đối chiếu khớp tỉnh/thành và phường/xã trong hệ thống.</p>
+            <p className="text-emerald-700 font-medium flex items-start gap-1.5">
+              <Check className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>Đã đối chiếu khớp tỉnh/thành và phường/xã trong hệ thống.</span>
+            </p>
           ) : selectedAddress.matchStatus === "PARTIAL" ? (
-            <p className="text-amber-700">✓ Đã đối chiếu tỉnh/thành ({selectedAddress.provinceName}). Vui lòng kiểm tra và chọn lại phường/xã nếu chưa khớp.</p>
+            <p className="text-amber-700 flex items-start gap-1.5">
+              <Check className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>Đã đối chiếu tỉnh/thành ({selectedAddress.provinceName}). Vui lòng kiểm tra và chọn lại phường/xã nếu chưa khớp.</span>
+            </p>
           ) : (
             <p className="text-amber-700">Chưa đối chiếu được tỉnh/phường từ bản đồ. Vui lòng chọn tỉnh/phường thủ công trong form.</p>
           )}
-          <label className="flex gap-2 items-start"><input type="checkbox" checked={applyAddress} onChange={e => { setApplyAddress(e.target.checked); setConfirmed(false); }} />
-            Điền địa chỉ gợi ý vào form (tự động điền tỉnh/phường và địa chỉ chi tiết)
-          </label>
+          <Checkbox
+            checked={applyAddress}
+            onChange={(e) => { setApplyAddress(e.target.checked); setConfirmed(false); }}
+            label={<span className="text-xs">Điền địa chỉ gợi ý vào form (tự động điền tỉnh/phường và địa chỉ chi tiết)</span>}
+          />
         </div>}
-        <p className="text-[10px] text-slate-500">Tra cứu địa chỉ: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="underline">© OpenStreetMap contributors</a></p>
+        <p className="text-xs text-ink-muted">Tra cứu địa chỉ: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="underline">© OpenStreetMap contributors</a></p>
 
         {errorMessage && (
           <div className="flex items-center gap-2 p-2.5 bg-amber-50 text-amber-800 rounded-xl border border-amber-200 text-xs">
@@ -364,26 +387,28 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
         )}
 
         {/* Map Container */}
-        <div className="relative rounded-2xl overflow-hidden border border-slate-200/80 shadow-inner bg-slate-100">
+        <div className="relative h-[240px] sm:h-[340px] rounded-2xl overflow-hidden border border-stone-200 shadow-inner bg-subtle">
           <div
             ref={mapContainerRef}
-            className="w-full h-[240px] sm:h-[360px] z-0"
+            className="w-full h-full z-0"
           />
-          <div className="absolute top-2 left-2 z-[400] bg-white/95 backdrop-blur-xs px-2.5 py-1 rounded-lg border border-slate-200 text-[11px] font-medium text-slate-700 shadow-xs flex items-center gap-1.5">
-            <MapPin className="w-3.5 h-3.5 text-blue-600" />
-            <span>Click trên bản đồ hoặc kéo thả ghim màu xanh</span>
+          <div className="absolute top-2 left-2 z-[400] bg-surface/95 backdrop-blur-sm px-2.5 py-1 rounded-lg border border-stone-200 text-xs font-medium text-ink-primary shadow-card flex items-center gap-1.5">
+            <MapPin className="w-3.5 h-3.5 text-primary-600" aria-hidden="true" />
+            <span>Click trên bản đồ hoặc kéo thả ghim</span>
           </div>
         </div>
 
-        <label className="flex gap-2 text-xs items-start"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
-          Tôi đã kiểm tra ghim và địa chỉ của tòa nhà.
-        </label>
+        <Checkbox
+          checked={confirmed}
+          onChange={(e) => setConfirmed(e.target.checked)}
+          label={<span className="text-xs">Tôi đã kiểm tra ghim và địa chỉ của tòa nhà.</span>}
+        />
         {/* Coordinate details & inputs */}
-        <div className="p-3 bg-slate-50 border border-slate-200/80 rounded-xl flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 text-xs">
-          <div className="grid grid-cols-2 gap-2.5 w-full sm:flex sm:items-center sm:gap-3 sm:w-auto">
+        <div className="p-3 bg-subtle border border-stone-200 rounded-xl flex flex-col gap-3 text-xs">
+          <div className="grid grid-cols-2 gap-2.5 w-full">
             <div>
-              <span className="text-[10px] uppercase font-bold text-slate-400 block">Vĩ độ (Lat)</span>
-              <input
+              <span className="text-xs uppercase font-bold text-ink-muted block mb-1">Vĩ độ (Lat)</span>
+              <Input
                 type="number"
                 aria-label="Vĩ độ"
                 min={-90}
@@ -401,12 +426,12 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
                     }
                   }
                 }}
-                className="w-full sm:w-28 px-2 py-1.5 text-xs font-mono font-semibold rounded-lg border border-slate-200 bg-white"
+                className="h-9 font-mono font-semibold tabular-nums text-xs sm:text-xs"
               />
             </div>
             <div>
-              <span className="text-[10px] uppercase font-bold text-slate-400 block">Kinh độ (Lng)</span>
-              <input
+              <span className="text-xs uppercase font-bold text-ink-muted block mb-1">Kinh độ (Lng)</span>
+              <Input
                 type="number"
                 aria-label="Kinh độ"
                 min={-180}
@@ -424,28 +449,30 @@ export const MapLocationPickerModal: React.FC<MapLocationPickerModalProps> = ({
                     }
                   }
                 }}
-                className="w-full sm:w-28 px-2 py-1.5 text-xs font-mono font-semibold rounded-lg border border-slate-200 bg-white"
+                className="h-9 font-mono font-semibold tabular-nums text-xs sm:text-xs"
               />
             </div>
           </div>
 
-          <div className="flex gap-2 w-full sm:w-auto justify-end">
-            <button
-              type="button"
+          <div className="flex flex-wrap gap-2 w-full justify-end">
+            <Button
+              variant="outline"
+              size="md"
               onClick={onClose}
-              className="flex-1 sm:flex-initial justify-center px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-200/60 rounded-xl border border-slate-200 transition-colors"
+              className="flex-1 sm:flex-initial"
             >
               Hủy
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
               onClick={handleConfirm}
               disabled={!confirmed || isSearching || isLocating}
-              className="flex-1 sm:flex-initial justify-center px-4 sm:px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-xl shadow-md shadow-blue-500/20 inline-flex items-center gap-1.5 transition-all whitespace-nowrap"
+              leftIcon={<Check className="w-3.5 h-3.5" aria-hidden="true" />}
+              className="flex-1 sm:flex-initial"
             >
-              <Check className="w-3.5 h-3.5 shrink-0" />
-              <span>Xác nhận vị trí GPS</span>
-            </button>
+              Xác nhận vị trí GPS
+            </Button>
           </div>
         </div>
       </div>

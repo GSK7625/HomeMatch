@@ -37,4 +37,33 @@ internal sealed class MessagingDashboardReader(MessagingDbContext db) : IMessagi
             ViewingScheduledLeads: viewingScheduled,
             ContractSignedLeads: contractSigned);
     }
+
+    public async Task<IReadOnlyList<long>> GetInteractedTenantIdsByLandlordAsync(
+        long landlordId,
+        IReadOnlyCollection<long> listingIds,
+        CancellationToken cancellationToken = default)
+    {
+        var conversationUserIds = await db.Conversations
+            .AsNoTracking()
+            .Where(c => c.InitiatorId == landlordId || c.RecipientId == landlordId)
+            .Select(c => c.InitiatorId == landlordId ? c.RecipientId : c.InitiatorId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        var idSet = listingIds.Distinct().ToList();
+        var leadTenantIds = idSet.Count == 0
+            ? []
+            : await db.Leads
+                .AsNoTracking()
+                .Where(l => idSet.Contains(l.ListingId))
+                .Select(l => l.TenantId)
+                .Distinct()
+                .ToListAsync(cancellationToken);
+
+        return conversationUserIds
+            .Concat(leadTenantIds)
+            .Where(id => id > 0 && id != landlordId)
+            .Distinct()
+            .ToList();
+    }
 }

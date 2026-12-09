@@ -1,6 +1,6 @@
 # Ma Trận Phân Quyền API & Quyền Sở Hữu (Authorization Matrix)
 
-Tài liệu này xác định các vai trò (Roles), ma trận quyền hạn chi tiết trên từng thao tác tài nguyên, và quy tắc bắt buộc về **Quyền sở hữu tài nguyên (Resource Ownership)** trong HomeMatch.
+Tài liệu này xác định các vai trò (Roles), ma trận quyền hạn thực tế trên từng module (cả 8 module Backend đã triển khai endpoints), và quy tắc bắt buộc về **Quyền sở hữu tài nguyên (Resource Ownership)** trong HomeMatch.
 
 ---
 
@@ -8,47 +8,49 @@ Tài liệu này xác định các vai trò (Roles), ma trận quyền hạn chi
 
 | Role | Định danh | Ý nghĩa & Phạm vi |
 |---|---|---|
-| **Guest** | Không có token / Anonymous | Khách vãng lai; chỉ xem các dữ liệu công khai (danh sách tin đăng, tìm kiếm, đăng ký/đăng nhập). |
-| **Tenant** | `Tenant` | Khách thuê trọ; xem tin, lưu yêu thích, đặt lịch xem phòng, nhắn tin, quản lý hợp đồng thuê của mình, xem hóa đơn tiền nhà của mình. |
-| **Landlord** | `Landlord` | Chủ nhà trọ / Người cho thuê; quản lý bất động sản, phòng trọ, tạo tin đăng, tiếp nhận và quản lý lịch hẹn xem phòng, tạo hợp đồng thuê, phát hành hóa đơn tiền phòng. |
-| **Admin** | `Admin` | Quản trị viên hệ thống; kiểm duyệt tin đăng, khóa tài khoản vi phạm, giải quyết khiếu nại báo cáo, giám sát sức khỏe hệ thống. |
-
-> 📌 **Trọng tâm Sprint tuần này:** Tập trung hoàn thiện xác thực tài khoản (`Identity`), quản lý nhà trọ/phòng trọ (`Properties` cho Landlord), và đăng tin/tìm kiếm tin thuê (`Listings` cho Landlord & Tenant). Các module giao tiếp, hợp đồng, hóa đơn sẽ triển khai ở sprint tiếp theo.
+| **Guest** | Không có token / Anonymous | Khách vãng lai; xem tin đăng công khai, tìm kiếm, bản đồ, đăng ký/đăng nhập/quên mật khẩu. |
+| **Tenant** | `Tenant` | Khách thuê trọ; lưu tin yêu thích, đặt/hoàn thành lịch xem phòng, nhắn tin, ký/xem hợp đồng thuê, xem & thanh toán hóa đơn của mình. |
+| **Landlord** | `Landlord` | Chủ nhà trọ / Người cho thuê; quản lý nhà trọ/phòng/biểu giá, đăng/quản lý tin thuê, quản lý leads, duyệt/hoàn thành lịch xem phòng, tạo/ký/chấm dứt hợp đồng, lập/xem hóa đơn. |
+| **Admin** | `Admin` | Quản trị viên hệ thống; quản lý tài khoản người dùng, quản trị danh mục hệ thống, kiểm duyệt tin đăng/báo cáo vi phạm, hỗ trợ quản lý hợp đồng/hóa đơn/thanh toán. |
 
 ---
 
-## 2. Ma Trận Quyền Hạn Chi Tiết
+## 2. Ma Trận Quyền Hạn Thực Tế Theo Module
 
 | Module / Tài nguyên | Thao tác cụ thể | Guest | Tenant | Landlord | Admin | Ghi chú & Ràng buộc bảo mật |
 |---|---|:---:|:---:|:---:|:---:|---|
-| **Identity** | Đăng ký, Đăng nhập, Refresh | ✅ | ✅ | ✅ | ✅ | Public endpoints |
-| | Cập nhật hồ sơ cá nhân | ❌ | ✅ (Own) | ✅ (Own) | ✅ (Own) | Chỉ cập nhật hồ sơ chính mình |
-| | Quản lý người dùng, khóa tài khoản | ❌ | ❌ | ❌ | ✅ | Quyền quản trị hệ thống |
-| **Properties** | Xem danh sách/chi tiết nhà trọ & phòng | ❌ | ❌ | ✅ (Own) | ✅ | Chủ nhà chỉ xem tài sản do mình sở hữu |
-| | Tạo, cập nhật, xóa nhà trọ & phòng | ❌ | ❌ | ✅ (Own) | ✅ | Bắt buộc kiểm tra `OwnerId == currentUserId` |
-| **Listings** | Tìm kiếm, xem chi tiết tin đăng | ✅ | ✅ | ✅ | ✅ | Public (chỉ tin trạng thái `Published`) |
-| | Đăng tin, cập nhật tin, ẩn tin | ❌ | ❌ | ✅ (Own) | ✅ | Chủ nhà chỉ quản lý tin đăng của mình |
-| | Lưu tin yêu thích (Favorites) | ❌ | ✅ | ✅ | ❌ | Tenant/Landlord lưu danh sách riêng của mình |
-| **Viewings** | Gửi yêu cầu đặt lịch xem phòng | ❌ | ✅ | ❌ | ❌ | Khách thuê khởi tạo yêu cầu |
-| | Chấp nhận / Từ chối yêu cầu xem | ❌ | ❌ | ✅ (Own) | ❌ | Chỉ chủ nhà sở hữu phòng liên quan |
-| | Hủy lịch hẹn đã đặt | ❌ | ✅ (Own) | ✅ (Own) | ✅ | Các bên tham gia lịch hẹn |
-| | Xác nhận hoàn thành buổi xem | ❌ | ❌ | ✅ (Own) | ❌ | Chủ nhà xác nhận sau khi khách tới |
-| **Messaging** | Gửi và nhận tin nhắn trò chuyện | ❌ | ✅ (Own) | ✅ (Own) | ❌ | **Bảo mật riêng tư:** Admin KHÔNG có quyền đọc tin nhắn riêng tư |
-| | Báo cáo hội thoại vi phạm (Report) | ❌ | ✅ (Own) | ✅ (Own) | ❌ | Người tham gia báo cáo tin nhắn xấu |
-| | Xử lý vi phạm tin nhắn bị báo cáo | ❌ | ❌ | ❌ | ✅ | Admin chỉ xem được tin nhắn khi có ticket Report |
-| **Leasing** | Tạo dự thảo hợp đồng thuê | ❌ | ❌ | ✅ (Own) | ❌ | Chủ nhà tạo cho phòng mình quản lý |
-| | Ký duyệt / Xác nhận hợp đồng | ❌ | ✅ (Own) | ✅ (Own) | ❌ | Các bên tham gia hợp đồng |
-| | Chấm dứt hợp đồng | ❌ | ✅ (Own) | ✅ (Own) | ✅ | Theo điều khoản hoặc can thiệp tranh chấp |
-| **Billing** | Lập hóa đơn tiền phòng & dịch vụ | ❌ | ❌ | ✅ (Own) | ❌ | Chủ nhà lập cho hợp đồng đang hiệu lực |
-| | Xem chi tiết và thanh toán hóa đơn | ❌ | ✅ (Own) | ✅ (Own) | ❌ | Các bên liên quan tới hợp đồng |
-| **Notifications** | Xem và đánh dấu đã đọc thông báo | ❌ | ✅ (Own) | ✅ (Own) | ❌ | Chỉ người nhận thông báo (`UserId`) |
+| **Identity** | Đăng ký, xác nhận email, đăng nhập, refresh, quên/đặt lại mật khẩu | ✅ | ✅ | ✅ | ✅ | Public endpoints (áp dụng Rate Limiting theo IP) |
+| | Xem/cập nhật hồ sơ cá nhân, đổi mật khẩu, cài đặt thông báo | ❌ | ✅ (Own) | ✅ (Own) | ✅ (Own) | Chỉ thao tác trên tài khoản chính mình |
+| | Dashboard & Lịch sử xem phòng người thuê (`/tenant/*`) | ❌ | ✅ (Own) | ❌ | ❌ | Khóa role `Tenant` |
+| | Quản lý danh sách người dùng, khóa/mở khóa (`/api/v1/admin/users/*`) | ❌ | ❌ | ❌ | ✅ | Khóa role `Admin` |
+| **Properties** | Xem & CRUD nhà trọ, phòng trọ, biểu giá, geocoding | ❌ | ❌ | ✅ (Own) | ❌ | Khóa role `Landlord` + kiểm tra quyền sở hữu (Admin bị `403`) |
+| | Quản trị danh mục tỉnh/xã, loại phòng, tiện ích (`/api/v1/admin/catalogs/*`) | ❌ | ❌ | ❌ | ✅ | Public GET danh mục địa chính/tiện ích riêng cho tìm kiếm |
+| **Listings** | Tìm kiếm, map pins, xem chi tiết tin đăng, so sánh công khai | ✅ | ✅ | ✅ | ✅ | Chỉ hiển thị tin đang hoạt động/công khai |
+| | Tạo, sửa, xóa, gửi duyệt, ẩn tin đăng | ❌ | ❌ | ✅ (Own) | ❌ | Khóa role `Landlord` + kiểm tra quyền sở hữu |
+| | Kiểm duyệt, từ chối, ẩn tin & xử lý báo cáo (`/api/v1/admin/listings/*`) | ❌ | ❌ | ❌ | ✅ | Khóa role `Admin` |
+| | Lưu tin yêu thích (`Favorites`) | ❌ | ✅ (Own) | ❌ | ❌ | Khóa role `Tenant` (`Landlord` bị `403`) |
+| | Gửi báo cáo vi phạm (`LISTING` / `LANDLORD`) | ❌ | ✅ | ✅ | ✅ | `.RequireAuthorization()` (chưa hỗ trợ báo cáo tin nhắn) |
+| **Viewings** | Đặt lịch xem phòng | ❌ | ✅ | ❌ | ❌ | Khóa role `Tenant` |
+| | Xác nhận lịch hẹn xem phòng | ❌ | ❌ | ✅ (Own) | ❌ | Chủ nhà của tin đăng/phòng liên quan |
+| | Hủy lịch hẹn đã đặt | ❌ | ✅ (Own) | ✅ (Own) | ❌ | Chỉ `Tenant` hoặc `Landlord` của lịch hẹn (`Admin` bị `403`) |
+| | Xác nhận hoàn thành buổi xem | ❌ | ✅ (Own) | ✅ (Own) | ❌ | Cả `Tenant` và `Landlord` liên quan đều có quyền đánh dấu |
+| **Messaging** | Mở hội thoại, gửi/đọc tin nhắn, lưu bản nháp, SignalR ChatHub | ❌ | ✅ (Own) | ✅ (Own) | ✅ (Own) | `.RequireAuthorization()` + kiểm tra là thành viên hội thoại; Admin không xem được hội thoại của người khác |
+| | Quản lý danh sách Leads (`/api/v1/messaging/leads`) | ❌ | ❌ | ✅ (Own) | ✅ | `Landlord` (leads của mình) và `Admin` |
+| **Leasing** | Tạo dự thảo hợp đồng thuê | ❌ | ❌ | ✅ (Own) | ✅ | Cho phép role `Landlord` hoặc `Admin` |
+| | Xem, ký duyệt / xác nhận hợp đồng | ❌ | ✅ (Own) | ✅ (Own) | ✅ | Các bên tham gia hợp đồng hoặc `Admin` |
+| | Chấm dứt hợp đồng | ❌ | ❌ | ✅ (Own) | ❌ | Chỉ `Landlord` sở hữu hợp đồng (`Tenant`/`Admin` bị `403`) |
+| **Billing** | Lập hóa đơn & hủy hóa đơn | ❌ | ❌ | ✅ (Own) | ✅ | `Landlord` (hợp đồng của mình) hoặc `Admin` |
+| | Xem danh sách & chi tiết hóa đơn | ❌ | ✅ (Own) | ✅ (Own) | ✅ | `Tenant`/`Landlord` của hóa đơn hoặc `Admin` |
+| | Tạo giao dịch thanh toán VNPay | ❌ | ✅ (Own) | ❌ | ✅ | `Tenant` thanh toán hóa đơn của mình hoặc `Admin` (`Landlord` bị chặn) |
+| | VNPay Return & IPN Callback | ✅ | ✅ | ✅ | ✅ | Xác thực chữ ký `vnp_SecureHash` của VNPay |
+| **Notifications** | Xem & đánh dấu đã đọc thông báo | ❌ | ✅ (Own) | ✅ (Own) | ✅ (Own) | `.RequireAuthorization()`, chỉ xem/đọc thông báo của chính mình |
 
 ---
 
 ## 3. Quy Tắc Bắt Buộc Về Quyền Sở Hữu Tài Nguyên (Resource Ownership)
 
-1. **Kiểm tra quyền sở hữu tại Use Case / Application Layer:**
-   - Khi một `Landlord` gửi request cập nhật một `Property` hoặc `Listing`, hệ thống bắt buộc phải kiểm tra `OwnerId == currentUserId`.
-   - Nếu `OwnerId != currentUserId` và người dùng không phải là `Admin` có thẩm quyền, hệ thống trả về mã lỗi **`403 Forbidden`** (hoặc `404 Not Found`).
+1. **Kiểm tra quyền sở hữu tại Application Layer:**
+   - Khi thao tác trên `Property`, `Room`, `Listing`, `ViewingAppointment`, `Conversation`, `Contract` hoặc `Invoice`, hệ thống kiểm tra định danh người dùng hiện tại từ JWT claim (`sub` / `NameIdentifier`) khớp với chủ sở hữu hoặc thành viên tham gia.
+   - Nếu không hợp lệ và không nằm trong ngoại lệ `Admin` được phép theo endpoint, hệ thống trả về **`403 Forbidden`** (hoặc **`404 Not Found`**).
 2. **Quyền riêng tư cá nhân (Privacy by Design):**
-   - Vai trò `Admin` không đồng nghĩa với quyền xem toàn bộ dữ liệu nhạy cảm (như nội dung tin nhắn chat cá nhân hoặc giấy tờ riêng tư). Quyền can thiệp của Admin chỉ phát sinh khi có khiếu nại (Report/Dispute ticket) hoặc vi phạm chính sách được báo cáo.
+   - Vai trò `Admin` không được đọc nội dung tin nhắn riêng tư giữa `Tenant` và `Landlord` (mọi endpoint đọc tin nhắn đều kiểm tra `InitiatorId` / `RecipientId` của hội thoại).

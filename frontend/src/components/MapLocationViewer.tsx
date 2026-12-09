@@ -3,6 +3,7 @@
 import React, { useEffect, useRef } from "react";
 import type L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import "@/components/map-styles.css";
 import { MapPin, Navigation, ExternalLink } from "lucide-react";
 
 interface MapLocationViewerProps {
@@ -14,16 +15,16 @@ interface MapLocationViewerProps {
   heightClassName?: string;
 }
 
-// Custom modern SVG pin icon for Leaflet viewer
+// Custom Warm Architectural Editorial pin icon (Pine Teal #0F766E) for Leaflet viewer
 const createViewerPinIcon = (leaflet: typeof L) => {
   return leaflet.divIcon({
     className: "hm-leaflet-viewer-marker",
     html: `
       <div style="position: relative; width: 32px; height: 32px; transform: translate(-50%, -100%);">
-        <div style="width: 32px; height: 32px; background: #2563eb; border: 2.5px solid #ffffff; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); box-shadow: 0 4px 10px rgba(0,0,0,0.35); display: flex; align-items: center; justify-content: center;">
+        <div style="width: 32px; height: 32px; background: #0f766e; border: 2.5px solid #ffffff; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); box-shadow: 0 4px 10px rgba(28,25,23,0.3); display: flex; align-items: center; justify-content: center;">
           <div style="width: 10px; height: 10px; background: #ffffff; border-radius: 50%; transform: rotate(45deg);"></div>
         </div>
-        <div style="position: absolute; bottom: -4px; left: 50%; transform: translateX(-50%); width: 8px; height: 3px; background: rgba(0,0,0,0.25); border-radius: 50%; filter: blur(1px);"></div>
+        <div style="position: absolute; bottom: -4px; left: 50%; transform: translateX(-50%); width: 8px; height: 3px; background: rgba(28,25,23,0.25); border-radius: 50%; filter: blur(1px);"></div>
       </div>
     `,
     iconSize: [32, 32],
@@ -43,10 +44,11 @@ export const MapLocationViewer: React.FC<MapLocationViewerProps> = ({
   const mapRef = useRef<L.Map | null>(null);
 
   const hasCoords = typeof latitude === "number" && typeof longitude === "number";
-  const effectiveHeight = typeof height === "number" ? `${height}px` : (height || "260px");
+  const effectiveHeight = typeof height === "number" ? `${height}px` : height || "260px";
 
   useEffect(() => {
-    if (!hasCoords || !containerRef.current) return;
+    const containerEl = containerRef.current as (HTMLDivElement & { _leaflet_id?: number }) | null;
+    if (!hasCoords || !containerEl) return;
     let isCancelled = false;
 
     let resizeObserver: ResizeObserver | null = null;
@@ -63,33 +65,40 @@ export const MapLocationViewer: React.FC<MapLocationViewerProps> = ({
         mapRef.current = null;
       }
 
-      if (containerRef.current && (containerRef.current as any)._leaflet_id) {
-        delete (containerRef.current as any)._leaflet_id;
+      if (containerRef.current && (containerRef.current as { _leaflet_id?: number })._leaflet_id) {
+        delete (containerRef.current as { _leaflet_id?: number })._leaflet_id;
       }
 
-      const map = leaflet.map(containerRef.current, {
-        zoomControl: true,
-        scrollWheelZoom: true,
-        doubleClickZoom: true,
-        touchZoom: true,
-      }).setView([latitude, longitude], 16);
+      const map = leaflet
+        .map(containerRef.current, {
+          zoomControl: true,
+          scrollWheelZoom: true,
+          doubleClickZoom: true,
+          touchZoom: true,
+        })
+        .setView([latitude, longitude], 16);
 
       // Google Maps standard raster tiles - ultra fast in Vietnam (<150ms), reliable, crisp Vietnamese labels
-      leaflet.tileLayer("https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}", {
-        subdomains: ["0", "1", "2", "3"],
-        maxZoom: 20,
-        attribution: '&copy; <a href="https://maps.google.com" target="_blank" rel="noopener noreferrer">Google Maps</a>',
-      }).addTo(map);
+      leaflet
+        .tileLayer("https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}", {
+          subdomains: ["0", "1", "2", "3"],
+          maxZoom: 20,
+          attribution:
+            '&copy; <a href="https://maps.google.com" target="_blank" rel="noopener noreferrer">Google Maps</a>',
+        })
+        .addTo(map);
 
-      const marker = leaflet.marker([latitude, longitude], {
-        icon: createViewerPinIcon(leaflet),
-      }).addTo(map);
+      const marker = leaflet
+        .marker([latitude, longitude], {
+          icon: createViewerPinIcon(leaflet),
+        })
+        .addTo(map);
 
       if (title || address) {
         marker.bindPopup(`
           <div style="font-size: 12px; font-family: inherit; line-height: 1.4;">
             ${title ? `<strong>${title}</strong><br/>` : ""}
-            ${address ? `<span style="color: #64748b;">${address}</span>` : ""}
+            ${address ? `<span style="color: #57534e;">${address}</span>` : ""}
           </div>
         `);
       }
@@ -145,26 +154,26 @@ export const MapLocationViewer: React.FC<MapLocationViewerProps> = ({
         mapRef.current.remove();
         mapRef.current = null;
       }
-      if (containerRef.current && (containerRef.current as any)._leaflet_id) {
-        delete (containerRef.current as any)._leaflet_id;
+      if (containerEl._leaflet_id) {
+        delete containerEl._leaflet_id;
       }
     };
   }, [hasCoords, latitude, longitude, title, address]);
 
   if (!hasCoords) {
     return (
-      <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center text-slate-500 space-y-2">
-        <MapPin className="w-6 h-6 mx-auto text-slate-400" />
+      <div className="rounded-2xl border border-dashed border-stone-300 bg-subtle p-6 text-center text-ink-muted space-y-2">
+        <MapPin className="w-6 h-6 mx-auto text-ink-muted" aria-hidden="true" />
         <p className="text-xs font-semibold">Tòa nhà này chưa có tọa độ GPS định vị chính xác.</p>
         {address && (
           <a
             href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-xs text-blue-600 font-bold hover:underline"
+            className="inline-flex items-center gap-1.5 text-xs text-primary-700 font-semibold hover:underline"
           >
             <span>Tìm địa chỉ trên Google Maps</span>
-            <ExternalLink className="w-3 h-3" />
+            <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
           </a>
         )}
       </div>
@@ -177,7 +186,7 @@ export const MapLocationViewer: React.FC<MapLocationViewerProps> = ({
   return (
     <div className="space-y-2.5">
       <div
-        className={`relative rounded-2xl overflow-hidden border border-slate-200/80 shadow-xs bg-slate-100 ${heightClassName || ""}`}
+        className={`relative rounded-2xl overflow-hidden border border-stone-200 shadow-card bg-subtle ${heightClassName || ""}`}
         style={{ height: effectiveHeight, minHeight: "220px" }}
       >
         <div
@@ -187,41 +196,44 @@ export const MapLocationViewer: React.FC<MapLocationViewerProps> = ({
         />
 
         {/* Top-right quick actions */}
-        <div className="absolute top-2 right-2 z-[400] flex items-center gap-1.5">
+        <div className="absolute top-2.5 right-2.5 z-[400] flex items-center gap-1.5">
           <a
             href={googleMapsDirectionsUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600/95 hover:bg-blue-700 text-white text-[11px] font-bold shadow-md shadow-blue-500/20 backdrop-blur-xs transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary-600/95 hover:bg-primary-700 text-white text-xs font-semibold shadow-card transition-colors"
           >
-            <Navigation className="w-3 h-3" />
+            <Navigation className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Chỉ đường</span>
           </a>
           <a
             href={openStreetMapUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/95 hover:bg-white text-slate-700 text-[11px] font-bold shadow-xs border border-slate-200/80 backdrop-blur-xs transition-colors"
+            aria-label="Mở vị trí trên OpenStreetMap"
             title="Mở trên OpenStreetMap"
+            className="inline-flex items-center justify-center p-2 rounded-xl bg-surface/95 hover:bg-surface text-ink-primary shadow-card border border-stone-200 transition-colors"
           >
-            <ExternalLink className="w-3 h-3" />
+            <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
           </a>
         </div>
       </div>
 
-      <div className="flex items-center justify-between text-[11px] text-slate-500 px-1 flex-wrap gap-2">
-        <div className="flex items-center gap-1 font-mono text-slate-600">
-          <MapPin className="w-3 h-3 text-blue-600 shrink-0" />
-          <span>Tọa độ GPS: {latitude.toFixed(6)}, {longitude.toFixed(6)}</span>
+      <div className="flex items-center justify-between text-xs text-ink-muted px-1 flex-wrap gap-2">
+        <div className="flex items-center gap-1.5 font-mono text-ink-secondary tabular-nums">
+          <MapPin className="w-3.5 h-3.5 text-primary-700 shrink-0" aria-hidden="true" />
+          <span>
+            Tọa độ GPS: {latitude.toFixed(6)}, {longitude.toFixed(6)}
+          </span>
         </div>
         <a
           href={googleMapsDirectionsUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-blue-600 hover:underline font-bold inline-flex items-center gap-1"
+          className="text-primary-700 hover:underline font-semibold inline-flex items-center gap-1"
         >
           <span>Xem đường đi trên Google Maps</span>
-          <ExternalLink className="w-3 h-3" />
+          <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
         </a>
       </div>
     </div>

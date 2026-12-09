@@ -12,6 +12,8 @@
   - `403 Forbidden`: Không có quyền truy cập tài nguyên.
   - `404 Not Found`: Không tìm thấy tài nguyên.
   - `409 Conflict`: Xung đột dữ liệu hoặc trạng thái nghiệp vụ.
+  - `429 Too Many Requests`: Vượt giới hạn tần suất gọi API (Rate Limiting).
+  - `499 Client Closed Request`: Client ngắt kết nối giữa chừng.
   - `500 Internal Server Error`: Lỗi hệ thống ngoài tầm kiểm soát.
 
 ## 2. Cấu trúc Response chuẩn (`ApiResponse<T>`)
@@ -42,11 +44,11 @@ Trường hợp lỗi:
 
 - Header phản hồi luôn có `X-Trace-Id` để đối chiếu log.
 - `204 No Content` không có response body.
-- Các endpoint hệ thống (Health check, OpenAPI, Scalar) được miễn bọc `ApiResponse<T>`.
+- Các endpoint hệ thống (`/health`, `/api/v1/system/status`, `/api/v1/<module>/ping`, OpenAPI `/openapi/v1.json`, Swagger UI `/swagger`) và callback VNPay (`GET /api/v1/billing/payments/vnpay-return` trả `302 Redirect`, `GET /api/v1/billing/payments/vnpay-ipn` trả `VNPayIpnResponse` thô) được miễn bọc `ApiResponse<T>`.
 - Tuyệt đối không trả `exception.Message` hoặc StackTrace thô ra client.
 
 ## 3. Phân trang & Sắp xếp (Pagination & Sorting)
-- Chuẩn query params: `page=1`, `pageSize=20` (tối đa 100).
+- Chuẩn query params cho danh sách phân trang: `page=1`, `pageSize=20` (tối đa 100). *(Lưu ý: một số endpoint public như `GET /api/v1/listings` và `GET /api/v1/listings/map-pins` đang dùng tham số `limit`).*
 - Response phân trang gồm:
 ```json
 {

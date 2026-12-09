@@ -418,6 +418,12 @@ public class LandlordDashboardServiceTests
             IReadOnlyCollection<long> listingIds,
             CancellationToken cancellationToken = default) =>
             Task.FromResult(listingIds.Count == 0 ? new DashboardLeadFunnelStats(0, 0, 0, 0) : Stats);
+
+        public Task<IReadOnlyList<long>> GetInteractedTenantIdsByLandlordAsync(
+            long landlordId,
+            IReadOnlyCollection<long> listingIds,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<long>>([]);
     }
 
     private sealed class FakeIdentityUserReader : IIdentityUserReader

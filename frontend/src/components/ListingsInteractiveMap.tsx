@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import type L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import "@/components/map-styles.css";
 import { MapViewportBounds, PropertyListing } from "@/types";
 import {
   buildClusterPopupHtml,
@@ -65,7 +66,7 @@ function buildSinglePopupHtml(listing: PropertyListing): string {
   return `
     <div class="hm-map-popup-card">
       <div class="hm-map-popup-img-wrap">
-        <img src="${escapeMapHtml(coverImage)}" alt="${escapeMapHtml(listing.title)}" />
+        <img src="${escapeMapHtml(coverImage)}" alt="${escapeMapHtml(listing.title)}" loading="lazy" decoding="async" />
         <span class="hm-map-popup-type-tag">${escapeMapHtml(listing.roomType || "Phòng trọ")}</span>
       </div>
       <div class="hm-map-popup-body">
@@ -73,7 +74,7 @@ function buildSinglePopupHtml(listing: PropertyListing): string {
           ${escapeMapHtml(listing.title)}
         </h4>
         <p class="hm-map-popup-address">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display: inline-block; vertical-align: -1px; margin-right: 3px; color: #ef4444;"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display: inline-block; vertical-align: -1px; margin-right: 3px; color: #0f766e;"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
           ${escapeMapHtml(listing.address || "")}
         </p>
         <div class="hm-map-popup-meta">
@@ -124,6 +125,8 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
   const [activeListingCount, setActiveListingCount] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
+  const fitBoundsSilentlyRef = useRef<(bounds: L.LatLngBounds) => void>(() => {});
+
   const fitBoundsSilently = useCallback((bounds: L.LatLngBounds) => {
     const map = mapRef.current;
     if (!map || !bounds.isValid()) return;
@@ -140,6 +143,7 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
       isProgrammaticMoveRef.current = false;
     }
   }, []);
+  fitBoundsSilentlyRef.current = fitBoundsSilently;
 
   useEffect(() => {
     onBoundsChangeRef.current = onBoundsChange;
@@ -159,8 +163,11 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
       if (isCancelled || !containerRef.current) return;
 
       // Clean up existing leaflet ID if container was recycled
-      if ((containerRef.current as any)._leaflet_id) {
-        delete (containerRef.current as any)._leaflet_id;
+      const containerEl = containerRef.current as HTMLDivElement & {
+        _leaflet_id?: number;
+      };
+      if (containerEl._leaflet_id) {
+        delete containerEl._leaflet_id;
       }
 
       leafletRef.current = LModule;
@@ -220,7 +227,7 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
       const triggerSizeAndFit = () => {
         if (!isCancelled && mapRef.current) {
           if (!hasUserInteractedRef.current && lastBoundsRef.current?.isValid()) {
-            fitBoundsSilently(lastBoundsRef.current);
+            fitBoundsSilentlyRef.current(lastBoundsRef.current);
           } else {
             mapRef.current.invalidateSize({ pan: false });
           }
@@ -284,7 +291,15 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
 
       // 1. Add user location marker if present
       if (userLocation) {
-        if (radiusMeters) LModule.circle([userLocation.lat, userLocation.lng], { radius: radiusMeters, weight: 1 }).addTo(markersGroup);
+        if (radiusMeters) {
+          LModule.circle([userLocation.lat, userLocation.lng], {
+            radius: radiusMeters,
+            weight: 2,
+            color: "#0F766E",
+            fillColor: "#14B8A6",
+            fillOpacity: 0.12,
+          }).addTo(markersGroup);
+        }
         const userIcon = LModule.divIcon({
           className: "hm-user-gps-marker-wrapper",
           html: `
@@ -522,33 +537,35 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
     <div
       className={
         isFullscreen
-          ? "fixed inset-0 z-[9999] bg-white flex flex-col p-3 sm:p-5"
-          : "bg-white rounded-2xl border border-slate-200/90 shadow-sm p-3.5 sm:p-5 space-y-3 transition-all"
+          ? "fixed inset-0 z-[90] bg-surface flex flex-col p-3 sm:p-5 gap-3"
+          : "bg-surface rounded-xl border border-stone-200 shadow-card p-4 sm:p-5 space-y-3.5 transition-all"
       }
     >
       {/* Map Header */}
-      <div className="flex items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center shrink-0 shadow-xs">
-            <MapPin className="w-4 h-4 text-blue-600" />
+      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-primary-50 border border-primary-100 text-primary-700 flex items-center justify-center shrink-0">
+            <MapPin className="w-4 h-4" aria-hidden="true" />
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0 space-y-0.5">
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="font-bold text-xs sm:text-base text-slate-900 tracking-tight truncate">
-                Bản Đồ Vị Trí Phòng Trọ
-              </h3>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200/80 shrink-0">
-                <Sparkles className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-blue-600" />
-                {isLoading
-                  ? "Đang tải ghim bản đồ..."
-                  : totalCount != null
-                    ? `${activeListingCount} ghim trong vùng xem / ${totalCount} phòng có vị trí`
-                    : truncated
-                      ? `${activeListingCount} ghim trong vùng xem / nhiều phòng phù hợp`
-                      : `${activeListingCount} ghim trong vùng xem`}
+              <h2 className="font-heading font-semibold text-sm sm:text-base text-ink-primary tracking-tight truncate">
+                Bản đồ vị trí phòng trọ
+              </h2>
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary-50 text-primary-800 border border-primary-100 tabular-nums shrink-0">
+                <Sparkles className="w-3 h-3 text-primary-600" aria-hidden="true" />
+                <span>
+                  {isLoading
+                    ? "Đang tải ghim bản đồ..."
+                    : totalCount != null
+                      ? `${activeListingCount} ghim trong vùng xem / ${totalCount} phòng có vị trí`
+                      : truncated
+                        ? `${activeListingCount} ghim trong vùng xem / nhiều phòng phù hợp`
+                        : `${activeListingCount} ghim trong vùng xem`}
+                </span>
               </span>
             </div>
-            <p className="text-[11px] sm:text-xs text-slate-500">
+            <p className="text-xs text-ink-muted">
               {truncated
                 ? activeListingCount === 0
                   ? "Không tìm thấy phòng phù hợp trong nhóm kết quả đầu — hãy lọc thêm hoặc thu hẹp vùng nhìn. "
@@ -559,15 +576,15 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           {onLocateMe && (
             <button
               type="button"
               onClick={onLocateMe}
-              className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-[11px] sm:text-xs font-semibold shadow-xs transition-all cursor-pointer"
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-xs font-semibold shadow-card transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600 focus-visible:ring-offset-2"
               title="Định vị vị trí hiện tại của bạn trên bản đồ"
             >
-              <Navigation className="w-3 h-3 sm:w-3.5 sm:h-3.5 fill-current" />
+              <Navigation className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
               <span className="hidden sm:inline">Tìm gần tôi</span>
               <span className="sm:hidden">Gần tôi</span>
             </button>
@@ -576,14 +593,14 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
           <button
             type="button"
             onClick={toggleFullscreen}
-            className="p-1.5 sm:p-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 active:scale-95 transition-all cursor-pointer"
+            className="min-w-[40px] min-h-[40px] p-2 rounded-lg border border-stone-200 bg-subtle hover:bg-stone-200/70 text-ink-primary transition-colors cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600 focus-visible:ring-offset-2"
             title={isFullscreen ? "Thu nhỏ lại" : "Mở rộng toàn màn hình"}
             aria-label={isFullscreen ? "Thu nhỏ lại" : "Mở rộng toàn màn hình"}
           >
             {isFullscreen ? (
-              <Minimize2 className="w-4 h-4 text-slate-700" />
+              <Minimize2 className="w-4 h-4" aria-hidden="true" />
             ) : (
-              <Maximize2 className="w-4 h-4 text-slate-700" />
+              <Maximize2 className="w-4 h-4" aria-hidden="true" />
             )}
           </button>
 
@@ -591,11 +608,11 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
             <button
               type="button"
               onClick={() => setIsFullscreen(false)}
-              className="p-1.5 sm:p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 active:scale-95 transition-all cursor-pointer"
-              title="Đóng bản đồ"
-              aria-label="Đóng bản đồ"
+              className="min-w-[40px] min-h-[40px] p-2 rounded-lg border border-stone-200 bg-subtle hover:bg-stone-200/70 text-ink-primary transition-colors cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600 focus-visible:ring-offset-2"
+              title="Đóng bản đồ toàn màn hình"
+              aria-label="Đóng bản đồ toàn màn hình"
             >
-              <X className="w-4 h-4" />
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           )}
         </div>
@@ -605,51 +622,48 @@ export const ListingsInteractiveMap: React.FC<ListingsInteractiveMapProps> = ({
       <div
         className={
           isFullscreen
-            ? "relative flex-1 w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-100 shadow-inner"
-            : "relative w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-100 shadow-inner h-[320px] sm:h-[420px]"
+            ? "relative flex-1 w-full rounded-xl overflow-hidden border border-stone-200 bg-subtle"
+            : "relative w-full rounded-xl overflow-hidden border border-stone-200 bg-subtle h-[340px] sm:h-[420px]"
         }
       >
-        <div
-          ref={containerRef}
-          className="w-full h-full z-0"
-        />
+        <div ref={containerRef} className="w-full h-full z-0" />
 
         {/* Floating Custom Map Controls (Top-Right) */}
-        <div className="absolute top-2.5 right-2.5 sm:top-3 sm:right-3 z-[400] flex flex-col gap-1 bg-white/95 backdrop-blur-md p-1 rounded-xl border border-slate-200/90 shadow-md">
+        <div className="absolute top-3 right-3 z-[400] flex flex-col gap-1 bg-surface/95 p-1 rounded-xl border border-stone-200 shadow-card">
           <button
             type="button"
             onClick={handleZoomIn}
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-slate-700 hover:bg-slate-100 hover:text-blue-600 active:scale-95 transition-all cursor-pointer"
+            className="min-w-[40px] min-h-[40px] rounded-lg flex items-center justify-center text-ink-secondary hover:bg-subtle hover:text-primary-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600"
             title="Phóng to bản đồ"
             aria-label="Phóng to bản đồ"
           >
-            <Plus className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
+            <Plus className="w-4 h-4" aria-hidden="true" />
           </button>
-          <div className="w-full h-px bg-slate-200/80" />
+          <div className="w-full h-px bg-stone-200" />
           <button
             type="button"
             onClick={handleZoomOut}
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-slate-700 hover:bg-slate-100 hover:text-blue-600 active:scale-95 transition-all cursor-pointer"
+            className="min-w-[40px] min-h-[40px] rounded-lg flex items-center justify-center text-ink-secondary hover:bg-subtle hover:text-primary-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600"
             title="Thu nhỏ bản đồ"
             aria-label="Thu nhỏ bản đồ"
           >
-            <Minus className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
+            <Minus className="w-4 h-4" aria-hidden="true" />
           </button>
-          <div className="w-full h-px bg-slate-200/80" />
+          <div className="w-full h-px bg-stone-200" />
           <button
             type="button"
             onClick={handleFitAll}
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-slate-700 hover:bg-slate-100 hover:text-blue-600 active:scale-95 transition-all cursor-pointer"
+            className="min-w-[40px] min-h-[40px] rounded-lg flex items-center justify-center text-ink-secondary hover:bg-subtle hover:text-primary-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600"
             title="Căn chỉnh hiển thị toàn bộ phòng"
             aria-label="Căn chỉnh hiển thị toàn bộ phòng"
           >
-            <RotateCcw className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            <RotateCcw className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
-        {/* Floating helper pill (Bottom-Left - compact on mobile) */}
-        <div className="absolute bottom-2.5 left-2.5 sm:bottom-3 sm:left-3 z-[400] max-w-[calc(100%-140px)] bg-white/95 backdrop-blur-md px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full border border-slate-200/90 shadow-md text-[11px] sm:text-xs font-medium text-slate-700 flex items-center gap-1.5 sm:gap-2 pointer-events-none truncate">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+        {/* Floating helper pill (Bottom-Left) */}
+        <div className="absolute bottom-3 left-3 z-[400] max-w-[calc(100%-80px)] bg-surface/95 px-3 py-1.5 rounded-full border border-stone-200 shadow-card text-xs font-medium text-ink-secondary flex items-center gap-2 pointer-events-none truncate">
+          <span className="w-2 h-2 rounded-full bg-primary-600 animate-pulse shrink-0" aria-hidden="true" />
           <span className="sm:hidden truncate">Chạm ghim để xem</span>
           <span className="hidden sm:inline">Bấm vào ghim giá tiền để xem phòng</span>
         </div>

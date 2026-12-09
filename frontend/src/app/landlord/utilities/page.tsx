@@ -27,6 +27,13 @@ import {
 import { InvoiceDetailModal } from "@/features/billing/InvoiceDetailModal";
 import { useToast } from "@/components/Toast";
 import { Modal } from "@/components/Modal";
+import { Badge } from "@/components/Badge";
+import { Button } from "@/components/Button";
+import { Checkbox } from "@/components/Checkbox";
+import { Input, Textarea } from "@/components/Input";
+import { Select } from "@/components/Select";
+import { EmptyState, LoadingSpinner } from "@/components/FeedbackStates";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/Table";
 import {
   Zap,
   Droplet,
@@ -34,9 +41,7 @@ import {
   DollarSign,
   Settings,
   Building2,
-  Wifi,
   ShieldCheck,
-  RefreshCw,
   Receipt,
   CheckCircle2,
   AlertCircle,
@@ -44,7 +49,6 @@ import {
   Eye,
   XCircle,
   FilePlus2,
-  Loader2,
   DoorOpen,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -64,7 +68,6 @@ function LandlordUtilitiesPageContent() {
   const [rooms, setRooms] = useState<RoomDto[]>([]);
   const [selectedRoomScope, setSelectedRoomScope] = useState<number | null>(null); // null = Toàn bộ tòa nhà, number = Phòng cụ thể
   const [tariffs, setTariffs] = useState<TariffDto[]>([]);
-  const [loadingTariffs, setLoadingTariffs] = useState(false);
 
   // Contracts, Readings, Invoices & Debts
   const [contracts, setContracts] = useState<LeasingContractDto[]>([]);
@@ -85,21 +88,15 @@ function LandlordUtilitiesPageContent() {
   // Tariff Summary State
   const [elecUnitPrice, setElecUnitPrice] = useState(3800);
   const [waterUnitPrice, setWaterUnitPrice] = useState(28000);
-  const [serviceFee, setServiceFee] = useState(150000);
+  const [serviceFee, setServiceFee] = useState(0);
 
   // Tariff Edit Form State
   const [formElecPrice, setFormElecPrice] = useState(3800);
   const [formElecMethod, setFormElecMethod] = useState("PER_KWH");
   const [formWaterPrice, setFormWaterPrice] = useState(28000);
   const [formWaterMethod, setFormWaterMethod] = useState("PER_M3");
-  const [formInternetPrice, setFormInternetPrice] = useState(100000);
-  const [formInternetMethod, setFormInternetMethod] = useState("FIXED_PER_MONTH");
-  const [formServicePrice, setFormServicePrice] = useState(150000);
+  const [formServicePrice, setFormServicePrice] = useState(0);
   const [formServiceMethod, setFormServiceMethod] = useState("FIXED_PER_MONTH");
-  const [formCleaningPrice, setFormCleaningPrice] = useState(50000);
-  const [formCleaningMethod, setFormCleaningMethod] = useState("FIXED_PER_MONTH");
-  const [formParkingPrice, setFormParkingPrice] = useState(100000);
-  const [formParkingMethod, setFormParkingMethod] = useState("FIXED_PER_MONTH");
   const [savingTariffs, setSavingTariffs] = useState(false);
 
   // Meter Reading Form State
@@ -159,17 +156,13 @@ function LandlordUtilitiesPageContent() {
 
   // Load tariffs for selected property and optional roomId
   const loadTariffs = useCallback(async (propId: number, roomId: number | null) => {
-    setLoadingTariffs(true);
     try {
       const res = await propertiesApi.getTariffs(propId, roomId);
       if (res.isSuccess && res.data) {
         setTariffs(res.data);
         const e = res.data.find((t) => t.tariffType === "ELECTRICITY");
         const w = res.data.find((t) => t.tariffType === "WATER");
-        const net = res.data.find((t) => t.tariffType === "INTERNET");
         const s = res.data.find((t) => t.tariffType === "SERVICE");
-        const c = res.data.find((t) => t.tariffType === "CLEANING");
-        const p = res.data.find((t) => t.tariffType === "PARKING");
 
         if (e) {
           setElecUnitPrice(e.unitPrice);
@@ -181,37 +174,12 @@ function LandlordUtilitiesPageContent() {
           setFormWaterPrice(w.unitPrice);
           setFormWaterMethod(w.calcMethod || "PER_M3");
         }
-        if (net) {
-          setFormInternetPrice(net.unitPrice);
-          setFormInternetMethod(net.calcMethod || "FIXED_PER_MONTH");
-        }
-        if (s) {
-          setFormServicePrice(s.unitPrice);
-          setFormServiceMethod(s.calcMethod || "FIXED_PER_MONTH");
-        }
-        if (c) {
-          setFormCleaningPrice(c.unitPrice);
-          setFormCleaningMethod(c.calcMethod || "FIXED_PER_MONTH");
-        }
-        if (p) {
-          setFormParkingPrice(p.unitPrice);
-          setFormParkingMethod(p.calcMethod || "FIXED_PER_MONTH");
-        }
-
-        const totalFixedServices = res.data
-          .filter(
-            (t) =>
-              t.tariffType !== "ELECTRICITY" &&
-              t.tariffType !== "WATER" &&
-              t.calcMethod !== "FREE"
-          )
-          .reduce((sum, t) => sum + (t.unitPrice || 0), 0);
-        setServiceFee(totalFixedServices);
+        setFormServicePrice(s?.unitPrice ?? 0);
+        setFormServiceMethod(s?.calcMethod ?? "FIXED_PER_MONTH");
+        setServiceFee(s && s.calcMethod !== "FREE" ? s.unitPrice : 0);
       }
     } catch (err) {
       console.warn("Could not load tariffs", err);
-    } finally {
-      setLoadingTariffs(false);
     }
   }, []);
 
@@ -309,24 +277,9 @@ function LandlordUtilitiesPageContent() {
             unitPrice: formWaterMethod === "FREE" ? 0 : Number(formWaterPrice),
           },
           {
-            tariffType: "INTERNET",
-            calcMethod: formInternetMethod,
-            unitPrice: formInternetMethod === "FREE" ? 0 : Number(formInternetPrice),
-          },
-          {
             tariffType: "SERVICE",
             calcMethod: formServiceMethod,
             unitPrice: formServiceMethod === "FREE" ? 0 : Number(formServicePrice),
-          },
-          {
-            tariffType: "CLEANING",
-            calcMethod: formCleaningMethod,
-            unitPrice: formCleaningMethod === "FREE" ? 0 : Number(formCleaningPrice),
-          },
-          {
-            tariffType: "PARKING",
-            calcMethod: formParkingMethod,
-            unitPrice: formParkingMethod === "FREE" ? 0 : Number(formParkingPrice),
           },
         ],
       };
@@ -556,22 +509,20 @@ function LandlordUtilitiesPageContent() {
 
   if (!user || role === "Tenant") {
     return (
-      <div className="max-w-md mx-auto px-4 py-20 text-center space-y-4">
-        <div className="w-16 h-16 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto shadow-xs">
-          <Zap className="w-8 h-8" />
-        </div>
-        <h2 className="text-xl font-black text-slate-900">Quản Lý Tiền Điện Nước</h2>
-        <p className="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
-          Vui lòng đăng nhập với tài khoản <strong>Chủ nhà (Landlord)</strong> để thiết lập đơn giá, ghi chỉ số điện nước và phát hành hóa đơn phòng.
-        </p>
-        <div className="pt-2">
-          <Link
-            href="/auth/login?redirect=/landlord/utilities"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 text-white font-bold text-xs hover:bg-blue-700 shadow-md shadow-blue-500/20 transition-all"
-          >
-            <span>Đăng nhập tài khoản Chủ nhà</span>
-          </Link>
-        </div>
+      <div className="max-w-md mx-auto px-4 py-20">
+        <EmptyState
+          icon={<Zap className="w-6 h-6 text-amber-600" aria-hidden="true" />}
+          title="Quản Lý Tiền Điện Nước"
+          description="Vui lòng đăng nhập với tài khoản Chủ nhà (Landlord) để thiết lập đơn giá, ghi chỉ số điện nước và phát hành hóa đơn phòng."
+          action={
+            <Link
+              href="/auth/login?redirect=/landlord/utilities"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-600 text-white font-bold text-xs hover:bg-primary-700 shadow-card transition-all"
+            >
+              <span>Đăng nhập tài khoản Chủ nhà</span>
+            </Link>
+          }
+        />
       </div>
     );
   }
@@ -586,75 +537,74 @@ function LandlordUtilitiesPageContent() {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full flex-1 space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-stone-200">
         <div>
-          <div className="flex items-center gap-2 text-amber-600 text-xs font-bold uppercase tracking-wider mb-1">
+          <div className="flex items-center gap-2 text-amber-700 text-xs font-bold uppercase tracking-wider mb-1">
             <Zap className="w-4 h-4" />
-            <span>Quản lý tiền điện, nước & khoản thu dịch vụ</span>
+            <span>Quản lý tiền điện, nước &amp; khoản thu dịch vụ</span>
           </div>
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight">
-            Quản Lý Tiền Điện, Nước & Phát Hành Hóa Đơn
+          <h1 className="font-heading text-2xl font-black text-ink-primary tracking-tight">
+            Quản Lý Tiền Điện, Nước &amp; Phát Hành Hóa Đơn
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-ink-muted mt-1">
             Thiết lập đơn giá cho từng tòa nhà hoặc từng phòng, ghi chỉ số công tơ đầu kỳ/cuối kỳ, tự động tính tiền và theo dõi khoản thu.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {selectedPropId && (
-            <button
+            <Button
+              variant="primary"
+              size="md"
               onClick={() => setIsTariffModalOpen(true)}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
+              leftIcon={<Settings className="w-4 h-4" />}
             >
-              <Settings className="w-4 h-4" />
-              <span>
-                Thiết Lập Đơn Giá ({selectedRoomObj ? `Phòng ${selectedRoomObj.roomNumber}` : "Cả Tòa Nhà"})
-              </span>
-            </button>
+              Thiết Lập Đơn Giá ({selectedRoomObj ? `Phòng ${selectedRoomObj.roomNumber}` : "Cả Tòa Nhà"})
+            </Button>
           )}
         </div>
       </div>
 
       {/* Scope & Period Selector Bar */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs grid grid-cols-1 md:grid-cols-4 gap-4 items-center">
+      <div className="bg-surface rounded-2xl border border-stone-200 p-4 shadow-card grid grid-cols-1 md:grid-cols-3 gap-4 items-center">
         {/* 1. Property Selector */}
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
             <Building2 className="w-5 h-5" />
           </div>
           <div className="min-w-0 flex-1">
-            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+            <span className="text-xs font-bold text-ink-muted uppercase tracking-wider block">
               Tòa nhà áp dụng
             </span>
-            <select
+            <Select
+              aria-label="Tòa nhà áp dụng"
               value={selectedPropId || ""}
               onChange={(e) => setSelectedPropId(Number(e.target.value))}
-              className="font-bold text-slate-900 text-xs sm:text-sm bg-transparent border-none p-0 focus:ring-0 cursor-pointer w-full truncate"
             >
               {properties.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         </div>
 
         {/* 2. Room Scope Selector (Property-wide vs Specific Room) */}
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-primary-50 text-primary-600 flex items-center justify-center shrink-0">
             <DoorOpen className="w-5 h-5" />
           </div>
           <div className="min-w-0 flex-1">
-            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-              Phạm vi đơn giá & lọc phòng
+            <span className="text-xs font-bold text-ink-muted uppercase tracking-wider block">
+              Phạm vi đơn giá &amp; lọc phòng
             </span>
-            <select
+            <Select
+              aria-label="Phạm vi đơn giá và lọc phòng"
               value={selectedRoomScope ?? "ALL"}
               onChange={(e) =>
                 setSelectedRoomScope(e.target.value === "ALL" ? null : Number(e.target.value))
               }
-              className="font-bold text-slate-900 text-xs sm:text-sm bg-transparent border-none p-0 focus:ring-0 cursor-pointer w-full truncate"
             >
               <option value="ALL">Toàn bộ tòa nhà ({rooms.length} phòng)</option>
               {rooms.map((r) => (
@@ -662,75 +612,59 @@ function LandlordUtilitiesPageContent() {
                   Phòng {r.roomNumber} (Tầng {r.floor})
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         </div>
 
         {/* 3. Billing Period (Month / Year) */}
         <div className="flex items-center gap-2">
           <div className="flex-1">
-            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-              Kỳ ghi chỉ số & thu tiền
+            <span className="text-xs font-bold text-ink-muted uppercase tracking-wider block mb-1">
+              Kỳ ghi chỉ số &amp; thu tiền
             </span>
             <div className="flex items-center gap-2">
-              <select
+              <Select
+                aria-label="Tháng ghi chỉ số"
                 value={selectedMonth}
                 onChange={(e) => setSelectedMonth(Number(e.target.value))}
-                className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800"
               >
                 {Array.from({ length: 12 }, (_, idx) => idx + 1).map((m) => (
                   <option key={m} value={m}>
                     Tháng {String(m).padStart(2, "0")}
                   </option>
                 ))}
-              </select>
-              <select
+              </Select>
+              <Select
+                aria-label="Năm ghi chỉ số"
                 value={selectedYear}
                 onChange={(e) => setSelectedYear(Number(e.target.value))}
-                className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800"
               >
                 {[now.getFullYear() - 1, now.getFullYear(), now.getFullYear() + 1].map((y) => (
                   <option key={y} value={y}>
                     Năm {y}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
           </div>
-        </div>
-
-        {/* 4. Refresh action */}
-        <div className="flex items-center justify-end gap-2">
-          <button
-            onClick={() => {
-              if (selectedPropId) loadTariffs(selectedPropId, selectedRoomScope);
-              loadBillingAndReadingsData();
-            }}
-            className="px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 flex items-center gap-1.5 cursor-pointer"
-          >
-            <RefreshCw
-              className={cn("w-3.5 h-3.5", (loadingTariffs || loadingData) && "animate-spin")}
-            />
-            <span>Làm mới dữ liệu</span>
-          </button>
         </div>
       </div>
 
       {/* SECTION 1: Chức năng 1 - Đơn Giá Điện Nước Đang Áp Dụng */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between gap-4">
+        <div className="bg-surface p-5 rounded-2xl border border-stone-200 shadow-card flex items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
               <Zap className="w-6 h-6" />
             </div>
             <div>
-              <span className="text-[11px] font-bold text-slate-400 uppercase">
+              <span className="text-xs font-bold text-ink-muted uppercase">
                 Đơn giá điện ({selectedRoomObj ? `Phòng ${selectedRoomObj.roomNumber}` : "Tòa nhà"})
               </span>
-              <span className="text-xl font-black text-slate-900 block">
+              <span className="text-xl font-black text-ink-primary block tabular-nums">
                 {elecUnitPrice.toLocaleString("vi-VN")} đ/kWh
               </span>
-              <span className="text-[10px] text-slate-500">
+              <span className="text-xs text-ink-muted">
                 {tariffs.find((t) => t.tariffType === "ELECTRICITY")?.roomId
                   ? "Đơn giá riêng của phòng"
                   : `Áp dụng chung: ${selectedProperty?.name || "Tòa nhà"}`}
@@ -739,19 +673,19 @@ function LandlordUtilitiesPageContent() {
           </div>
         </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between gap-4">
+        <div className="bg-surface p-5 rounded-2xl border border-stone-200 shadow-card flex items-center justify-between gap-4">
           <div className="flex items-center gap-4">
-            <div className="w-12 h-12 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
+            <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
               <Droplet className="w-6 h-6" />
             </div>
             <div>
-              <span className="text-[11px] font-bold text-slate-400 uppercase">
+              <span className="text-xs font-bold text-ink-muted uppercase">
                 Đơn giá nước ({selectedRoomObj ? `Phòng ${selectedRoomObj.roomNumber}` : "Tòa nhà"})
               </span>
-              <span className="text-xl font-black text-slate-900 block">
+              <span className="text-xl font-black text-ink-primary block tabular-nums">
                 {waterUnitPrice.toLocaleString("vi-VN")} đ/m³
               </span>
-              <span className="text-[10px] text-slate-500">
+              <span className="text-xs text-ink-muted">
                 {tariffs.find((t) => t.tariffType === "WATER")?.roomId
                   ? "Đơn giá riêng của phòng"
                   : "Đồng hồ nước theo khối (m³)"}
@@ -760,20 +694,17 @@ function LandlordUtilitiesPageContent() {
           </div>
         </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between gap-4">
+        <div className="bg-surface p-5 rounded-2xl border border-stone-200 shadow-card flex items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
               <DollarSign className="w-6 h-6" />
             </div>
             <div>
-              <span className="text-[11px] font-bold text-slate-400 uppercase">
-                Tổng phí dịch vụ cố định
+              <span className="text-xs font-bold text-ink-muted uppercase">
+                Đơn giá dịch vụ chung
               </span>
-              <span className="text-xl font-black text-emerald-600 block">
+              <span className="text-xl font-black text-emerald-700 block tabular-nums">
                 {serviceFee.toLocaleString("vi-VN")} đ/tháng
-              </span>
-              <span className="text-[10px] text-slate-500">
-                Internet, vệ sinh, gửi xe, dịch vụ chung
               </span>
             </div>
           </div>
@@ -782,60 +713,60 @@ function LandlordUtilitiesPageContent() {
 
       {/* SECTION 2: Chức năng 4 - Theo Dõi Khoản Thu Điện Nước & Tiền Phòng Trong Kỳ */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+        <div className="bg-surface p-4 rounded-2xl border border-stone-200 shadow-card flex items-center gap-3.5">
+          <div className="w-10 h-10 rounded-xl bg-primary-50 text-primary-600 flex items-center justify-center shrink-0">
             <Receipt className="w-5 h-5" />
           </div>
           <div>
-            <span className="text-[11px] font-semibold text-slate-500 block">
+            <span className="text-xs font-semibold text-ink-muted block">
               Tổng phải thu kỳ {String(selectedMonth).padStart(2, "0")}/{selectedYear} ({periodTotals.count} HĐ)
             </span>
-            <span className="text-base font-black text-slate-900">
+            <span className="text-base font-black text-ink-primary tabular-nums">
               {formatVnd(periodTotals.totalReceivable)}
             </span>
-            <span className="block text-[10px] text-amber-600 font-semibold">
+            <span className="block text-xs text-amber-700 font-semibold tabular-nums">
               Trong đó Điện/Nước/DV: {formatVnd(periodTotals.totalUtilityReceivable)}
             </span>
           </div>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex items-center gap-3.5">
+        <div className="bg-surface p-4 rounded-2xl border border-stone-200 shadow-card flex items-center gap-3.5">
           <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
             <CheckCircle2 className="w-5 h-5" />
           </div>
           <div>
-            <span className="text-[11px] font-semibold text-slate-500 block">
+            <span className="text-xs font-semibold text-ink-muted block">
               Đã thu trong kỳ
             </span>
-            <span className="text-base font-black text-emerald-600">
+            <span className="text-base font-black text-emerald-700 tabular-nums">
               {formatVnd(periodTotals.totalCollected)}
             </span>
           </div>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex items-center gap-3.5">
+        <div className="bg-surface p-4 rounded-2xl border border-stone-200 shadow-card flex items-center gap-3.5">
           <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
             <Wallet className="w-5 h-5" />
           </div>
           <div>
-            <span className="text-[11px] font-semibold text-slate-500 block">
+            <span className="text-xs font-semibold text-ink-muted block">
               Còn nợ kỳ này
             </span>
-            <span className="text-base font-black text-amber-600">
+            <span className="text-base font-black text-amber-700 tabular-nums">
               {formatVnd(periodTotals.totalRemaining)}
             </span>
           </div>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex items-center gap-3.5">
+        <div className="bg-surface p-4 rounded-2xl border border-stone-200 shadow-card flex items-center gap-3.5">
           <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
             <AlertCircle className="w-5 h-5" />
           </div>
           <div>
-            <span className="text-[11px] font-semibold text-slate-500 block">
+            <span className="text-xs font-semibold text-ink-muted block">
               Tổng nợ quá hạn lũy kế ({debtSummary?.totalOverdueInvoices ?? 0} HĐ)
             </span>
-            <span className="text-base font-black text-rose-600">
+            <span className="text-base font-black text-rose-700 tabular-nums">
               {formatVnd(debtSummary?.totalOverdueDebt ?? 0)}
             </span>
           </div>
@@ -843,41 +774,35 @@ function LandlordUtilitiesPageContent() {
       </div>
 
       {/* SECTION 3: Chức năng 2 & 3 - Ghi Chỉ Số Điện Nước & Tính Tiền Tự Động Theo Hợp Đồng/Phòng */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-        <div className="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="bg-surface rounded-2xl border border-stone-200 shadow-card overflow-hidden">
+        <div className="p-5 border-b border-stone-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
+            <h2 className="font-heading text-sm font-black text-ink-primary flex items-center gap-2">
               <Calculator className="w-4 h-4 text-amber-600" />
               <span>
-                Ghi Chỉ Số Công Tơ & Tính Tiền Điện Nước Kỳ Tháng{" "}
+                Ghi Chỉ Số Công Tơ &amp; Tính Tiền Điện Nước Kỳ Tháng{" "}
                 {String(selectedMonth).padStart(2, "0")}/{selectedYear}
               </span>
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-ink-muted mt-0.5">
               Nhập chỉ số đầu kỳ và cuối kỳ cho từng phòng đang có hợp đồng thuê. Hệ thống tự động tính lượng tiêu thụ, thành tiền điện nước và tích hợp vào hóa đơn.
             </p>
           </div>
         </div>
 
         {loadingData ? (
-          <div className="p-6 sm:p-12 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
-            <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-            <span>Đang tải danh sách phòng và chỉ số điện nước...</span>
-          </div>
+          <LoadingSpinner label="Đang tải danh sách phòng và chỉ số điện nước..." size="sm" className="py-10" />
         ) : billableContracts.length === 0 ? (
-          <div className="p-6 sm:p-10 text-center space-y-2">
-            <Calculator className="w-8 h-8 text-slate-300 mx-auto" />
-            <h3 className="text-xs font-bold text-slate-800">
-              Chưa có hợp đồng đang thuê (ACTIVE) nào trong phạm vi đã chọn
-            </h3>
-            <p className="text-xs text-slate-500 max-w-md mx-auto">
-              Chỉ các phòng có hợp đồng đang hiệu lực (ACTIVE) hoặc hợp đồng vừa kết thúc chờ chốt kỳ cuối mới thực hiện ghi chỉ số điện nước và phát hành hóa đơn.
-            </p>
-          </div>
+          <EmptyState
+            icon={<Calculator className="w-6 h-6" aria-hidden="true" />}
+            title="Chưa có hợp đồng đang thuê (ACTIVE) nào trong phạm vi đã chọn"
+            description="Chỉ các phòng có hợp đồng đang hiệu lực (ACTIVE) hoặc hợp đồng vừa kết thúc chờ chốt kỳ cuối mới thực hiện ghi chỉ số điện nước và phát hành hóa đơn."
+            className="border-0 rounded-none"
+          />
         ) : (
           <>
             {/* Mobile Card View (< md) */}
-            <div className="md:hidden divide-y divide-slate-100">
+            <div className="md:hidden divide-y divide-stone-100">
               {billableContracts.map((ctr) => {
                 const info = contractMap[ctr.id];
                 const roomObj = roomMap[ctr.roomId];
@@ -888,81 +813,75 @@ function LandlordUtilitiesPageContent() {
                 const invMeta = activeInvoice ? getInvoiceStatusMeta(activeInvoice.status) : null;
 
                 return (
-                  <div key={ctr.id} className="p-4 space-y-3 text-xs bg-white">
+                  <div key={ctr.id} className="p-4 space-y-3 text-xs bg-surface">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <span className="font-black text-slate-900 text-sm block">
+                        <span className="font-black text-ink-primary text-sm block">
                           {roomObj ? `Phòng ${roomObj.roomNumber}` : info?.roomName || `Phòng #${ctr.roomId}`}
                         </span>
-                        <span className="text-[11px] text-slate-500 font-mono block truncate">
+                        <span className="text-xs text-ink-muted font-mono block truncate">
                           {ctr.contractCode} • {formatVnd(ctr.monthlyRent)}/tháng
                         </span>
                       </div>
                       {activeInvoice && invMeta ? (
-                        <span
-                          className={cn(
-                            "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border shrink-0",
-                            invMeta.badgeClass
-                          )}
-                        >
+                        <Badge variant={invMeta.badgeVariant} className="shrink-0">
                           <span className={cn("w-1.5 h-1.5 rounded-full", invMeta.dotClass)} />
                           {invMeta.label}
-                        </span>
+                        </Badge>
                       ) : (
-                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 shrink-0">
-                          Chưa phát hành HĐ
-                        </span>
+                        <Badge variant="neutral" className="shrink-0">Chưa phát hành HĐ</Badge>
                       )}
                     </div>
 
-                    <div className="grid grid-cols-1 xs:grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <div className="p-2.5 rounded-xl bg-amber-50/60 border border-amber-200/70 space-y-0.5">
                         <div className="flex items-center justify-between gap-1">
                           <span className="font-bold text-amber-900">Điện</span>
-                          <span className="font-black text-slate-900">
+                          <span className="font-black text-ink-primary tabular-nums">
                             {reading ? formatVnd(reading.electricityCost) : "—"}
                           </span>
                         </div>
                         {reading ? (
-                          <div className="text-[11px] text-slate-600 font-mono">
+                          <div className="text-xs text-ink-secondary font-mono">
                             {reading.electricityOld} → {reading.electricityNew} ({reading.electricityUsage} kWh)
                           </div>
                         ) : (
-                          <div className="text-[11px] text-slate-400 italic">Chưa ghi chỉ số</div>
+                          <div className="text-xs text-ink-muted italic">Chưa ghi chỉ số</div>
                         )}
                       </div>
 
-                      <div className="p-2.5 rounded-xl bg-sky-50/60 border border-sky-200/70 space-y-0.5">
+                      <div className="p-2.5 rounded-xl bg-blue-50/60 border border-blue-200/70 space-y-0.5">
                         <div className="flex items-center justify-between gap-1">
-                          <span className="font-bold text-sky-900">Nước</span>
-                          <span className="font-black text-slate-900">
+                          <span className="font-bold text-blue-900">Nước</span>
+                          <span className="font-black text-ink-primary tabular-nums">
                             {reading ? formatVnd(reading.waterCost) : "—"}
                           </span>
                         </div>
                         {reading ? (
-                          <div className="text-[11px] text-slate-600 font-mono">
+                          <div className="text-xs text-ink-secondary font-mono">
                             {reading.waterOld} → {reading.waterNew} ({reading.waterUsage} m³)
                           </div>
                         ) : (
-                          <div className="text-[11px] text-slate-400 italic">Chưa ghi chỉ số</div>
+                          <div className="text-xs text-ink-muted italic">Chưa ghi chỉ số</div>
                         )}
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-secondary">
                       <span>
-                        Phí DV: <strong className="text-slate-900">{reading ? formatVnd(reading.serviceCost) : formatVnd(serviceFee)}</strong>
+                        Phí DV: <strong className="text-ink-primary tabular-nums">{reading ? formatVnd(reading.serviceCost) : formatVnd(serviceFee)}</strong>
                       </span>
                       {activeInvoice && (
                         <span>
-                          Tổng HĐ: <strong className="text-blue-600">{formatVnd(activeInvoice.totalAmount)}</strong>
+                          Tổng HĐ: <strong className="text-primary-700 tabular-nums">{formatVnd(activeInvoice.totalAmount)}</strong>
                         </span>
                       )}
                     </div>
 
                     <div className="flex items-center gap-2 pt-1">
-                      <button
-                        type="button"
+                      <Button
+                        variant="outline"
+                        size="sm"
                         disabled={Boolean(activeInvoice)}
                         onClick={() => handleOpenReadingModal(ctr)}
                         title={
@@ -970,34 +889,32 @@ function LandlordUtilitiesPageContent() {
                             ? "Đã có hóa đơn trong kỳ (BR-BIL-13). Cần hủy hóa đơn nếu muốn sửa lại chỉ số."
                             : "Ghi hoặc cập nhật chỉ số công tơ điện nước"
                         }
-                        className="flex-1 px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-xs transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                        className="flex-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200"
                       >
                         {reading ? "Sửa chỉ số" : "Ghi chỉ số"}
-                      </button>
+                      </Button>
 
                       {!activeInvoice ? (
-                        <button
-                          type="button"
-                          disabled={creatingInvoiceContractId === ctr.id}
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          loading={creatingInvoiceContractId === ctr.id}
                           onClick={() => handleCreateInvoice(ctr.id)}
-                          className="flex-1 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition-colors inline-flex items-center justify-center gap-1 disabled:opacity-50 cursor-pointer"
+                          leftIcon={<FilePlus2 className="w-3.5 h-3.5" />}
+                          className="flex-1"
                         >
-                          {creatingInvoiceContractId === ctr.id ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <FilePlus2 className="w-3.5 h-3.5" />
-                          )}
-                          <span>Phát hành HĐ</span>
-                        </button>
+                          Phát hành HĐ
+                        </Button>
                       ) : (
-                        <button
-                          type="button"
+                        <Button
+                          variant="secondary"
+                          size="sm"
                           onClick={() => setDetailInvoiceId(activeInvoice.id)}
-                          className="flex-1 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition-colors inline-flex items-center justify-center gap-1 cursor-pointer"
+                          leftIcon={<Eye className="w-3.5 h-3.5" />}
+                          className="flex-1"
                         >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>Xem HĐ</span>
-                        </button>
+                          Xem HĐ
+                        </Button>
                       )}
                     </div>
                   </div>
@@ -1006,21 +923,21 @@ function LandlordUtilitiesPageContent() {
             </div>
 
             {/* Desktop Table (>= md) */}
-            <div className="hidden md:block overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold">
-                  <th className="py-3 px-4">Phòng / Hợp đồng</th>
-                  <th className="py-3 px-4">Chỉ số Điện (Đầu → Cuối)</th>
-                  <th className="py-3 px-4 text-right">Tiền Điện</th>
-                  <th className="py-3 px-4">Chỉ số Nước (Đầu → Cuối)</th>
-                  <th className="py-3 px-4 text-right">Tiền Nước</th>
-                  <th className="py-3 px-4 text-right">Phí DV</th>
-                  <th className="py-3 px-4">Trạng thái Hóa đơn kỳ</th>
-                  <th className="py-3 px-4 text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 bg-white">
+            <div className="hidden md:block">
+            <Table>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead>Phòng / Hợp đồng</TableHead>
+                  <TableHead>Chỉ số Điện (Đầu → Cuối)</TableHead>
+                  <TableHead numeric>Tiền Điện</TableHead>
+                  <TableHead>Chỉ số Nước (Đầu → Cuối)</TableHead>
+                  <TableHead numeric>Tiền Nước</TableHead>
+                  <TableHead numeric>Phí DV</TableHead>
+                  <TableHead>Trạng thái Hóa đơn kỳ</TableHead>
+                  <TableHead className="text-right">Thao tác</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {billableContracts.map((ctr) => {
                   const info = contractMap[ctr.id];
                   const roomObj = roomMap[ctr.roomId];
@@ -1031,91 +948,85 @@ function LandlordUtilitiesPageContent() {
                   const invMeta = activeInvoice ? getInvoiceStatusMeta(activeInvoice.status) : null;
 
                   return (
-                    <tr key={ctr.id} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="py-3.5 px-4">
-                        <span className="font-black text-slate-900 block">
+                    <TableRow key={ctr.id}>
+                      <TableCell>
+                        <span className="font-black text-ink-primary block">
                           {roomObj ? `Phòng ${roomObj.roomNumber}` : info?.roomName || `Phòng #${ctr.roomId}`}
                         </span>
-                        <span className="text-[11px] text-slate-500 font-mono">
+                        <span className="text-xs text-ink-muted font-mono">
                           {ctr.contractCode} • Thuê: {formatVnd(ctr.monthlyRent)}/tháng
                         </span>
-                      </td>
+                      </TableCell>
 
-                      <td className="py-3.5 px-4">
+                      <TableCell>
                         {reading ? (
-                          <div>
-                            <span className="font-mono text-slate-800">
-                              {reading.electricityOld} → <strong>{reading.electricityNew}</strong>
-                            </span>
-                            <span className="ml-1.5 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-bold text-[10px]">
-                              {reading.electricityUsage} kWh
-                            </span>
-                            <span className="block text-[10px] text-slate-400">
+                          <div className="space-y-0.5">
+                            <div className="flex items-center gap-1.5 whitespace-nowrap">
+                              <span className="font-mono text-ink-primary">
+                                {reading.electricityOld} → <strong>{reading.electricityNew}</strong>
+                              </span>
+                              <Badge variant="warning">{reading.electricityUsage} kWh</Badge>
+                            </div>
+                            <span className="block text-xs text-ink-muted whitespace-nowrap">
                               Đơn giá: {formatVnd(reading.electricityUnitPrice)}/kWh
                             </span>
                           </div>
                         ) : (
-                          <span className="text-slate-400 italic">Chưa ghi chỉ số</span>
+                          <span className="text-ink-muted italic">Chưa ghi chỉ số</span>
                         )}
-                      </td>
+                      </TableCell>
 
-                      <td className="py-3.5 px-4 text-right font-bold text-slate-900">
+                      <TableCell numeric className="font-bold text-ink-primary">
                         {reading ? formatVnd(reading.electricityCost) : "—"}
-                      </td>
+                      </TableCell>
 
-                      <td className="py-3.5 px-4">
+                      <TableCell>
                         {reading ? (
-                          <div>
-                            <span className="font-mono text-slate-800">
-                              {reading.waterOld} → <strong>{reading.waterNew}</strong>
-                            </span>
-                            <span className="ml-1.5 px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200 font-bold text-[10px]">
-                              {reading.waterUsage} m³
-                            </span>
-                            <span className="block text-[10px] text-slate-400">
+                          <div className="space-y-0.5">
+                            <div className="flex items-center gap-1.5 whitespace-nowrap">
+                              <span className="font-mono text-ink-primary">
+                                {reading.waterOld} → <strong>{reading.waterNew}</strong>
+                              </span>
+                              <Badge variant="info">{reading.waterUsage} m³</Badge>
+                            </div>
+                            <span className="block text-xs text-ink-muted whitespace-nowrap">
                               Đơn giá: {formatVnd(reading.waterUnitPrice)}/m³
                             </span>
                           </div>
                         ) : (
-                          <span className="text-slate-400 italic">Chưa ghi chỉ số</span>
+                          <span className="text-ink-muted italic">Chưa ghi chỉ số</span>
                         )}
-                      </td>
+                      </TableCell>
 
-                      <td className="py-3.5 px-4 text-right font-bold text-slate-900">
+                      <TableCell numeric className="font-bold text-ink-primary">
                         {reading ? formatVnd(reading.waterCost) : "—"}
-                      </td>
+                      </TableCell>
 
-                      <td className="py-3.5 px-4 text-right font-semibold text-slate-700">
+                      <TableCell numeric className="font-semibold text-ink-secondary">
                         {reading ? formatVnd(reading.serviceCost) : formatVnd(serviceFee)}
-                      </td>
+                      </TableCell>
 
-                      <td className="py-3.5 px-4">
+                      <TableCell>
                         {activeInvoice && invMeta ? (
                           <div className="space-y-0.5">
-                            <span
-                              className={cn(
-                                "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border",
-                                invMeta.badgeClass
-                              )}
-                            >
+                            <Badge variant={invMeta.badgeVariant}>
                               <span className={cn("w-1.5 h-1.5 rounded-full", invMeta.dotClass)} />
                               {invMeta.label}
-                            </span>
-                            <span className="block text-[11px] font-bold text-slate-800">
+                            </Badge>
+                            <span className="block text-xs font-bold text-ink-primary whitespace-nowrap tabular-nums">
                               Tổng HĐ: {formatVnd(activeInvoice.totalAmount)}
                             </span>
                           </div>
                         ) : (
-                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600">
-                            Chưa phát hành HĐ
-                          </span>
+                          <Badge variant="neutral">Chưa phát hành HĐ</Badge>
                         )}
-                      </td>
+                      </TableCell>
 
-                      <td className="py-3.5 px-4 text-right">
+                      <TableCell className="text-right">
                         <div className="inline-flex items-center justify-end gap-2">
-                          <button
-                            type="button"
+                          <Button
+                            variant="outline"
+                            size="sm"
                             disabled={Boolean(activeInvoice)}
                             onClick={() => handleOpenReadingModal(ctr)}
                             title={
@@ -1123,92 +1034,87 @@ function LandlordUtilitiesPageContent() {
                                 ? "Đã có hóa đơn trong kỳ (BR-BIL-13). Cần hủy hóa đơn nếu muốn sửa lại chỉ số."
                                 : "Ghi hoặc cập nhật chỉ số công tơ điện nước"
                             }
-                            className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-xs transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                            className="bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200 whitespace-nowrap"
                           >
                             {reading ? "Sửa chỉ số" : "Ghi chỉ số"}
-                          </button>
+                          </Button>
 
                           {!activeInvoice ? (
-                            <button
-                              type="button"
-                              disabled={creatingInvoiceContractId === ctr.id}
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              loading={creatingInvoiceContractId === ctr.id}
                               onClick={() => handleCreateInvoice(ctr.id)}
-                              className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition-colors inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                              leftIcon={<FilePlus2 className="w-3.5 h-3.5" />}
+                              className="whitespace-nowrap"
                             >
-                              {creatingInvoiceContractId === ctr.id ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <FilePlus2 className="w-3.5 h-3.5" />
-                              )}
-                              <span>Phát hành HĐ</span>
-                            </button>
+                              Phát hành HĐ
+                            </Button>
                           ) : (
-                            <button
-                              type="button"
+                            <Button
+                              variant="secondary"
+                              size="sm"
                               onClick={() => setDetailInvoiceId(activeInvoice.id)}
-                              className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition-colors inline-flex items-center gap-1 cursor-pointer"
+                              leftIcon={<Eye className="w-3.5 h-3.5" />}
+                              className="whitespace-nowrap"
                             >
-                              <Eye className="w-3.5 h-3.5" />
-                              <span>Xem HĐ</span>
-                            </button>
+                              Xem HĐ
+                            </Button>
                           )}
                         </div>
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   );
                 })}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
           </>
         )}
       </div>
 
       {/* SECTION 4: Danh Sách Hóa Đơn & Theo Dõi Khoản Phải Thu, Đã Thu, Còn Nợ */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="bg-surface rounded-2xl border border-stone-200 shadow-card overflow-hidden">
+        <div className="p-4 sm:p-5 border-b border-stone-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
-              <Receipt className="w-4 h-4 text-blue-600" />
+            <h2 className="font-heading text-sm font-black text-ink-primary flex items-center gap-2">
+              <Receipt className="w-4 h-4 text-primary-600" />
               <span>
-                Danh Sách Khoản Phải Thu, Đã Thu & Còn Nợ (Kỳ{" "}
+                Danh Sách Khoản Phải Thu, Đã Thu &amp; Còn Nợ (Kỳ{" "}
                 {String(selectedMonth).padStart(2, "0")}/{selectedYear})
               </span>
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-ink-muted mt-0.5">
               Theo dõi tiền thuê, tiền điện, tiền nước và trạng thái thanh toán VNPay của từng phòng.
             </p>
           </div>
 
           <div className="flex items-center gap-2">
-            <select
+            <Select
+              aria-label="Trạng thái hóa đơn"
               value={invoiceStatusFilter}
               onChange={(e) => setInvoiceStatusFilter(e.target.value)}
-              className="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700"
             >
               {INVOICE_STATUS_FILTER_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         </div>
 
         {filteredInvoices.length === 0 ? (
-          <div className="p-6 sm:p-10 text-center space-y-2">
-            <Receipt className="w-8 h-8 text-slate-300 mx-auto" />
-            <p className="text-xs font-bold text-slate-700">
-              Chưa có hóa đơn nào trong kỳ {String(selectedMonth).padStart(2, "0")}/{selectedYear} khớp bộ lọc
-            </p>
-            <p className="text-[11px] text-slate-500">
-              Hãy ghi chỉ số điện nước ở bảng trên và bấm &ldquo;Phát hành HĐ&rdquo; để tạo hóa đơn thu tiền cho kỳ này.
-            </p>
-          </div>
+          <EmptyState
+            icon={<Receipt className="w-6 h-6" aria-hidden="true" />}
+            title={`Chưa có hóa đơn nào trong kỳ ${String(selectedMonth).padStart(2, "0")}/${selectedYear} khớp bộ lọc`}
+            description="Hãy ghi chỉ số điện nước ở bảng trên và bấm “Phát hành HĐ” để tạo hóa đơn thu tiền cho kỳ này."
+            className="border-0 rounded-none"
+          />
         ) : (
           <>
             {/* Mobile Card View (< md) */}
-            <div className="md:hidden divide-y divide-slate-100">
+            <div className="md:hidden divide-y divide-stone-100">
               {filteredInvoices.map((inv) => {
                 const meta = getInvoiceStatusMeta(inv.status);
                 const roomObj = roomMap[inv.roomId];
@@ -1217,85 +1123,82 @@ function LandlordUtilitiesPageContent() {
                 const canCancel = inv.status === "UNPAID" || inv.status === "OVERDUE";
 
                 return (
-                  <div key={inv.id} className="p-4 space-y-3 text-xs bg-white">
+                  <div key={inv.id} className="p-4 space-y-3 text-xs bg-surface">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <span className="font-mono font-bold text-slate-900 block">
+                        <span className="font-mono font-bold text-ink-primary block">
                           {inv.invoiceCode}
                         </span>
-                        <span className="text-[11px] text-slate-500 block">
+                        <span className="text-xs text-ink-muted block">
                           {roomObj ? `Phòng ${roomObj.roomNumber}` : info?.roomName || `Phòng #${inv.roomId}`} • Hạn:{" "}
                           {formatDate(inv.dueDate)}
                         </span>
                       </div>
-                      <span
-                        className={cn(
-                          "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border shrink-0",
-                          meta.badgeClass
-                        )}
-                      >
+                      <Badge variant={meta.badgeVariant} className="shrink-0">
                         <span className={cn("w-1.5 h-1.5 rounded-full", meta.dotClass)} />
                         {meta.label}
-                      </span>
+                      </Badge>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-1.5 text-[11px] p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+                    <div className="grid grid-cols-2 gap-1.5 text-xs p-2.5 rounded-xl bg-subtle border border-stone-200">
                       <div className="flex justify-between gap-1">
-                        <span className="text-slate-500">Phòng:</span>
-                        <strong className="text-slate-800">{formatVnd(inv.rentAmount)}</strong>
+                        <span className="text-ink-muted">Phòng:</span>
+                        <strong className="text-ink-primary tabular-nums">{formatVnd(inv.rentAmount)}</strong>
                       </div>
                       <div className="flex justify-between gap-1">
-                        <span className="text-slate-500">Điện:</span>
-                        <strong className="text-amber-700">{formatVnd(inv.electricityAmount)}</strong>
+                        <span className="text-ink-muted">Điện:</span>
+                        <strong className="text-amber-700 tabular-nums">{formatVnd(inv.electricityAmount)}</strong>
                       </div>
                       <div className="flex justify-between gap-1">
-                        <span className="text-slate-500">Nước:</span>
-                        <strong className="text-sky-700">{formatVnd(inv.waterAmount)}</strong>
+                        <span className="text-ink-muted">Nước:</span>
+                        <strong className="text-blue-700 tabular-nums">{formatVnd(inv.waterAmount)}</strong>
                       </div>
                       <div className="flex justify-between gap-1">
-                        <span className="text-slate-500">Dịch vụ:</span>
-                        <strong className="text-slate-800">{formatVnd(inv.serviceAmount)}</strong>
+                        <span className="text-ink-muted">Dịch vụ:</span>
+                        <strong className="text-ink-primary tabular-nums">{formatVnd(inv.serviceAmount)}</strong>
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 xs:grid-cols-3 gap-1.5 xs:gap-2 xs:text-center p-2.5 rounded-xl border border-slate-100">
-                      <div className="flex xs:block items-center justify-between">
-                        <span className="text-[10px] text-slate-400 block">Phải thu</span>
-                        <span className="font-black text-slate-900">{formatVnd(inv.totalAmount)}</span>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 sm:gap-2 sm:text-center p-2.5 rounded-xl border border-stone-200">
+                      <div className="flex sm:block items-center justify-between">
+                        <span className="text-xs text-ink-muted block">Phải thu</span>
+                        <span className="font-black text-ink-primary tabular-nums">{formatVnd(inv.totalAmount)}</span>
                       </div>
-                      <div className="flex xs:block items-center justify-between">
-                        <span className="text-[10px] text-slate-400 block">Đã thu</span>
-                        <span className="font-bold text-emerald-600">{formatVnd(inv.paidAmount)}</span>
+                      <div className="flex sm:block items-center justify-between">
+                        <span className="text-xs text-ink-muted block">Đã thu</span>
+                        <span className="font-bold text-emerald-700 tabular-nums">{formatVnd(inv.paidAmount)}</span>
                       </div>
-                      <div className="flex xs:block items-center justify-between">
-                        <span className="text-[10px] text-slate-400 block">Còn nợ</span>
-                        <span className={cn("font-black", remaining > 0 ? "text-rose-600" : "text-slate-600")}>
+                      <div className="flex sm:block items-center justify-between">
+                        <span className="text-xs text-ink-muted block">Còn nợ</span>
+                        <span className={cn("font-black tabular-nums", remaining > 0 ? "text-rose-700" : "text-ink-secondary")}>
                           {formatVnd(remaining)}
                         </span>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-2 pt-1">
-                      <button
-                        type="button"
+                      <Button
+                        variant="secondary"
+                        size="sm"
                         onClick={() => setDetailInvoiceId(inv.id)}
-                        className="flex-1 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs inline-flex items-center justify-center gap-1 cursor-pointer"
+                        leftIcon={<Eye className="w-3.5 h-3.5" />}
+                        className="flex-1"
                       >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>Chi tiết</span>
-                      </button>
+                        Chi tiết
+                      </Button>
                       {canCancel && (
-                        <button
-                          type="button"
+                        <Button
+                          variant="outline"
+                          size="sm"
                           onClick={() => {
                             setCancellingInvoice(inv);
                             setCancelReason("");
                           }}
-                          className="flex-1 px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs inline-flex items-center justify-center gap-1 cursor-pointer"
+                          leftIcon={<XCircle className="w-3.5 h-3.5" />}
+                          className="flex-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200"
                         >
-                          <XCircle className="w-3.5 h-3.5" />
-                          <span>Hủy HĐ</span>
-                        </button>
+                          Hủy HĐ
+                        </Button>
                       )}
                     </div>
                   </div>
@@ -1304,23 +1207,23 @@ function LandlordUtilitiesPageContent() {
             </div>
 
             {/* Desktop Table (>= md) */}
-            <div className="hidden md:block overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold">
-                  <th className="py-3 px-4">Mã HĐ / Phòng</th>
-                  <th className="py-3 px-4 text-right">Tiền phòng</th>
-                  <th className="py-3 px-4 text-right">Tiền điện</th>
-                  <th className="py-3 px-4 text-right">Tiền nước</th>
-                  <th className="py-3 px-4 text-right">Phí DV</th>
-                  <th className="py-3 px-4 text-right">Phải thu</th>
-                  <th className="py-3 px-4 text-right">Đã thu</th>
-                  <th className="py-3 px-4 text-right">Còn nợ</th>
-                  <th className="py-3 px-4">Trạng thái</th>
-                  <th className="py-3 px-4 text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 bg-white">
+            <div className="hidden md:block">
+            <Table>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead>Mã HĐ / Phòng</TableHead>
+                  <TableHead numeric>Tiền phòng</TableHead>
+                  <TableHead numeric>Tiền điện</TableHead>
+                  <TableHead numeric>Tiền nước</TableHead>
+                  <TableHead numeric>Phí DV</TableHead>
+                  <TableHead numeric>Phải thu</TableHead>
+                  <TableHead numeric>Đã thu</TableHead>
+                  <TableHead numeric>Còn nợ</TableHead>
+                  <TableHead>Trạng thái</TableHead>
+                  <TableHead className="text-right">Thao tác</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {filteredInvoices.map((inv) => {
                   const meta = getInvoiceStatusMeta(inv.status);
                   const roomObj = roomMap[inv.roomId];
@@ -1329,83 +1232,81 @@ function LandlordUtilitiesPageContent() {
                   const canCancel = inv.status === "UNPAID" || inv.status === "OVERDUE";
 
                   return (
-                    <tr key={inv.id} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="py-3.5 px-4">
-                        <span className="font-mono font-bold text-slate-900 block">
+                    <TableRow key={inv.id}>
+                      <TableCell>
+                        <span className="font-mono font-bold text-ink-primary block">
                           {inv.invoiceCode}
                         </span>
-                        <span className="text-[11px] text-slate-500">
+                        <span className="text-xs text-ink-muted">
                           {roomObj ? `Phòng ${roomObj.roomNumber}` : info?.roomName || `Phòng #${inv.roomId}`} • Hạn:{" "}
                           {formatDate(inv.dueDate)}
                         </span>
-                      </td>
-                      <td className="py-3.5 px-4 text-right font-medium text-slate-700">
+                      </TableCell>
+                      <TableCell numeric className="font-medium text-ink-secondary">
                         {formatVnd(inv.rentAmount)}
-                      </td>
-                      <td className="py-3.5 px-4 text-right font-semibold text-amber-700">
+                      </TableCell>
+                      <TableCell numeric className="font-semibold text-amber-700">
                         {formatVnd(inv.electricityAmount)}
-                      </td>
-                      <td className="py-3.5 px-4 text-right font-semibold text-sky-700">
+                      </TableCell>
+                      <TableCell numeric className="font-semibold text-blue-700">
                         {formatVnd(inv.waterAmount)}
-                      </td>
-                      <td className="py-3.5 px-4 text-right text-slate-700">
+                      </TableCell>
+                      <TableCell numeric className="text-ink-secondary">
                         {formatVnd(inv.serviceAmount)}
-                      </td>
-                      <td className="py-3.5 px-4 text-right font-black text-slate-900">
+                      </TableCell>
+                      <TableCell numeric className="font-black text-ink-primary">
                         {formatVnd(inv.totalAmount)}
-                      </td>
-                      <td className="py-3.5 px-4 text-right font-bold text-emerald-600">
+                      </TableCell>
+                      <TableCell numeric className="font-bold text-emerald-700">
                         {formatVnd(inv.paidAmount)}
-                      </td>
-                      <td
+                      </TableCell>
+                      <TableCell
+                        numeric
                         className={cn(
-                          "py-3.5 px-4 text-right font-black",
-                          remaining > 0 ? "text-rose-600" : "text-slate-600"
+                          "font-black",
+                          remaining > 0 ? "text-rose-700" : "text-ink-secondary"
                         )}
                       >
                         {formatVnd(remaining)}
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <span
-                          className={cn(
-                            "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border",
-                            meta.badgeClass
-                          )}
-                        >
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={meta.badgeVariant}>
                           <span className={cn("w-1.5 h-1.5 rounded-full", meta.dotClass)} />
                           {meta.label}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-4 text-right">
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right">
                         <div className="inline-flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
+                          <Button
+                            variant="secondary"
+                            size="sm"
                             onClick={() => setDetailInvoiceId(inv.id)}
-                            className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs inline-flex items-center gap-1 cursor-pointer"
+                            leftIcon={<Eye className="w-3.5 h-3.5" />}
+                            className="whitespace-nowrap"
                           >
-                            <Eye className="w-3.5 h-3.5" />
-                            <span>Chi tiết</span>
-                          </button>
+                            Chi tiết
+                          </Button>
                           {canCancel && (
-                            <button
-                              type="button"
+                            <Button
+                              variant="outline"
+                              size="sm"
                               onClick={() => {
                                 setCancellingInvoice(inv);
                                 setCancelReason("");
                               }}
-                              className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs inline-flex items-center gap-1 cursor-pointer"
+                              leftIcon={<XCircle className="w-3.5 h-3.5" />}
+                              className="bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200 whitespace-nowrap"
                             >
-                              <XCircle className="w-3.5 h-3.5" />
-                              <span>Hủy</span>
-                            </button>
+                              Hủy
+                            </Button>
                           )}
                         </div>
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   );
                 })}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
           </>
         )}
@@ -1424,15 +1325,15 @@ function LandlordUtilitiesPageContent() {
           description="Cấu hình đơn giá áp dụng riêng cho từng phòng hoặc chung cho cả tòa nhà. Hệ thống sẽ tự động nhân đơn giá này với chỉ số tiêu thụ hàng tháng."
           maxWidth="lg"
         >
-          <form onSubmit={handleSaveTariffs} className="space-y-4">
-            <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 text-xs text-blue-900">
+          <form onSubmit={handleSaveTariffs} noValidate className="space-y-4">
+            <div className="p-3 rounded-xl bg-primary-50/70 border border-primary-200 text-xs text-primary-900">
               <span className="font-bold block mb-1">Phạm vi áp dụng đơn giá:</span>
-              <select
+              <Select
+                aria-label="Phạm vi áp dụng đơn giá"
                 value={selectedRoomScope ?? "ALL"}
                 onChange={(e) =>
                   setSelectedRoomScope(e.target.value === "ALL" ? null : Number(e.target.value))
                 }
-                className="w-full px-3 py-2 rounded-lg border border-blue-200 bg-white font-bold text-xs text-slate-900"
               >
                 <option value="ALL">Áp dụng chung cho toàn bộ tòa nhà ({selectedProperty?.name})</option>
                 {rooms.map((r) => (
@@ -1440,208 +1341,119 @@ function LandlordUtilitiesPageContent() {
                     Áp dụng riêng cho Phòng {r.roomNumber} (Tầng {r.floor})
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2">
-                <label className="block text-xs font-bold text-slate-700 uppercase flex items-center gap-1.5">
-                  <Zap className="w-3.5 h-3.5 text-amber-500" />
+              <div className="p-3 rounded-xl border border-stone-200 bg-subtle/50 space-y-2">
+                <label className="block text-xs font-bold text-ink-secondary uppercase flex items-center gap-1.5">
+                  <Zap className="w-3.5 h-3.5 text-amber-600" />
                   <span>Tiền Điện (ELECTRICITY)</span>
                 </label>
-                <select
+                <Select
+                  aria-label="Cách tính tiền điện"
                   value={formElecMethod}
                   onChange={(e) => {
                     setFormElecMethod(e.target.value);
                     if (e.target.value === "FREE") setFormElecPrice(0);
                   }}
-                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white"
                 >
                   {Object.entries(CALC_METHOD_LABELS).map(([k, v]) => (
                     <option key={k} value={k}>
                       {v}
                     </option>
                   ))}
-                </select>
-                <input
+                </Select>
+                <Input
+                  label="Đơn giá điện"
                   type="number"
                   min={0}
                   required
                   disabled={formElecMethod === "FREE"}
                   value={formElecMethod === "FREE" ? 0 : formElecPrice}
                   onChange={(e) => setFormElecPrice(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 font-bold bg-white disabled:bg-slate-100"
                 />
               </div>
 
-              <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2">
-                <label className="block text-xs font-bold text-slate-700 uppercase flex items-center gap-1.5">
-                  <Droplet className="w-3.5 h-3.5 text-sky-500" />
+              <div className="p-3 rounded-xl border border-stone-200 bg-subtle/50 space-y-2">
+                <label className="block text-xs font-bold text-ink-secondary uppercase flex items-center gap-1.5">
+                  <Droplet className="w-3.5 h-3.5 text-blue-600" />
                   <span>Tiền Nước (WATER)</span>
                 </label>
-                <select
+                <Select
+                  aria-label="Cách tính tiền nước"
                   value={formWaterMethod}
                   onChange={(e) => {
                     setFormWaterMethod(e.target.value);
                     if (e.target.value === "FREE") setFormWaterPrice(0);
                   }}
-                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white"
                 >
                   {Object.entries(CALC_METHOD_LABELS).map(([k, v]) => (
                     <option key={k} value={k}>
                       {v}
                     </option>
                   ))}
-                </select>
-                <input
+                </Select>
+                <Input
+                  label="Đơn giá nước"
                   type="number"
                   min={0}
                   required
                   disabled={formWaterMethod === "FREE"}
                   value={formWaterMethod === "FREE" ? 0 : formWaterPrice}
                   onChange={(e) => setFormWaterPrice(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 font-bold bg-white disabled:bg-slate-100"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2">
-                <label className="block text-xs font-bold text-slate-700 uppercase flex items-center gap-1.5">
-                  <Wifi className="w-3.5 h-3.5 text-indigo-500" />
-                  <span>Mạng Internet (INTERNET)</span>
-                </label>
-                <select
-                  value={formInternetMethod}
-                  onChange={(e) => {
-                    setFormInternetMethod(e.target.value);
-                    if (e.target.value === "FREE") setFormInternetPrice(0);
-                  }}
-                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white"
-                >
-                  {Object.entries(CALC_METHOD_LABELS).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="number"
-                  min={0}
-                  required
-                  disabled={formInternetMethod === "FREE"}
-                  value={formInternetMethod === "FREE" ? 0 : formInternetPrice}
-                  onChange={(e) => setFormInternetPrice(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 font-bold bg-white disabled:bg-slate-100"
                 />
               </div>
 
-              <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2">
-                <label className="block text-xs font-bold text-slate-700 uppercase flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+              <div className="p-3 rounded-xl border border-stone-200 bg-subtle/50 space-y-2">
+                <label className="block text-xs font-bold text-ink-secondary uppercase flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
                   <span>Dịch Vụ Chung (SERVICE)</span>
                 </label>
-                <select
+                <Select
+                  aria-label="Cách tính phí dịch vụ"
                   value={formServiceMethod}
                   onChange={(e) => {
                     setFormServiceMethod(e.target.value);
                     if (e.target.value === "FREE") setFormServicePrice(0);
                   }}
-                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white"
                 >
                   {Object.entries(CALC_METHOD_LABELS).map(([k, v]) => (
                     <option key={k} value={k}>
                       {v}
                     </option>
                   ))}
-                </select>
-                <input
+                </Select>
+                <Input
+                  label="Đơn giá dịch vụ"
                   type="number"
                   min={0}
                   required
                   disabled={formServiceMethod === "FREE"}
                   value={formServiceMethod === "FREE" ? 0 : formServicePrice}
                   onChange={(e) => setFormServicePrice(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 font-bold bg-white disabled:bg-slate-100"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2">
-                <label className="block text-xs font-bold text-slate-700 uppercase">
-                  Phí Vệ Sinh (CLEANING)
-                </label>
-                <select
-                  value={formCleaningMethod}
-                  onChange={(e) => {
-                    setFormCleaningMethod(e.target.value);
-                    if (e.target.value === "FREE") setFormCleaningPrice(0);
-                  }}
-                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white"
-                >
-                  {Object.entries(CALC_METHOD_LABELS).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="number"
-                  min={0}
-                  required
-                  disabled={formCleaningMethod === "FREE"}
-                  value={formCleaningMethod === "FREE" ? 0 : formCleaningPrice}
-                  onChange={(e) => setFormCleaningPrice(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 font-bold bg-white disabled:bg-slate-100"
-                />
-              </div>
-
-              <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2">
-                <label className="block text-xs font-bold text-slate-700 uppercase">
-                  Phí Gửi Xe (PARKING)
-                </label>
-                <select
-                  value={formParkingMethod}
-                  onChange={(e) => {
-                    setFormParkingMethod(e.target.value);
-                    if (e.target.value === "FREE") setFormParkingPrice(0);
-                  }}
-                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white"
-                >
-                  {Object.entries(CALC_METHOD_LABELS).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="number"
-                  min={0}
-                  required
-                  disabled={formParkingMethod === "FREE"}
-                  value={formParkingMethod === "FREE" ? 0 : formParkingPrice}
-                  onChange={(e) => setFormParkingPrice(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 font-bold bg-white disabled:bg-slate-100"
-                />
-              </div>
-            </div>
-
-            <div className="flex gap-3 pt-3 border-t border-slate-100">
-              <button
-                type="button"
+            <div className="flex gap-3 pt-3 border-t border-stone-100">
+              <Button
+                variant="outline"
+                size="md"
                 onClick={() => setIsTariffModalOpen(false)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                className="flex-1"
               >
                 Hủy
-              </button>
-              <button
+              </Button>
+              <Button
                 type="submit"
-                disabled={savingTariffs}
-                className="flex-1 py-2.5 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 shadow-md shadow-blue-500/20 disabled:opacity-50"
+                variant="primary"
+                size="md"
+                loading={savingTariffs}
+                className="flex-1"
               >
                 {savingTariffs ? "Đang lưu..." : "Lưu Đơn Giá Điện Nước"}
-              </button>
+              </Button>
             </div>
           </form>
         </Modal>
@@ -1660,130 +1472,118 @@ function LandlordUtilitiesPageContent() {
           }`}
           maxWidth="lg"
         >
-          <form onSubmit={handleSaveReading} className="space-y-4">
+          <form onSubmit={handleSaveReading} noValidate className="space-y-4">
             {/* Electricity inputs */}
             <div className="p-3.5 sm:p-4 rounded-2xl border border-amber-200 bg-amber-50/40 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <span className="text-xs font-black text-amber-900 flex items-center gap-1.5">
-                  <Zap className="w-4 h-4 text-amber-500" />
+                  <Zap className="w-4 h-4 text-amber-600" />
                   <span>Chỉ Số Công Tơ Điện (kWh)</span>
                 </span>
-                <span className="text-[11px] font-bold text-amber-700">
+                <span className="text-xs font-bold text-amber-800">
                   Đơn giá: {formatVnd(elecUnitPrice)}/kWh
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 xs:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Chỉ số đầu kỳ (kWh)
-                  </label>
-                  <input
+                  <Input
+                    label="Chỉ số đầu kỳ (kWh)"
                     type="number"
                     min={0}
                     required
                     value={elecOldInput}
                     onChange={(e) => setElecOldInput(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono font-bold"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Chỉ số cuối kỳ (kWh)
-                  </label>
-                  <input
+                  <Input
+                    label="Chỉ số cuối kỳ (kWh)"
                     type="number"
                     min={elecOldInput}
                     required
                     value={elecNewInput}
                     onChange={(e) => setElecNewInput(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono font-bold"
                   />
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-amber-200/60 text-xs">
-                <span className="text-slate-600">
+                <span className="text-ink-secondary">
                   Tiêu thụ: <strong className="text-amber-800">{previewElecUsage} kWh</strong>
                 </span>
-                <span className="font-black text-slate-900">
+                <span className="font-black text-ink-primary tabular-nums">
                   Thành tiền điện: {formatVnd(previewElecCost)}
                 </span>
               </div>
             </div>
 
             {/* Water inputs */}
-            <div className="p-3.5 sm:p-4 rounded-2xl border border-sky-200 bg-sky-50/40 space-y-3">
+            <div className="p-3.5 sm:p-4 rounded-2xl border border-blue-200 bg-blue-50/40 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <span className="text-xs font-black text-sky-900 flex items-center gap-1.5">
-                  <Droplet className="w-4 h-4 text-sky-500" />
+                <span className="text-xs font-black text-blue-900 flex items-center gap-1.5">
+                  <Droplet className="w-4 h-4 text-blue-600" />
                   <span>Chỉ Số Đồng Hồ Nước (m³)</span>
                 </span>
-                <span className="text-[11px] font-bold text-sky-700">
+                <span className="text-xs font-bold text-blue-800">
                   Đơn giá: {formatVnd(waterUnitPrice)}/m³
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 xs:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Chỉ số đầu kỳ (m³)
-                  </label>
-                  <input
+                  <Input
+                    label="Chỉ số đầu kỳ (m³)"
                     type="number"
                     min={0}
                     required
                     value={waterOldInput}
                     onChange={(e) => setWaterOldInput(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono font-bold"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Chỉ số cuối kỳ (m³)
-                  </label>
-                  <input
+                  <Input
+                    label="Chỉ số cuối kỳ (m³)"
                     type="number"
                     min={waterOldInput}
                     required
                     value={waterNewInput}
                     onChange={(e) => setWaterNewInput(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono font-bold"
                   />
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-sky-200/60 text-xs">
-                <span className="text-slate-600">
-                  Tiêu thụ: <strong className="text-sky-800">{previewWaterUsage} m³</strong>
+              <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-blue-200/60 text-xs">
+                <span className="text-ink-secondary">
+                  Tiêu thụ: <strong className="text-blue-800">{previewWaterUsage} m³</strong>
                 </span>
-                <span className="font-black text-slate-900">
+                <span className="font-black text-ink-primary tabular-nums">
                   Thành tiền nước: {formatVnd(previewWaterCost)}
                 </span>
               </div>
             </div>
 
             {/* Auto-calculated Summary */}
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+            <div className="p-4 rounded-2xl bg-subtle border border-stone-200 space-y-2 text-xs">
               <div className="flex justify-between">
-                <span className="text-slate-500">Tiền điện + Tiền nước kỳ này:</span>
-                <span className="font-bold text-slate-900">
+                <span className="text-ink-muted">Tiền điện + Tiền nước kỳ này:</span>
+                <span className="font-bold text-ink-primary tabular-nums">
                   {formatVnd(previewElecCost + previewWaterCost)}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Phí dịch vụ cố định theo biểu giá:</span>
-                <span className="font-bold text-slate-900">{formatVnd(serviceFee)}</span>
+                <span className="text-ink-muted">Dịch vụ chung theo biểu giá:</span>
+                <span className="font-bold text-ink-primary tabular-nums">{formatVnd(serviceFee)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Tiền thuê phòng theo hợp đồng:</span>
-                <span className="font-bold text-slate-900">
+                <span className="text-ink-muted">Tiền thuê phòng theo hợp đồng:</span>
+                <span className="font-bold text-ink-primary tabular-nums">
                   {formatVnd(readingModalContract.monthlyRent)}
                 </span>
               </div>
-              <div className="flex justify-between pt-2 border-t border-slate-200 text-sm">
-                <span className="font-bold text-slate-800">Dự kiến tổng hóa đơn kỳ:</span>
-                <span className="font-black text-blue-600">
+              <div className="flex justify-between pt-2 border-t border-stone-200 text-sm">
+                <span className="font-bold text-ink-primary">Dự kiến tổng hóa đơn kỳ:</span>
+                <span className="font-black text-primary-700 tabular-nums">
                   {formatVnd(
                     readingModalContract.monthlyRent +
                       previewElecCost +
@@ -1794,37 +1594,39 @@ function LandlordUtilitiesPageContent() {
               </div>
             </div>
 
-            <label className="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 bg-white cursor-pointer">
-              <input
-                type="checkbox"
-                checked={issueInvoiceImmediately}
-                onChange={(e) => setIssueInvoiceImmediately(e.target.checked)}
-                className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-              />
-              <span className="text-xs font-semibold text-slate-800">
-                Phát hành luôn hóa đơn kỳ {String(selectedMonth).padStart(2, "0")}/{selectedYear} cho người thuê ngay sau khi lưu chỉ số
-              </span>
-            </label>
+            <Checkbox
+              checked={issueInvoiceImmediately}
+              onChange={(e) => setIssueInvoiceImmediately(e.target.checked)}
+              containerClassName="w-full p-3 rounded-xl border border-stone-200 bg-surface"
+              label={
+                <span className="text-xs font-semibold text-ink-primary">
+                  Phát hành luôn hóa đơn kỳ {String(selectedMonth).padStart(2, "0")}/{selectedYear} cho người thuê ngay sau khi lưu chỉ số
+                </span>
+              }
+            />
 
             <div className="flex gap-3 pt-2">
-              <button
-                type="button"
+              <Button
+                variant="outline"
+                size="md"
                 onClick={() => setReadingModalContract(null)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                className="flex-1"
               >
                 Đóng
-              </button>
-              <button
+              </Button>
+              <Button
                 type="submit"
-                disabled={savingReading}
-                className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md shadow-blue-500/20 disabled:opacity-50"
+                variant="primary"
+                size="md"
+                loading={savingReading}
+                className="flex-1"
               >
                 {savingReading
                   ? "Đang xử lý..."
                   : issueInvoiceImmediately
                   ? "Lưu Chỉ Số & Phát Hành HĐ"
                   : "Lưu Chỉ Số & Tính Tiền"}
-              </button>
+              </Button>
             </div>
           </form>
         </Modal>
@@ -1839,36 +1641,34 @@ function LandlordUtilitiesPageContent() {
           description="Theo quy tắc BR-BIL-13 & BR-BIL-14, hóa đơn chưa thanh toán không được sửa trực tiếp. Sau khi hủy hóa đơn này, bạn có thể cập nhật lại chỉ số điện nước và phát hành hóa đơn mới."
           maxWidth="md"
         >
-          <form onSubmit={handleConfirmCancelInvoice} className="space-y-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                Lý do hủy hóa đơn <span className="text-rose-500">*</span>
-              </label>
-              <textarea
-                rows={3}
-                required
-                value={cancelReason}
-                onChange={(e) => setCancelReason(e.target.value)}
-                placeholder="Ví dụ: Nhập nhầm chỉ số công tơ điện tháng này, hủy để chốt lại chỉ số..."
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
-              />
-            </div>
+          <form onSubmit={handleConfirmCancelInvoice} noValidate className="space-y-4">
+            <Textarea
+              label="Lý do hủy hóa đơn"
+              required
+              rows={3}
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+              placeholder="Ví dụ: Nhập nhầm chỉ số công tơ điện tháng này, hủy để chốt lại chỉ số..."
+            />
 
             <div className="flex gap-3 pt-2">
-              <button
-                type="button"
+              <Button
+                variant="outline"
+                size="md"
                 onClick={() => setCancellingInvoice(null)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                className="flex-1"
               >
                 Quay lại
-              </button>
-              <button
+              </Button>
+              <Button
                 type="submit"
-                disabled={submittingCancel}
-                className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-50"
+                variant="danger"
+                size="md"
+                loading={submittingCancel}
+                className="flex-1"
               >
                 {submittingCancel ? "Đang hủy..." : "Xác Nhận Hủy Hóa Đơn"}
-              </button>
+              </Button>
             </div>
           </form>
         </Modal>

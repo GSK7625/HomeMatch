@@ -317,6 +317,24 @@ export function resolveNotificationTarget(
   return "/tenant/notifications";
 }
 
+export function formatFriendlyNetworkError(
+  raw?: string | null,
+  fallback = "Không thể tải dữ liệu từ máy chủ. Vui lòng thử lại.",
+  networkMessage = "Không thể kết nối đến máy chủ. Vui lòng kiểm tra kết nối mạng hoặc thử lại sau."
+): string {
+  if (!raw) return fallback;
+  const lower = raw.toLowerCase();
+  if (
+    lower.includes("failed to fetch") ||
+    lower.includes("network") ||
+    lower.includes("load failed") ||
+    lower.includes("fetch")
+  ) {
+    return networkMessage;
+  }
+  return raw;
+}
+
 export function normalizeLocationName(value?: string | null): string {
   if (!value) return "";
   return value
@@ -324,20 +342,4 @@ export function normalizeLocationName(value?: string | null): string {
     .toLowerCase()
     .replace(/^(thành phố|tp\.|tp|tỉnh|quận|huyện|thị xã|phường|xã|thị trấn)\s+/i, "")
     .trim();
-}
-
-export function matchesLocationFilter(
-  candidate?: string | null,
-  filterValue?: string | null
-): boolean {
-  if (!filterValue || filterValue === "Tất cả") return true;
-  if (!candidate) return false;
-  const normCandidate = normalizeLocationName(candidate);
-  const normFilter = normalizeLocationName(filterValue);
-  if (!normFilter) return true;
-  return (
-    normCandidate === normFilter ||
-    normCandidate.includes(normFilter) ||
-    normFilter.includes(normCandidate)
-  );
 }

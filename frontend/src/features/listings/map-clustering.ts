@@ -108,16 +108,16 @@ export function buildClusterPopupHtml(items: PropertyListing[]): string {
     .map((item) => {
       const detailHref = getListingDetailPath(item.id, item.slug);
       return `
-      <a href="${escapeMapHtml(detailHref)}" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 8px;border-radius:8px;text-decoration:none;border:1px solid #e2e8f0;background:#f8fafc;">
-        <span style="font-size:11px;font-weight:700;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">${escapeMapHtml(item.title)}</span>
-        <span style="font-size:11px;font-weight:800;color:#2563eb;white-space:nowrap;">${formatShortPinPrice(item.price)}</span>
+      <a href="${escapeMapHtml(detailHref)}" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:8px;text-decoration:none;border:1px solid #e7e5e4;background:#faf9f6;">
+        <span style="font-size:12px;font-weight:600;color:#1c1917;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">${escapeMapHtml(item.title)}</span>
+        <span style="font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;color:#0f766e;white-space:nowrap;">${formatShortPinPrice(item.price)}</span>
       </a>`;
     })
     .join("");
 
   return `
-    <div style="width:240px;max-width:calc(100vw - 48px);padding:10px;font-family:inherit;">
-      <div style="font-size:12px;font-weight:800;color:#0f172a;margin-bottom:8px;">
+    <div style="width:248px;max-width:calc(100vw - 48px);padding:10px;font-family:inherit;">
+      <div style="font-size:13px;font-weight:700;color:#1c1917;margin-bottom:8px;">
         ${items.length} phòng tại khu vực này
       </div>
       <div style="display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto;padding-right:2px;">

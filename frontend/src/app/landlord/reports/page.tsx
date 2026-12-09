@@ -1,7 +1,7 @@
 "use client";
 
 import React, { Suspense } from "react";
-import { RefreshCw } from "lucide-react";
+import { LoadingSpinner } from "@/components/FeedbackStates";
 import { useLandlordAnalytics } from "@/features/billing/useLandlordAnalytics";
 import { LandlordAnalyticsShell } from "@/features/billing/LandlordAnalyticsShell";
 import { RevenueReportSection } from "@/features/billing/RevenueReportSection";
@@ -10,13 +10,11 @@ import { DepositTrackingSection } from "@/features/billing/DepositTrackingSectio
 
 function LandlordReportsContent() {
   const analytics = useLandlordAnalytics();
-  const filterQuery = analytics.buildFilterQuery();
 
   return (
     <LandlordAnalyticsShell
-      activeSection="reports"
-      title="Báo Cáo Tài Chính & Công Nợ"
-      subtitle="Theo dõi doanh thu, khoản phải thu/đã thu trong kỳ, phân loại công nợ theo nhóm tuổi nợ và tiền cọc hợp đồng."
+      title="Báo cáo tài chính"
+      subtitle="Doanh thu, công nợ và tiền cọc theo kỳ"
       redirectPath="/landlord/reports"
       user={analytics.user}
       role={analytics.role}
@@ -30,7 +28,6 @@ function LandlordReportsContent() {
       error={analytics.error}
       data={analytics.data}
       onRefresh={analytics.refresh}
-      filterQuery={filterQuery}
     >
       {(data) => (
         <div className="space-y-6">
@@ -47,9 +44,8 @@ export default function LandlordReportsPage() {
   return (
     <Suspense
       fallback={
-        <div className="max-w-7xl mx-auto px-4 py-20 text-center space-y-3">
-          <RefreshCw className="w-8 h-8 text-blue-600 animate-spin mx-auto" />
-          <p className="text-xs text-slate-500 font-medium">Đang tải Báo cáo tài chính...</p>
+        <div className="max-w-7xl mx-auto px-4 py-20">
+          <LoadingSpinner label="Đang tải Báo cáo tài chính..." />
         </div>
       }
     >

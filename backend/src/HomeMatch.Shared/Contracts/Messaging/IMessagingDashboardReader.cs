@@ -11,4 +11,9 @@ public interface IMessagingDashboardReader
     Task<DashboardLeadFunnelStats> GetLeadFunnelByListingIdsAsync(
         IReadOnlyCollection<long> listingIds,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<long>> GetInteractedTenantIdsByLandlordAsync(
+        long landlordId,
+        IReadOnlyCollection<long> listingIds,
+        CancellationToken cancellationToken = default);
 }

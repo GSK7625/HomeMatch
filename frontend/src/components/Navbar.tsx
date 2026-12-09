@@ -16,6 +16,8 @@ import {
 import { NotificationDto } from "@/types";
 import { useToast } from "@/components/Toast";
 import { ChatRealtimeClient } from "@/features/messaging/signalr-client";
+import { Dropdown, DropdownItem } from "@/components/Dropdown";
+import { BrandLogo } from "@/components/BrandLogo";
 import {
   Home,
   Search,
@@ -68,6 +70,7 @@ export function Navbar() {
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
   const [messageUnread, setMessageUnread] = useState<{ accountId: string; hasUnread: boolean } | null>(null);
   const messageRefreshRef = useRef<() => void>(() => {});
+  const accountKey = user?.accountId || user?.email || "";
 
   useEffect(() => {
     let active = true;
@@ -75,17 +78,21 @@ export function Navbar() {
     setMessageUnread(null);
     const refresh = async () => {
       const version = ++request;
-      if (authLoading || !user || role === "Admin" || !getStoredToken()) return;
+      if (authLoading || !accountKey || role === "Admin" || !getStoredToken()) return;
       const res = await messagingApi.getConversations(1, 100);
       if (!active || version !== request) return;
       if (!res.isSuccess || !res.data) {
         setMessageUnread(null);
         return;
       }
-      const hasUnread = res.data.items.some(item => item.unreadCount > 0);
-      setMessageUnread({ accountId: user.accountId || user.email, hasUnread });
+      const hasUnread = res.data.items.some((item) => item.unreadCount > 0);
+      setMessageUnread({ accountId: accountKey, hasUnread });
     };
-    const refreshSafely = () => { refresh().catch(() => { if (active) setMessageUnread(null); }); };
+    const refreshSafely = () => {
+      refresh().catch(() => {
+        if (active) setMessageUnread(null);
+      });
+    };
     messageRefreshRef.current = refreshSafely;
     refreshSafely();
     window.addEventListener("homematch:messages-read", refreshSafely);
@@ -95,7 +102,7 @@ export function Navbar() {
       window.removeEventListener("homematch:messages-read", refreshSafely);
       window.removeEventListener("focus", refreshSafely);
     };
-  }, [user?.accountId, user?.email, role, authLoading]);
+  }, [accountKey, role, authLoading]);
 
   const roleRef = useRef(role);
   const pathnameRef = useRef(pathname);
@@ -205,18 +212,16 @@ export function Navbar() {
     const token = getStoredToken();
     if (!user || !token) return;
 
-    // Mở kết nối WebSocket lắng nghe sự kiện push trực tiếp từ Server (chỉ cập nhật chuông & toast, không tự reload trang)
     const realtimeClient = new ChatRealtimeClient({
       onReceiveMessage: () => messageRefreshRef.current(),
       onMessagesRead: () => messageRefreshRef.current(),
       onReceiveNotification: (notification) => {
-        setNotifications((prev) => [
-          notification,
-          ...prev.filter((n) => n.id !== notification.id),
-        ].slice(0, 6));
+        setNotifications((prev) =>
+          [notification, ...prev.filter((n) => n.id !== notification.id)].slice(0, 6)
+        );
         setUnreadNotifCount((prev) => prev + 1);
         showToast(`Thông báo mới: ${notification.title}`, "info", {
-          actionLabel: "Xem chi tiết →",
+          actionLabel: "Xem chi tiết",
           durationMs: 7000,
           onClick: () => {
             handleOpenNotificationRef.current(notification);
@@ -244,7 +249,6 @@ export function Navbar() {
       }
     };
 
-    // Dự phòng: chỉ kiểm tra lại khi người dùng quay lại tab (window focus), không gửi ngầm định kỳ
     const handleFocus = () => {
       if (document.visibilityState === "visible") {
         fetchNotificationsSummary();
@@ -262,105 +266,192 @@ export function Navbar() {
     };
   }, [user, fetchNotificationsSummary, showToast]);
 
-  // Guest navigation
-  const guestNav: NavItem[] = [
-    { label: "Tìm phòng", href: "/listings", icon: Search },
-  ];
-
-  // Tenant / Public navigation (Mục 3.3 & 3.4)
-  const tenantNav: NavItem[] = [
-    { label: "Tìm phòng", href: "/listings", icon: Search },
-  ];
-
-  // Landlord dedicated navigation
-  const landlordNav: NavItem[] = [
-    { label: "Tổng quan", href: "/landlord/dashboard", icon: Building2 },
-    { label: "Báo cáo", href: "/landlord/reports", icon: BarChart3 },
-    { label: "Phòng trọ", href: "/landlord/properties", icon: Home },
-    { label: "Tin đăng", href: "/landlord/listings", icon: FileText },
-    { label: "Lịch xem phòng", href: "/landlord/viewings", icon: Calendar },
-    { label: "Hợp đồng", href: "/landlord/contracts", icon: FileText },
-    { label: "Điện nước", href: "/landlord/utilities", icon: Zap },
-  ];
-
-  // Admin navigation
+  const guestNav: NavItem[] = [{ label: "Tìm phòng", href: "/listings", icon: Search }];
+  const tenantNav: NavItem[] = [{ label: "Tìm phòng", href: "/listings", icon: Search }];
   const adminNav: NavItem[] = [
     { label: "Quản trị", href: "/admin/dashboard", icon: ShieldCheck },
     { label: "Sàn tin", href: "/listings", icon: Search },
   ];
 
-  const currentNav =
-    role === "Landlord"
-      ? landlordNav
-      : role === "Admin"
-      ? adminNav
-      : role === "Tenant"
-      ? tenantNav
-      : guestNav;
+  const standardNav =
+    role === "Admin" ? adminNav : role === "Tenant" ? tenantNav : guestNav;
+
+  const navLinkClass = (isActive: boolean) =>
+    cn(
+      "flex items-center gap-1.5 px-2.5 xl:px-3 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600",
+      isActive
+        ? "text-primary-700 bg-primary-50"
+        : "text-ink-secondary hover:text-ink-primary hover:bg-subtle"
+    );
 
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-200/90 bg-white/95 backdrop-blur-md shadow-xs">
-      <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16 gap-2 sm:gap-4">
-          {/* Logo */}
+    <header className="sticky top-0 z-40 border-b border-stone-200 bg-surface/95 backdrop-blur-md shadow-card">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="flex items-center justify-between h-16 gap-2 xl:gap-3">
+          {/* Brand Logo */}
           <Link
             href={role === "Landlord" ? "/landlord/dashboard" : "/"}
-            className="flex items-center gap-2 shrink-0 group"
+            className="flex items-center gap-2.5 shrink-0 group rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600 focus-visible:ring-offset-2"
           >
-            <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center text-white font-black text-lg shadow-md shadow-blue-500/25 group-hover:scale-105 transition-transform">
-              <Home className="w-4.5 h-4.5" />
-            </div>
+            <BrandLogo
+              size="md"
+              className="transition-transform duration-200 group-hover:scale-[1.03]"
+            />
             <div className="flex flex-col">
-              <span className="font-black text-lg tracking-tight text-slate-900 group-hover:text-blue-600 transition-colors whitespace-nowrap">
+              <span className="font-heading font-bold text-base sm:text-lg tracking-tight text-ink-primary group-hover:text-primary-700 transition-colors whitespace-nowrap leading-tight">
                 HomeMatch
               </span>
-              <span className="text-[9px] text-blue-600 font-bold tracking-wider uppercase -mt-1 hidden sm:inline whitespace-nowrap">
-                Sàn Thuê & Quản Lý Trọ
+              <span className="text-xs text-primary-700 font-semibold hidden sm:inline lg:hidden xl:inline whitespace-nowrap leading-tight">
+                Sàn thuê &amp; quản lý trọ
               </span>
             </div>
           </Link>
 
-          {/* Right Action Cluster: Nav Links + Quick Action Buttons + CTA + Profile */}
-          <div className="flex items-center gap-1 sm:gap-2">
-            {/* Main Navigation Links */}
-            <nav className="hidden lg:flex items-center gap-1">
-              {currentNav.map((item) => {
-                const Icon = item.icon;
-                const isActive = pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href));
-                return (
+          {/* Right Action Cluster */}
+          <div className="flex items-center gap-1 xl:gap-2 min-w-0">
+            {/* Desktop Main Navigation */}
+            <nav aria-label="Điều hướng chính" className="hidden lg:flex items-center gap-0.5 xl:gap-1">
+              {role === "Landlord" ? (
+                <>
                   <Link
-                    key={item.href}
-                    href={item.href}
-                    className={cn(
-                      "flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap",
-                      isActive
-                        ? "text-blue-600 bg-blue-50/80 shadow-xs"
-                        : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
-                    )}
+                    href="/landlord/dashboard"
+                    className={navLinkClass(pathname === "/landlord/dashboard")}
                   >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span className="whitespace-nowrap">{item.label}</span>
+                    <Building2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Tổng quan</span>
                   </Link>
-                );
-              })}
+
+                  <Dropdown
+                    triggerClassName="px-2.5 xl:px-3"
+                    isActive={
+                      pathname.startsWith("/landlord/properties") ||
+                      pathname.startsWith("/landlord/listings")
+                    }
+                    trigger={
+                      <span className="inline-flex items-center gap-1.5">
+                        <Home className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>Nhà &amp; Phòng</span>
+                      </span>
+                    }
+                  >
+                    {(close) => (
+                      <>
+                        <DropdownItem
+                          href="/landlord/properties"
+                          onClick={close}
+                          active={pathname.startsWith("/landlord/properties")}
+                          icon={<Home className="w-4 h-4" aria-hidden="true" />}
+                        >
+                          Phòng trọ &amp; Tòa nhà
+                        </DropdownItem>
+                        <DropdownItem
+                          href="/landlord/listings"
+                          onClick={close}
+                          active={pathname.startsWith("/landlord/listings")}
+                          icon={<FileText className="w-4 h-4" aria-hidden="true" />}
+                        >
+                          Quản lý tin đăng
+                        </DropdownItem>
+                      </>
+                    )}
+                  </Dropdown>
+
+                  <Dropdown
+                    triggerClassName="px-2.5 xl:px-3"
+                    isActive={
+                      pathname.startsWith("/landlord/viewings") ||
+                      pathname.startsWith("/landlord/contracts")
+                    }
+                    trigger={
+                      <span className="inline-flex items-center gap-1.5">
+                        <Calendar className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>Khách &amp; Hợp đồng</span>
+                      </span>
+                    }
+                  >
+                    {(close) => (
+                      <>
+                        <DropdownItem
+                          href="/landlord/viewings"
+                          onClick={close}
+                          active={pathname.startsWith("/landlord/viewings")}
+                          icon={<Calendar className="w-4 h-4" aria-hidden="true" />}
+                        >
+                          Lịch xem phòng
+                        </DropdownItem>
+                        <DropdownItem
+                          href="/landlord/contracts"
+                          onClick={close}
+                          active={pathname.startsWith("/landlord/contracts")}
+                          icon={<FileText className="w-4 h-4" aria-hidden="true" />}
+                        >
+                          Hợp đồng thuê &amp; Cọc
+                        </DropdownItem>
+                      </>
+                    )}
+                  </Dropdown>
+
+                  <Dropdown
+                    triggerClassName="px-2.5 xl:px-3"
+                    isActive={
+                      pathname.startsWith("/landlord/utilities") ||
+                      pathname.startsWith("/landlord/reports")
+                    }
+                    trigger={
+                      <span className="inline-flex items-center gap-1.5">
+                        <BarChart3 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>Tài chính</span>
+                      </span>
+                    }
+                  >
+                    {(close) => (
+                      <>
+                        <DropdownItem
+                          href="/landlord/utilities"
+                          onClick={close}
+                          active={pathname.startsWith("/landlord/utilities")}
+                          icon={<Zap className="w-4 h-4" aria-hidden="true" />}
+                        >
+                          Điện nước &amp; Hóa đơn
+                        </DropdownItem>
+                        <DropdownItem
+                          href="/landlord/reports"
+                          onClick={close}
+                          active={pathname.startsWith("/landlord/reports")}
+                          icon={<BarChart3 className="w-4 h-4" aria-hidden="true" />}
+                        >
+                          Báo cáo &amp; Công nợ
+                        </DropdownItem>
+                      </>
+                    )}
+                  </Dropdown>
+                </>
+              ) : (
+                standardNav.map((item) => {
+                  const Icon = item.icon;
+                  const isActive =
+                    pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href));
+                  return (
+                    <Link key={item.href} href={item.href} className={navLinkClass(isActive)}>
+                      <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>{item.label}</span>
+                    </Link>
+                  );
+                })
+              )}
             </nav>
 
             {/* Compare Quick Button - Only for Tenant / Guest */}
             {role !== "Landlord" && role !== "Admin" && (
               <Link
                 href="/compare"
-                className={cn(
-                  "hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap relative shrink-0",
-                  pathname === "/compare"
-                    ? "text-blue-600 bg-blue-50/80 shadow-xs"
-                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
-                )}
+                className={cn(navLinkClass(pathname === "/compare"), "hidden lg:flex relative shrink-0")}
                 title="So sánh phòng đối chiếu"
               >
                 <div className="relative flex items-center justify-center">
-                  <Scale className="w-4 h-4 shrink-0" />
+                  <Scale className="w-4 h-4 shrink-0" aria-hidden="true" />
                   {compareCount > 0 && (
-                    <span className="absolute -top-1.5 -right-2 min-w-4 h-4 px-1 rounded-full bg-blue-600 text-white text-[9px] font-black flex items-center justify-center shadow-xs">
+                    <span className="absolute -top-2 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-primary-600 text-white text-xs font-bold flex items-center justify-center leading-none">
                       {compareCount}
                     </span>
                   )}
@@ -374,17 +465,17 @@ export function Navbar() {
               <Link
                 href="/tenant/favorites"
                 className={cn(
-                  "hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap relative shrink-0",
                   pathname === "/tenant/favorites"
-                    ? "text-rose-600 bg-rose-50/80 shadow-xs"
-                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
+                    ? "items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-rose-700 bg-rose-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600"
+                    : navLinkClass(false),
+                  "hidden lg:flex relative shrink-0"
                 )}
                 title="Danh sách phòng đã lưu"
               >
                 <div className="relative flex items-center justify-center">
-                  <Heart className="w-4 h-4 shrink-0" />
+                  <Heart className="w-4 h-4 shrink-0" aria-hidden="true" />
                   {favCount > 0 && (
-                    <span className="absolute -top-1.5 -right-2 min-w-4 h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center shadow-xs">
+                    <span className="absolute -top-2 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-xs font-bold flex items-center justify-center leading-none">
                       {favCount}
                     </span>
                   )}
@@ -393,27 +484,30 @@ export function Navbar() {
               </Link>
             )}
 
-            {/* Messages Quick Button (Mục 3.3.2) - Ẩn hoàn toàn với Quản trị viên (Admin) */}
+            {/* Messages Quick Button - Hidden for Admin */}
             {role !== "Admin" && user?.role !== "Admin" && (
               <Link
                 href="/messages"
-                className={cn(
-                  "hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap relative shrink-0",
-                  pathname === "/messages"
-                    ? "text-blue-600 bg-blue-50/80 shadow-xs"
-                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
-                )}
+                className={cn(navLinkClass(pathname === "/messages"), "hidden lg:flex relative shrink-0")}
                 title="Hộp thư tin nhắn trực tiếp"
               >
                 <div className="relative flex items-center justify-center">
-                  <MessageSquare className="w-4 h-4 shrink-0" />
-                  {!authLoading && user && messageUnread?.accountId === (user.accountId || user.email) && messageUnread?.hasUnread && <span aria-label="Có tin nhắn chưa đọc" className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white" />}
+                  <MessageSquare className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  {!authLoading &&
+                    user &&
+                    messageUnread?.accountId === (user.accountId || user.email) &&
+                    messageUnread?.hasUnread && (
+                      <span
+                        aria-label="Có tin nhắn chưa đọc"
+                        className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-rose-600 ring-2 ring-surface"
+                      />
+                    )}
                 </div>
                 <span>Tin nhắn</span>
               </Link>
             )}
 
-            {/* Notifications Bell Dropdown (Mục 3.4.3) */}
+            {/* Notifications Bell Dropdown */}
             {user && (
               <div className="relative shrink-0">
                 <button
@@ -422,18 +516,21 @@ export function Navbar() {
                     setNotifDropdownOpen(!notifDropdownOpen);
                     if (!notifDropdownOpen) fetchNotificationsSummary();
                   }}
+                  aria-label="Thông báo tài khoản"
+                  aria-expanded={notifDropdownOpen}
+                  aria-haspopup="menu"
                   className={cn(
-                    "flex items-center justify-center gap-1.5 min-h-10 min-w-10 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap relative shrink-0",
+                    "flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] px-2.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap relative shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600",
                     pathname === "/tenant/notifications" || notifDropdownOpen
-                      ? "text-blue-600 bg-blue-50/80 shadow-xs"
-                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
+                      ? "text-primary-700 bg-primary-50"
+                      : "text-ink-secondary hover:text-ink-primary hover:bg-subtle"
                   )}
                   title="Thông báo tài khoản"
                 >
                   <div className="relative flex items-center justify-center">
-                    <Bell className="w-4 h-4 shrink-0" />
+                    <Bell className="w-4 h-4 shrink-0" aria-hidden="true" />
                     {unreadNotifCount > 0 && (
-                      <span className="absolute -top-1.5 -right-2 min-w-4 h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center shadow-xs">
+                      <span className="absolute -top-2 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-xs font-bold flex items-center justify-center leading-none">
                         {unreadNotifCount > 9 ? "9+" : unreadNotifCount}
                       </span>
                     )}
@@ -447,14 +544,18 @@ export function Navbar() {
                       className="fixed inset-0 z-40"
                       onClick={() => setNotifDropdownOpen(false)}
                     />
-                    <div className="fixed inset-x-3 top-16 sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 w-auto sm:w-96 bg-white rounded-2xl shadow-2xl border border-slate-100 py-2 z-50 animate-in fade-in zoom-in-95 max-h-[80vh] flex flex-col">
-                      <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between">
+                    <div
+                      role="menu"
+                      aria-label="Danh sách thông báo"
+                      className="fixed inset-x-3 top-16 sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 w-auto sm:w-96 bg-surface rounded-2xl shadow-popover border border-stone-200 py-2 z-50 animate-hm-fade-in max-h-[80vh] flex flex-col"
+                    >
+                      <div className="px-4 py-2.5 border-b border-stone-200 flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
-                          <span className="text-xs font-black text-slate-900">
+                          <span className="text-sm font-bold text-ink-primary">
                             Thông báo của bạn
                           </span>
                           {unreadNotifCount > 0 && (
-                            <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 text-[10px] font-bold">
+                            <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold">
                               {unreadNotifCount} mới
                             </span>
                           )}
@@ -469,17 +570,17 @@ export function Navbar() {
                                 prev.map((n) => ({ ...n, isRead: true }))
                               );
                             }}
-                            className="text-[11px] font-bold text-blue-600 hover:text-blue-700 inline-flex items-center gap-1"
+                            className="text-xs font-semibold text-primary-600 hover:text-primary-700 inline-flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600 rounded"
                           >
-                            <CheckCheck className="w-3 h-3" />
+                            <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>Đọc tất cả</span>
                           </button>
                         )}
                       </div>
 
-                      <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                      <div className="max-h-80 overflow-y-auto divide-y divide-stone-100">
                         {notifications.length === 0 ? (
-                          <div className="p-6 text-center text-xs text-slate-400">
+                          <div className="p-6 text-center text-xs text-ink-muted">
                             Bạn chưa có thông báo mới nào.
                           </div>
                         ) : (
@@ -487,16 +588,17 @@ export function Navbar() {
                             <button
                               key={n.id}
                               type="button"
+                              role="menuitem"
                               onClick={() => handleOpenNotification(n)}
                               className={cn(
-                                "w-full px-4 py-3 text-left hover:bg-slate-50 transition-colors flex items-start gap-2.5",
-                                !n.isRead ? "bg-blue-50/40" : ""
+                                "w-full px-4 py-3 text-left hover:bg-subtle transition-colors flex items-start gap-2.5 cursor-pointer focus-visible:outline-none focus-visible:bg-subtle",
+                                !n.isRead ? "bg-primary-50/50" : ""
                               )}
                             >
                               <span
                                 className={cn(
                                   "w-2 h-2 rounded-full mt-1.5 shrink-0",
-                                  !n.isRead ? "bg-blue-600" : "bg-slate-200"
+                                  !n.isRead ? "bg-primary-600" : "bg-stone-300"
                                 )}
                               />
                               <div className="min-w-0 flex-1">
@@ -504,16 +606,16 @@ export function Navbar() {
                                   className={cn(
                                     "text-xs truncate",
                                     !n.isRead
-                                      ? "font-bold text-slate-900"
-                                      : "font-medium text-slate-700"
+                                      ? "font-bold text-ink-primary"
+                                      : "font-medium text-ink-secondary"
                                   )}
                                 >
                                   {n.title}
                                 </p>
-                                <p className="text-[11px] text-slate-500 line-clamp-2 mt-0.5">
+                                <p className="text-xs text-ink-muted line-clamp-2 mt-0.5">
                                   {n.content}
                                 </p>
-                                <span className="text-[10px] text-slate-400 block mt-1">
+                                <span className="text-xs text-ink-muted block mt-1">
                                   {new Date(n.createdAt).toLocaleString("vi-VN")}
                                 </span>
                               </div>
@@ -522,13 +624,13 @@ export function Navbar() {
                         )}
                       </div>
 
-                      <div className="px-4 pt-2 pb-1 border-t border-slate-100 text-center">
+                      <div className="px-4 pt-2 pb-1 border-t border-stone-200 text-center">
                         <Link
                           href="/tenant/notifications"
                           onClick={() => setNotifDropdownOpen(false)}
-                          className="text-xs font-bold text-blue-600 hover:text-blue-700 block py-1"
+                          className="text-xs font-semibold text-primary-600 hover:text-primary-700 block py-1.5"
                         >
-                          Xem tất cả thông báo →
+                          Xem tất cả thông báo
                         </Link>
                       </div>
                     </div>
@@ -537,40 +639,44 @@ export function Navbar() {
               </div>
             )}
 
-            <div className="h-5 w-px bg-slate-200 hidden lg:block mx-0.5" />
+            <div className="h-5 w-px bg-stone-200 hidden lg:block mx-0.5" aria-hidden="true" />
 
             {/* Guest CTA Button */}
             {!user && (
               <Link
                 href="/landlord/dashboard"
-                className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-blue-700 bg-blue-50/90 hover:bg-blue-100 border border-blue-200/90 shadow-2xs transition-all whitespace-nowrap shrink-0"
+                className="hidden lg:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-primary-700 bg-primary-50 hover:bg-primary-100 border border-primary-200 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600"
               >
-                <Building2 className="w-3.5 h-3.5 shrink-0 text-blue-600" />
+                <Building2 className="w-4 h-4 shrink-0 text-primary-600" aria-hidden="true" />
                 <span>Kênh Chủ Nhà</span>
               </Link>
             )}
 
-            {/* User Profile Menu or High-Contrast Auth Buttons */}
+            {/* User Profile Menu or Auth Buttons */}
             {user ? (
               <div className="hidden lg:block relative shrink-0">
                 <button
+                  type="button"
                   onClick={() => setUserDropdownOpen(!userDropdownOpen)}
-                  className="flex items-center gap-1.5 p-1 rounded-xl hover:bg-slate-100 text-slate-700 transition-colors shrink-0"
+                  aria-label={`Tài khoản ${user.displayName}`}
+                  aria-expanded={userDropdownOpen}
+                  aria-haspopup="menu"
+                  className="flex items-center gap-1.5 p-1 rounded-lg hover:bg-subtle text-ink-secondary transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600"
                   title={user.displayName}
                 >
                   <div
                     className={cn(
-                      "w-8 h-8 rounded-full text-white flex items-center justify-center font-black text-xs shadow-xs shrink-0 select-none tracking-tight",
+                      "w-8 h-8 rounded-full text-white flex items-center justify-center font-bold text-xs shrink-0 select-none tracking-tight",
                       role === "Landlord"
-                        ? "bg-emerald-600"
+                        ? "bg-emerald-700"
                         : role === "Admin"
-                        ? "bg-purple-600"
-                        : "bg-blue-600"
+                        ? "bg-stone-800"
+                        : "bg-primary-600"
                     )}
                   >
                     {getInitials(user.displayName)}
                   </div>
-                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <ChevronDown className="w-3.5 h-3.5 text-ink-muted shrink-0" aria-hidden="true" />
                 </button>
 
                 {userDropdownOpen && (
@@ -579,39 +685,43 @@ export function Navbar() {
                       className="fixed inset-0 z-40"
                       onClick={() => setUserDropdownOpen(false)}
                     />
-                    <div className="fixed inset-x-3 top-16 sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 w-auto sm:w-72 bg-white rounded-2xl shadow-2xl border border-slate-100 py-2 z-50 animate-in fade-in zoom-in-95 max-h-[80vh] overflow-y-auto">
-                      <div className="px-4 py-3 border-b border-slate-100 flex items-center gap-3">
+                    <div
+                      role="menu"
+                      aria-label="Menu tài khoản"
+                      className="fixed inset-x-3 top-16 sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 w-auto sm:w-72 bg-surface rounded-2xl shadow-popover border border-stone-200 py-2 z-50 animate-hm-fade-in max-h-[80vh] overflow-y-auto"
+                    >
+                      <div className="px-4 py-3 border-b border-stone-200 flex items-center gap-3">
                         <div
                           className={cn(
-                            "w-10 h-10 rounded-full text-white flex items-center justify-center font-black text-xs shadow-xs shrink-0 select-none tracking-tight",
+                            "w-10 h-10 rounded-full text-white flex items-center justify-center font-bold text-xs shrink-0 select-none tracking-tight",
                             role === "Landlord"
-                              ? "bg-emerald-600"
+                              ? "bg-emerald-700"
                               : role === "Admin"
-                              ? "bg-purple-600"
-                              : "bg-blue-600"
+                              ? "bg-stone-800"
+                              : "bg-primary-600"
                           )}
                         >
                           {getInitials(user.displayName)}
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
-                            <p className="text-xs font-bold text-slate-900 truncate">{user.displayName}</p>
+                            <p className="text-sm font-bold text-ink-primary truncate">{user.displayName}</p>
                             {user.emailConfirmed && (
-                              <span title="Email đã xác thực" className="inline-flex text-emerald-600">
-                                <ShieldCheck className="w-3.5 h-3.5" />
+                              <span title="Email đã xác thực" className="inline-flex text-emerald-700">
+                                <ShieldCheck className="w-4 h-4" aria-hidden="true" />
                               </span>
                             )}
                           </div>
-                          <p className="text-[11px] text-slate-500 truncate">{user.email}</p>
+                          <p className="text-xs text-ink-muted truncate">{user.email}</p>
                           <div className="mt-1.5 flex items-center gap-1.5">
                             <span
                               className={cn(
-                                "px-2 py-0.5 rounded-md text-[10px] font-bold",
+                                "px-2 py-0.5 rounded-md text-xs font-semibold border",
                                 role === "Landlord"
-                                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                                   : role === "Admin"
-                                  ? "bg-purple-50 text-purple-700 border border-purple-200"
-                                  : "bg-blue-50 text-blue-700 border border-blue-200"
+                                  ? "bg-stone-100 text-stone-700 border-stone-200"
+                                  : "bg-primary-50 text-primary-700 border-primary-100"
                               )}
                             >
                               {role === "Landlord"
@@ -624,43 +734,45 @@ export function Navbar() {
                         </div>
                       </div>
 
-                      {/* Direct role dashboard links */}
                       {role === "Landlord" && (
                         <Link
                           href="/listings"
+                          role="menuitem"
                           onClick={() => setUserDropdownOpen(false)}
-                          className="flex items-center gap-2.5 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-blue-600"
+                          className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-ink-secondary hover:bg-subtle hover:text-primary-700"
                         >
-                          <Search className="w-4 h-4 text-slate-400" />
+                          <Search className="w-4 h-4 text-ink-muted" aria-hidden="true" />
                           <span>Xem sàn tin (Khám phá phòng)</span>
                         </Link>
                       )}
-
 
                       {role === "Tenant" && (
                         <>
                           <Link
                             href="/tenant/dashboard"
+                            role="menuitem"
                             onClick={() => setUserDropdownOpen(false)}
-                            className="flex items-center gap-2.5 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-blue-600"
+                            className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-ink-secondary hover:bg-subtle hover:text-primary-700"
                           >
-                            <FileText className="w-4 h-4 text-slate-400" />
-                            <span>Dashboard tìm phòng & Hợp đồng</span>
+                            <FileText className="w-4 h-4 text-ink-muted" aria-hidden="true" />
+                            <span>Dashboard tìm phòng &amp; Hợp đồng</span>
                           </Link>
                           <Link
                             href="/tenant/viewings"
+                            role="menuitem"
                             onClick={() => setUserDropdownOpen(false)}
-                            className="flex items-center gap-2.5 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-blue-600"
+                            className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-ink-secondary hover:bg-subtle hover:text-primary-700"
                           >
-                            <Calendar className="w-4 h-4 text-slate-400" />
+                            <Calendar className="w-4 h-4 text-ink-muted" aria-hidden="true" />
                             <span>Quản lý lịch xem phòng</span>
                           </Link>
                           <Link
                             href="/tenant/viewed-listings"
+                            role="menuitem"
                             onClick={() => setUserDropdownOpen(false)}
-                            className="flex items-center gap-2.5 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-blue-600"
+                            className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-ink-secondary hover:bg-subtle hover:text-primary-700"
                           >
-                            <Eye className="w-4 h-4 text-slate-400" />
+                            <Eye className="w-4 h-4 text-ink-muted" aria-hidden="true" />
                             <span>Danh sách phòng đã xem</span>
                           </Link>
                         </>
@@ -668,17 +780,19 @@ export function Navbar() {
 
                       <Link
                         href="/settings"
+                        role="menuitem"
                         onClick={() => setUserDropdownOpen(false)}
-                        className="flex items-center gap-2.5 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-blue-600"
+                        className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-ink-secondary hover:bg-subtle hover:text-primary-700"
                       >
-                        <Settings className="w-4 h-4 text-slate-400" />
+                        <Settings className="w-4 h-4 text-ink-muted" aria-hidden="true" />
                         <span>Cài đặt tài khoản</span>
                       </Link>
 
-                      <div className="my-1 border-t border-slate-100" />
+                      <div className="my-1 border-t border-stone-200" />
 
-                      {/* Normal logout */}
                       <button
+                        type="button"
+                        role="menuitem"
                         disabled={loggingOut}
                         onClick={async () => {
                           setLoggingOut(true);
@@ -686,12 +800,12 @@ export function Navbar() {
                           setUserDropdownOpen(false);
                           setLoggingOut(false);
                         }}
-                        className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50 disabled:opacity-50 cursor-pointer"
+                        className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50 cursor-pointer"
                       >
                         {loggingOut ? (
-                          <Loader2 className="w-4 h-4 text-rose-500 animate-spin" />
+                          <Loader2 className="w-4 h-4 text-rose-600 animate-spin" aria-hidden="true" />
                         ) : (
-                          <LogOut className="w-4 h-4 text-rose-500" />
+                          <LogOut className="w-4 h-4 text-rose-600" aria-hidden="true" />
                         )}
                         <span>{loggingOut ? "Đang đăng xuất..." : "Đăng xuất"}</span>
                       </button>
@@ -703,13 +817,13 @@ export function Navbar() {
               <div className="hidden lg:flex items-center gap-2 ml-1">
                 <Link
                   href="/auth/login"
-                  className="px-3.5 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 hover:text-slate-900 border border-slate-200/90 rounded-xl transition-all whitespace-nowrap shadow-2xs"
+                  className="px-3.5 py-2 text-xs font-semibold text-ink-primary bg-subtle hover:bg-stone-200 border border-stone-200 rounded-lg transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600"
                 >
                   Đăng nhập
                 </Link>
                 <Link
                   href="/auth/register"
-                  className="px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-sm shadow-blue-500/25 transition-all whitespace-nowrap"
+                  className="px-4 py-2 text-xs font-semibold text-white bg-accent-600 hover:bg-accent-700 rounded-lg shadow-card transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-600 focus-visible:ring-offset-2"
                 >
                   Đăng ký
                 </Link>
@@ -722,203 +836,203 @@ export function Navbar() {
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               aria-label={mobileMenuOpen ? "Đóng menu" : "Mở menu"}
               aria-expanded={mobileMenuOpen}
-              className="lg:hidden min-h-10 min-w-10 flex items-center justify-center p-2 text-slate-600 hover:text-slate-900 rounded-xl hover:bg-slate-100"
+              className="lg:hidden min-h-[44px] min-w-[44px] flex items-center justify-center p-2 text-ink-secondary hover:text-ink-primary rounded-lg hover:bg-subtle cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
           </div>
         </div>
 
-          {/* Mobile Drawer */}
-          {mobileMenuOpen && (
-            <div className="lg:hidden border-t border-slate-100 py-3 space-y-1 max-h-[calc(100dvh-4rem)] overflow-y-auto animate-in fade-in">
-              {user ? (
-                <div className="px-3 py-2.5 bg-slate-50 rounded-xl mb-2 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div
-                      className={cn(
-                        "w-9 h-9 rounded-full text-white flex items-center justify-center font-black text-xs shadow-xs shrink-0 select-none tracking-tight",
-                        role === "Landlord"
-                          ? "bg-emerald-600"
-                          : role === "Admin"
-                          ? "bg-purple-600"
-                          : "bg-blue-600"
-                      )}
-                    >
-                      {getInitials(user.displayName)}
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-slate-900 truncate">{user.displayName}</p>
-                      <p className="text-[10px] text-slate-500 truncate">{user.email}</p>
-                    </div>
-                  </div>
-                  <span
+        {/* Mobile Drawer */}
+        {mobileMenuOpen && (
+          <div className="lg:hidden border-t border-stone-200 py-3 space-y-1 max-h-[calc(100dvh-4rem)] overflow-y-auto animate-hm-fade-in">
+            {user ? (
+              <div className="px-3 py-2.5 bg-subtle rounded-xl mb-2 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
                     className={cn(
-                      "px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0",
+                      "w-9 h-9 rounded-full text-white flex items-center justify-center font-bold text-xs shrink-0 select-none tracking-tight",
                       role === "Landlord"
-                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                        ? "bg-emerald-700"
                         : role === "Admin"
-                        ? "bg-purple-50 text-purple-700 border border-purple-200"
-                        : "bg-blue-50 text-blue-700 border border-blue-200"
+                        ? "bg-stone-800"
+                        : "bg-primary-600"
                     )}
                   >
-                    {role === "Landlord" ? "Chủ nhà" : role === "Admin" ? "Admin" : "Người thuê"}
-                  </span>
+                    {getInitials(user.displayName)}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-ink-primary truncate">{user.displayName}</p>
+                    <p className="text-xs text-ink-muted truncate">{user.email}</p>
+                  </div>
                 </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-2 p-1 mb-2">
-                  <Link
-                    href="/auth/login"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="py-2 text-center text-xs font-bold text-slate-700 bg-slate-100 rounded-xl"
-                  >
-                    Đăng nhập
-                  </Link>
-                  <Link
-                    href="/auth/register"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="py-2 text-center text-xs font-bold text-white bg-blue-600 rounded-xl"
-                  >
-                    Đăng ký
-                  </Link>
-                </div>
-              )}
-
-              {/* Mobile Extended Drawer Utilities (Không trùng lặp với Bottom Nav) */}
-              <div className="py-1 space-y-0.5">
-                {role === "Landlord" ? (
-                  <>
-                    <Link
-                      href="/landlord/reports"
-                      onClick={() => setMobileMenuOpen(false)}
-                      className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100"
-                    >
-                      <BarChart3 className="w-4 h-4 text-slate-500" />
-                      <span>Báo cáo tài chính &amp; Công nợ</span>
-                    </Link>
-                    <Link
-                      href="/landlord/contracts"
-                      onClick={() => setMobileMenuOpen(false)}
-                      className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100"
-                    >
-                      <FileText className="w-4 h-4 text-slate-500" />
-                      <span>Hợp đồng thuê & Cọc</span>
-                    </Link>
-                    <Link
-                      href="/landlord/utilities"
-                      onClick={() => setMobileMenuOpen(false)}
-                      className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100"
-                    >
-                      <Zap className="w-4 h-4 text-slate-500" />
-                      <span>Quản lý điện nước</span>
-                    </Link>
-                    <Link
-                      href="/listings"
-                      onClick={() => setMobileMenuOpen(false)}
-                      className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100"
-                    >
-                      <Search className="w-4 h-4 text-slate-500" />
-                      <span>Khám phá sàn tin thuê</span>
-                    </Link>
-                  </>
-                ) : role === "Admin" ? (
-                  <>
-                    <Link
-                      href="/admin/dashboard"
-                      onClick={() => setMobileMenuOpen(false)}
-                      className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100"
-                    >
-                      <ShieldCheck className="w-4 h-4 text-slate-500" />
-                      <span>Quản trị hệ thống</span>
-                    </Link>
-                    <Link
-                      href="/listings"
-                      onClick={() => setMobileMenuOpen(false)}
-                      className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100"
-                    >
-                      <Search className="w-4 h-4 text-slate-500" />
-                      <span>Sàn tin phòng</span>
-                    </Link>
-                  </>
-                ) : (
-                  <>
-                    <Link
-                      href="/tenant/viewings"
-                      onClick={() => setMobileMenuOpen(false)}
-                      className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100"
-                    >
-                      <Calendar className="w-4 h-4 text-slate-500" />
-                      <span>Lịch hẹn xem phòng</span>
-                    </Link>
-                    <Link
-                      href="/tenant/viewed-listings"
-                      onClick={() => setMobileMenuOpen(false)}
-                      className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100"
-                    >
-                      <Eye className="w-4 h-4 text-slate-500" />
-                      <span>Phòng đã xem gần đây</span>
-                    </Link>
-                    <Link
-                      href="/compare"
-                      onClick={() => setMobileMenuOpen(false)}
-                      className="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100"
-                    >
-                      <div className="flex items-center gap-3">
-                        <Scale className="w-4 h-4 text-blue-600" />
-                        <span>So sánh đối chiếu</span>
-                      </div>
-                      {compareCount > 0 && (
-                        <span className="px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-bold">
-                          {compareCount}
-                        </span>
-                      )}
-                    </Link>
-                    {!user && (
-                      <Link
-                        href="/landlord/dashboard"
-                        onClick={() => setMobileMenuOpen(false)}
-                        className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100"
-                      >
-                        <Building2 className="w-4 h-4 text-slate-500" />
-                        <span>Kênh dành cho Chủ nhà</span>
-                      </Link>
-                    )}
-                  </>
-                )}
+                <span
+                  className={cn(
+                    "px-2.5 py-0.5 rounded-full text-xs font-semibold shrink-0 border",
+                    role === "Landlord"
+                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                      : role === "Admin"
+                      ? "bg-stone-100 text-stone-700 border-stone-200"
+                      : "bg-primary-50 text-primary-700 border-primary-100"
+                  )}
+                >
+                  {role === "Landlord" ? "Chủ nhà" : role === "Admin" ? "Admin" : "Người thuê"}
+                </span>
               </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2 p-1 mb-2">
+                <Link
+                  href="/auth/login"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="py-2.5 text-center text-xs font-semibold text-ink-primary bg-subtle border border-stone-200 rounded-lg"
+                >
+                  Đăng nhập
+                </Link>
+                <Link
+                  href="/auth/register"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="py-2.5 text-center text-xs font-semibold text-white bg-accent-600 rounded-lg"
+                >
+                  Đăng ký
+                </Link>
+              </div>
+            )}
 
-              {user && (
-                <div className="pt-2 border-t border-slate-100 space-y-1.5">
+            <div className="py-1 space-y-0.5">
+              {role === "Landlord" ? (
+                <>
                   <Link
-                    href="/settings"
+                    href="/landlord/reports"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 border border-slate-200"
+                    className="flex items-center gap-3 px-3.5 py-3 rounded-lg text-sm font-semibold text-ink-secondary hover:bg-subtle hover:text-ink-primary"
                   >
-                    <Settings className="w-4 h-4 text-slate-500" />
-                    <span>Cài đặt tài khoản</span>
+                    <BarChart3 className="w-4 h-4 text-ink-muted" aria-hidden="true" />
+                    <span>Báo cáo tài chính &amp; Công nợ</span>
                   </Link>
-                  <button
-                    disabled={loggingOut}
-                    onClick={async () => {
-                      setLoggingOut(true);
-                      await logout();
-                      setMobileMenuOpen(false);
-                      setLoggingOut(false);
-                    }}
-                    className="flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50 border border-rose-200 disabled:opacity-50"
+                  <Link
+                    href="/landlord/contracts"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center gap-3 px-3.5 py-3 rounded-lg text-sm font-semibold text-ink-secondary hover:bg-subtle hover:text-ink-primary"
                   >
-                    {loggingOut ? (
-                      <Loader2 className="w-4 h-4 text-rose-500 animate-spin" />
-                    ) : (
-                      <LogOut className="w-4 h-4" />
+                    <FileText className="w-4 h-4 text-ink-muted" aria-hidden="true" />
+                    <span>Hợp đồng thuê &amp; Cọc</span>
+                  </Link>
+                  <Link
+                    href="/landlord/utilities"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center gap-3 px-3.5 py-3 rounded-lg text-sm font-semibold text-ink-secondary hover:bg-subtle hover:text-ink-primary"
+                  >
+                    <Zap className="w-4 h-4 text-ink-muted" aria-hidden="true" />
+                    <span>Quản lý điện nước</span>
+                  </Link>
+                  <Link
+                    href="/listings"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center gap-3 px-3.5 py-3 rounded-lg text-sm font-semibold text-ink-secondary hover:bg-subtle hover:text-ink-primary"
+                  >
+                    <Search className="w-4 h-4 text-ink-muted" aria-hidden="true" />
+                    <span>Khám phá sàn tin thuê</span>
+                  </Link>
+                </>
+              ) : role === "Admin" ? (
+                <>
+                  <Link
+                    href="/admin/dashboard"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center gap-3 px-3.5 py-3 rounded-lg text-sm font-semibold text-ink-secondary hover:bg-subtle hover:text-ink-primary"
+                  >
+                    <ShieldCheck className="w-4 h-4 text-ink-muted" aria-hidden="true" />
+                    <span>Quản trị hệ thống</span>
+                  </Link>
+                  <Link
+                    href="/listings"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center gap-3 px-3.5 py-3 rounded-lg text-sm font-semibold text-ink-secondary hover:bg-subtle hover:text-ink-primary"
+                  >
+                    <Search className="w-4 h-4 text-ink-muted" aria-hidden="true" />
+                    <span>Sàn tin phòng</span>
+                  </Link>
+                </>
+              ) : (
+                <>
+                  <Link
+                    href="/tenant/viewings"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center gap-3 px-3.5 py-3 rounded-lg text-sm font-semibold text-ink-secondary hover:bg-subtle hover:text-ink-primary"
+                  >
+                    <Calendar className="w-4 h-4 text-ink-muted" aria-hidden="true" />
+                    <span>Lịch hẹn xem phòng</span>
+                  </Link>
+                  <Link
+                    href="/tenant/viewed-listings"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center gap-3 px-3.5 py-3 rounded-lg text-sm font-semibold text-ink-secondary hover:bg-subtle hover:text-ink-primary"
+                  >
+                    <Eye className="w-4 h-4 text-ink-muted" aria-hidden="true" />
+                    <span>Phòng đã xem gần đây</span>
+                  </Link>
+                  <Link
+                    href="/compare"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center justify-between px-3.5 py-3 rounded-lg text-sm font-semibold text-ink-secondary hover:bg-subtle hover:text-ink-primary"
+                  >
+                    <div className="flex items-center gap-3">
+                      <Scale className="w-4 h-4 text-primary-600" aria-hidden="true" />
+                      <span>So sánh đối chiếu</span>
+                    </div>
+                    {compareCount > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-primary-600 text-white text-xs font-bold">
+                        {compareCount}
+                      </span>
                     )}
-                    <span>{loggingOut ? "Đang đăng xuất..." : "Đăng xuất"}</span>
-                  </button>
-                </div>
+                  </Link>
+                  {!user && (
+                    <Link
+                      href="/landlord/dashboard"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="flex items-center gap-3 px-3.5 py-3 rounded-lg text-sm font-semibold text-ink-secondary hover:bg-subtle hover:text-ink-primary"
+                    >
+                      <Building2 className="w-4 h-4 text-ink-muted" aria-hidden="true" />
+                      <span>Kênh dành cho Chủ nhà</span>
+                    </Link>
+                  )}
+                </>
               )}
             </div>
-          )}
-        </div>
-      </header>
+
+            {user && (
+              <div className="pt-2 border-t border-stone-200 space-y-2">
+                <Link
+                  href="/settings"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-lg text-sm font-semibold text-ink-primary hover:bg-subtle border border-stone-200"
+                >
+                  <Settings className="w-4 h-4 text-ink-muted" aria-hidden="true" />
+                  <span>Cài đặt tài khoản</span>
+                </Link>
+                <button
+                  type="button"
+                  disabled={loggingOut}
+                  onClick={async () => {
+                    setLoggingOut(true);
+                    await logout();
+                    setMobileMenuOpen(false);
+                    setLoggingOut(false);
+                  }}
+                  className="flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-lg text-sm font-semibold text-rose-700 hover:bg-rose-50 border border-rose-200 disabled:opacity-50 cursor-pointer"
+                >
+                  {loggingOut ? (
+                    <Loader2 className="w-4 h-4 text-rose-600 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <LogOut className="w-4 h-4" aria-hidden="true" />
+                  )}
+                  <span>{loggingOut ? "Đang đăng xuất..." : "Đăng xuất"}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </header>
   );
 }

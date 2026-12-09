@@ -4,6 +4,18 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { messagingApi } from "@/lib/api-client";
 import { useToast } from "@/components/Toast";
+import { Button } from "@/components/Button";
+import { Input } from "@/components/Input";
+import { Select } from "@/components/Select";
+import { EmptyState, ErrorState, Skeleton } from "@/components/FeedbackStates";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/Table";
 import { formatDateTime } from "@/features/leasing/leasing-helpers";
 import {
   LandlordLeadDto,
@@ -16,12 +28,10 @@ import {
   Check,
   FilePlus2,
   Filter,
-  Loader2,
   Mail,
   MessageSquare,
   Pencil,
   Phone,
-  RefreshCw,
   Search,
   Users,
   X,
@@ -37,11 +47,11 @@ const LEAD_STATUS_META: Record<
   },
   CONTACTED: {
     label: "Đã liên hệ",
-    badgeClass: "bg-indigo-50 text-indigo-700 border-indigo-200",
+    badgeClass: "bg-primary-50 text-primary-700 border-primary-100",
   },
   VIEWING_SCHEDULED: {
     label: "Đã hẹn xem phòng",
-    badgeClass: "bg-amber-50 text-amber-700 border-amber-200",
+    badgeClass: "bg-amber-50 text-amber-800 border-amber-200",
   },
   CONTRACT_SIGNED: {
     label: "Đã ký hợp đồng",
@@ -49,7 +59,7 @@ const LEAD_STATUS_META: Record<
   },
   LOST: {
     label: "Ngừng quan tâm",
-    badgeClass: "bg-slate-100 text-slate-600 border-slate-200",
+    badgeClass: "bg-stone-100 text-stone-700 border-stone-200",
   },
 };
 
@@ -79,6 +89,7 @@ export function LandlordLeadsPanel({ onCreateContractClick }: LandlordLeadsPanel
   });
   const [listingOptions, setListingOptions] = useState<LandlordLeadFilterOptionDto[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [selectedListingId, setSelectedListingId] = useState<string>("ALL");
   const [selectedStatus, setSelectedStatus] = useState<string>("ALL");
@@ -97,6 +108,7 @@ export function LandlordLeadsPanel({ onCreateContractClick }: LandlordLeadsPanel
 
   const loadLeads = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const res = await messagingApi.getLandlordLeads({
         listingId: selectedListingId !== "ALL" ? Number(selectedListingId) : undefined,
@@ -111,7 +123,9 @@ export function LandlordLeadsPanel({ onCreateContractClick }: LandlordLeadsPanel
         setSummary(res.data.summary);
         setListingOptions(res.data.listingOptions);
       } else {
-        showToast(res.error?.message || "Không tải được danh sách khách quan tâm.", "error");
+        const msg = res.error?.message || "Không tải được danh sách khách quan tâm.";
+        setLoadError(msg);
+        showToast(msg, "error");
       }
     } finally {
       setLoading(false);
@@ -191,29 +205,35 @@ export function LandlordLeadsPanel({ onCreateContractClick }: LandlordLeadsPanel
   return (
     <div className="space-y-5">
       {/* Filter Toolbar */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
+      <div className="bg-surface p-4 rounded-xl border border-stone-200 shadow-card space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           {/* Status Filter Pills */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0 no-scrollbar">
+          <div
+            role="tablist"
+            aria-label="Lọc khách quan tâm theo trạng thái"
+            className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0 no-scrollbar"
+          >
             {statusTabs.map((tab) => (
               <button
                 key={tab.key}
                 type="button"
+                role="tab"
+                aria-selected={selectedStatus === tab.key}
                 onClick={() => setSelectedStatus(tab.key)}
                 className={cn(
-                  "px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all border inline-flex items-center gap-1.5 cursor-pointer",
+                  "px-3 min-h-[38px] rounded-xl text-xs font-semibold whitespace-nowrap transition-all border inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600",
                   selectedStatus === tab.key
-                    ? "bg-slate-900 text-white border-slate-900 shadow-xs"
-                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                    ? "bg-ink-primary text-white border-ink-primary shadow-card"
+                    : "bg-surface text-ink-secondary border-stone-200 hover:bg-subtle hover:text-ink-primary"
                 )}
               >
                 <span>{tab.label}</span>
                 <span
                   className={cn(
-                    "px-1.5 py-0.5 rounded-md text-[10px] font-black",
+                    "px-1.5 py-0.5 rounded-md text-xs font-bold tabular-nums",
                     selectedStatus === tab.key
                       ? "bg-white/20 text-white"
-                      : "bg-slate-100 text-slate-700"
+                      : "bg-subtle text-ink-primary"
                   )}
                 >
                   {tab.count}
@@ -222,278 +242,260 @@ export function LandlordLeadsPanel({ onCreateContractClick }: LandlordLeadsPanel
             ))}
           </div>
 
-          <button
-            type="button"
-            onClick={loadLeads}
-            disabled={loading}
-            className="self-start lg:self-auto p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer"
-            title="Làm mới danh sách khách quan tâm"
-          >
-            <RefreshCw className={cn("w-4 h-4", loading && "animate-spin text-blue-600")} />
-          </button>
         </div>
 
         {/* Listing/Room Filter + Search */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-3 border-t border-slate-100">
-          <div className="flex items-center gap-2">
-            <Filter className="w-4 h-4 text-slate-400 shrink-0" />
-            <select
-              value={selectedListingId}
-              onChange={(e) => setSelectedListingId(e.target.value)}
-              className="w-full text-xs font-medium rounded-xl border border-slate-200 bg-slate-50/70 py-2 px-3 text-slate-700 focus:border-blue-500 focus:bg-white focus:outline-hidden cursor-pointer"
-            >
-              <option value="ALL">Tất cả tin đăng &amp; phòng ({listingOptions.length} tin)</option>
-              {listingOptions.map((opt) => (
-                <option key={opt.listingId} value={String(opt.listingId)}>
-                  {opt.propertyName ? `${opt.propertyName}` : "Nhà trọ"}
-                  {opt.roomNumber ? ` · P.${opt.roomNumber}` : ""} — {opt.listingTitle}
-                </option>
-              ))}
-            </select>
-          </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-3 border-t border-stone-200">
+          <Select
+            aria-label="Lọc theo tin đăng hoặc phòng"
+            leftIcon={<Filter className="w-4 h-4" aria-hidden="true" />}
+            value={selectedListingId}
+            onChange={(e) => setSelectedListingId(e.target.value)}
+          >
+            <option value="ALL">Tất cả tin đăng &amp; phòng ({listingOptions.length} tin)</option>
+            {listingOptions.map((opt) => (
+              <option key={opt.listingId} value={String(opt.listingId)}>
+                {opt.propertyName ? `${opt.propertyName}` : "Nhà trọ"}
+                {opt.roomNumber ? ` · P.${opt.roomNumber}` : ""} — {opt.listingTitle}
+              </option>
+            ))}
+          </Select>
 
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Tìm theo tên khách, SĐT, email, phòng hoặc ghi chú..."
-              className="w-full text-xs pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-blue-500 focus:outline-hidden"
-            />
-          </div>
+          <Input
+            type="search"
+            aria-label="Tìm kiếm khách quan tâm"
+            leftIcon={<Search className="w-4 h-4" aria-hidden="true" />}
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder="Tìm theo tên khách, SĐT, email, phòng hoặc ghi chú..."
+          />
         </div>
       </div>
 
-      {/* Leads Table */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-        {loading ? (
-          <div className="p-8 space-y-3">
-            {[1, 2, 3].map((i) => (
-              <div key={i} className="h-14 rounded-xl bg-slate-100 animate-pulse" />
-            ))}
-          </div>
-        ) : leads.length === 0 ? (
-          <div className="py-16 px-6 text-center space-y-3">
-            <div className="w-14 h-14 rounded-2xl bg-blue-50 text-blue-500 flex items-center justify-center mx-auto">
-              <Users className="w-7 h-7" />
-            </div>
-            <h3 className="text-sm font-bold text-slate-900">
-              Chưa có khách quan tâm phù hợp bộ lọc
-            </h3>
-            <p className="text-xs text-slate-500 max-w-md mx-auto">
-              Khi người thuê nhắn tin hỏi phòng hoặc liên hệ từ tin đăng của bạn, hệ thống sẽ tự động
-              ghi nhận khách quan tâm tại đây để bạn theo dõi trạng thái chuyển đổi.
-            </p>
-          </div>
-        ) : (
-          <>
-            {/* Mobile Card View (< md) */}
-            <div className="md:hidden divide-y divide-slate-100">
-              {leads.map((lead) => {
-                const statusMeta = LEAD_STATUS_META[lead.status] ?? LEAD_STATUS_META.NEW;
-                const isBusy = updatingId === lead.id;
-                const isEditingNote = editingNoteId === lead.id;
+      {/* Leads Data View */}
+      {loading ? (
+        <div className="bg-surface rounded-xl border border-stone-200 shadow-card p-5 sm:p-6 space-y-3">
+          {[1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-14 w-full" rounded="lg" />
+          ))}
+        </div>
+      ) : loadError ? (
+        <ErrorState
+          title="Không tải được danh sách khách quan tâm"
+          message={loadError}
+          onRetry={loadLeads}
+        />
+      ) : leads.length === 0 ? (
+        <EmptyState
+          icon={<Users className="w-6 h-6" aria-hidden="true" />}
+          title="Chưa có khách quan tâm phù hợp bộ lọc"
+          description="Khi người thuê nhắn tin hỏi phòng hoặc liên hệ từ tin đăng của bạn, hệ thống sẽ tự động ghi nhận khách quan tâm tại đây để bạn theo dõi chuyển đổi."
+        />
+      ) : (
+        <>
+          {/* Mobile Stacked Card View (< md) */}
+          <div className="md:hidden bg-surface rounded-xl border border-stone-200 shadow-card divide-y divide-stone-200 overflow-hidden">
+            {leads.map((lead) => {
+              const statusMeta = LEAD_STATUS_META[lead.status] ?? LEAD_STATUS_META.NEW;
+              const isBusy = updatingId === lead.id;
+              const isEditingNote = editingNoteId === lead.id;
 
-                return (
-                  <div key={lead.id} className="p-4 space-y-3 text-xs bg-white">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="font-bold text-slate-900 truncate">{lead.tenantName}</div>
-                        <div className="mt-1 space-y-0.5 text-[11px] text-slate-500">
-                          {lead.tenantPhone && (
-                            <div className="flex items-center gap-1">
-                              <Phone className="w-3 h-3 text-slate-400 shrink-0" />
-                              <span>{lead.tenantPhone}</span>
-                            </div>
-                          )}
-                          {lead.tenantEmail && (
-                            <div className="flex items-center gap-1 min-w-0">
-                              <Mail className="w-3 h-3 text-slate-400 shrink-0" />
-                              <span className="truncate">{lead.tenantEmail}</span>
-                            </div>
-                          )}
-                          <div className="text-[10px] text-slate-400">
-                            {formatDateTime(lead.createdAt)}
+              return (
+                <div key={lead.id} className="p-4 space-y-3 text-sm bg-surface">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-heading font-semibold text-ink-primary truncate">
+                        {lead.tenantName}
+                      </div>
+                      <div className="mt-1 space-y-1 text-xs text-ink-muted">
+                        {lead.tenantPhone && (
+                          <div className="flex items-center gap-1.5 tabular-nums">
+                            <Phone className="w-3.5 h-3.5 text-ink-muted shrink-0" aria-hidden="true" />
+                            <span>{lead.tenantPhone}</span>
                           </div>
+                        )}
+                        {lead.tenantEmail && (
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <Mail className="w-3.5 h-3.5 text-ink-muted shrink-0" aria-hidden="true" />
+                            <span className="truncate">{lead.tenantEmail}</span>
+                          </div>
+                        )}
+                        <div className="text-xs text-ink-muted tabular-nums">
+                          {formatDateTime(lead.createdAt)}
                         </div>
                       </div>
-                      <span className="inline-block px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold shrink-0">
-                        {SOURCE_LABELS[lead.source] || lead.source}
-                      </span>
                     </div>
+                    <span className="inline-block px-2 py-0.5 rounded-md bg-subtle border border-stone-200 text-ink-secondary text-xs font-medium shrink-0">
+                      {SOURCE_LABELS[lead.source] || lead.source}
+                    </span>
+                  </div>
 
-                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100 space-y-0.5">
-                      <div className="font-bold text-slate-900 line-clamp-2">{lead.listingTitle}</div>
-                      <div className="text-[11px] text-slate-500">
-                        {lead.propertyName ? (
-                          <span>
-                            {lead.propertyName}
-                            {lead.roomNumber ? ` · Phòng ${lead.roomNumber}` : ""}
-                          </span>
-                        ) : lead.roomNumber ? (
-                          <span>Phòng {lead.roomNumber}</span>
-                        ) : (
-                          <span>Tin #{lead.listingId}</span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-slate-500">Trạng thái:</span>
-                      <div className="flex items-center gap-1.5">
-                        <select
-                          value={lead.status}
-                          disabled={isBusy}
-                          onChange={(e) =>
-                            handleStatusChange(lead, e.target.value as LeadStatus)
-                          }
-                          className={cn(
-                            "text-[11px] font-bold px-2.5 py-1.5 rounded-lg border cursor-pointer focus:outline-hidden",
-                            statusMeta.badgeClass
-                          )}
-                        >
-                          {(Object.keys(LEAD_STATUS_META) as LeadStatus[]).map((st) => (
-                            <option key={st} value={st} className="bg-white text-slate-800">
-                              {LEAD_STATUS_META[st].label}
-                            </option>
-                          ))}
-                        </select>
-                        {isBusy && <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />}
-                      </div>
-                    </div>
-
-                    {isEditingNote ? (
-                      <div className="space-y-1.5">
-                        <input
-                          type="text"
-                          value={noteDraft}
-                          onChange={(e) => setNoteDraft(e.target.value)}
-                          placeholder="Nhập ghi chú trao đổi với khách..."
-                          maxLength={1000}
-                          className="w-full px-2.5 py-1.5 text-[11px] rounded-lg border border-blue-300 bg-white focus:outline-hidden"
-                        />
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => handleSaveNote(lead)}
-                            className="px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <Check className="w-3 h-3" />
-                            <span>Lưu</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingNoteId(null)}
-                            className="px-2 py-1 rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <X className="w-3 h-3" />
-                            <span>Hủy</span>
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="flex items-start justify-between gap-2 bg-slate-50/70 px-2.5 py-2 rounded-lg">
-                        <p className="text-[11px] text-slate-600 leading-relaxed">
-                          {lead.notes || (
-                            <span className="italic text-slate-400">Chưa có ghi chú</span>
-                          )}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingNoteId(lead.id);
-                            setNoteDraft(lead.notes || "");
-                          }}
-                          className="p-1 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-50 shrink-0 cursor-pointer"
-                          title="Chỉnh sửa ghi chú"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        disabled={openingChatId === lead.id}
-                        onClick={() => handleOpenChat(lead)}
-                        className="flex-1 px-3 py-2 rounded-lg bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                      >
-                        {openingChatId === lead.id ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <MessageSquare className="w-3.5 h-3.5" />
-                        )}
-                        <span>Nhắn tin</span>
-                      </button>
-
-                      {lead.status !== "CONTRACT_SIGNED" && lead.status !== "LOST" && (
-                        <button
-                          type="button"
-                          onClick={onCreateContractClick}
-                          className="flex-1 px-3 py-2 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
-                          title="Mở biểu mẫu soạn hợp đồng mới"
-                        >
-                          <FilePlus2 className="w-3.5 h-3.5" />
-                          <span>Soạn HĐ</span>
-                        </button>
+                  <div className="p-3 rounded-xl bg-subtle border border-stone-200 space-y-0.5">
+                    <div className="font-semibold text-ink-primary line-clamp-2">{lead.listingTitle}</div>
+                    <div className="text-xs text-ink-muted">
+                      {lead.propertyName ? (
+                        <span>
+                          {lead.propertyName}
+                          {lead.roomNumber ? ` · Phòng ${lead.roomNumber}` : ""}
+                        </span>
+                      ) : lead.roomNumber ? (
+                        <span>Phòng {lead.roomNumber}</span>
+                      ) : (
+                        <span>Tin #{lead.listingId}</span>
                       )}
                     </div>
                   </div>
-                );
-              })}
-            </div>
 
-            {/* Desktop Table (>= md) */}
-            <div className="hidden md:block overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                  <th className="py-3 px-4">Khách quan tâm</th>
-                  <th className="py-3 px-4">Tin đăng / Phòng</th>
-                  <th className="py-3 px-4">Trạng thái liên hệ</th>
-                  <th className="py-3 px-4">Ghi chú &amp; Nguồn</th>
-                  <th className="py-3 px-4 text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-ink-muted">Trạng thái:</span>
+                    <select
+                      aria-label={`Trạng thái liên hệ của ${lead.tenantName}`}
+                      value={lead.status}
+                      disabled={isBusy}
+                      onChange={(e) => handleStatusChange(lead, e.target.value as LeadStatus)}
+                      className={cn(
+                        "h-9 text-xs font-semibold px-2.5 rounded-lg border cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary-600/20",
+                        statusMeta.badgeClass
+                      )}
+                    >
+                      {(Object.keys(LEAD_STATUS_META) as LeadStatus[]).map((st) => (
+                        <option key={st} value={st} className="bg-surface text-ink-primary">
+                          {LEAD_STATUS_META[st].label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {isEditingNote ? (
+                    <div className="space-y-2">
+                      <Input
+                        type="text"
+                        aria-label={`Ghi chú cho ${lead.tenantName}`}
+                        value={noteDraft}
+                        onChange={(e) => setNoteDraft(e.target.value)}
+                        placeholder="Nhập ghi chú trao đổi với khách..."
+                        maxLength={1000}
+                      />
+                      <div className="flex items-center gap-2">
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          loading={isBusy}
+                          onClick={() => handleSaveNote(lead)}
+                          leftIcon={<Check className="w-3.5 h-3.5" aria-hidden="true" />}
+                        >
+                          Lưu
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setEditingNoteId(null)}
+                          leftIcon={<X className="w-3.5 h-3.5" aria-hidden="true" />}
+                        >
+                          Hủy
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-start justify-between gap-2 bg-subtle/80 border border-stone-200 px-3 py-2 rounded-lg">
+                      <p className="text-xs text-ink-secondary leading-relaxed">
+                        {lead.notes || (
+                          <span className="italic text-ink-muted">Chưa có ghi chú</span>
+                        )}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingNoteId(lead.id);
+                          setNoteDraft(lead.notes || "");
+                        }}
+                        aria-label={`Chỉnh sửa ghi chú của ${lead.tenantName}`}
+                        title="Chỉnh sửa ghi chú"
+                        className="p-1.5 rounded-md text-ink-muted hover:text-primary-700 hover:bg-primary-50 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600"
+                      >
+                        <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      loading={openingChatId === lead.id}
+                      onClick={() => handleOpenChat(lead)}
+                      leftIcon={<MessageSquare className="w-3.5 h-3.5 text-primary-700" aria-hidden="true" />}
+                      className="flex-1 min-h-[40px] bg-primary-50 border-primary-100 text-primary-700 hover:bg-primary-600 hover:text-white"
+                    >
+                      Nhắn tin
+                    </Button>
+
+                    {lead.status !== "CONTRACT_SIGNED" && lead.status !== "LOST" && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={onCreateContractClick}
+                        leftIcon={<FilePlus2 className="w-3.5 h-3.5" aria-hidden="true" />}
+                        className="flex-1 min-h-[40px] border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-700 hover:text-white"
+                        title="Mở biểu mẫu soạn hợp đồng mới"
+                      >
+                        Soạn HĐ
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop Table (>= md) */}
+          <div className="hidden md:block">
+            <Table>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead>Khách quan tâm</TableHead>
+                  <TableHead>Tin đăng / Phòng</TableHead>
+                  <TableHead>Trạng thái liên hệ</TableHead>
+                  <TableHead>Ghi chú &amp; Nguồn</TableHead>
+                  <TableHead className="text-right">Thao tác</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {leads.map((lead) => {
                   const statusMeta = LEAD_STATUS_META[lead.status] ?? LEAD_STATUS_META.NEW;
                   const isBusy = updatingId === lead.id;
                   const isEditingNote = editingNoteId === lead.id;
 
                   return (
-                    <tr key={lead.id} className="hover:bg-slate-50/70 transition-colors">
+                    <TableRow key={lead.id}>
                       {/* Tenant Info */}
-                      <td className="py-3.5 px-4 align-top">
-                        <div className="font-bold text-slate-900">{lead.tenantName}</div>
-                        <div className="mt-1 space-y-0.5 text-[11px] text-slate-500">
+                      <TableCell className="align-top">
+                        <div className="font-semibold text-ink-primary">{lead.tenantName}</div>
+                        <div className="mt-1 space-y-0.5 text-xs text-ink-muted">
                           {lead.tenantPhone && (
-                            <div className="flex items-center gap-1">
-                              <Phone className="w-3 h-3 text-slate-400" />
+                            <div className="flex items-center gap-1.5 tabular-nums">
+                              <Phone className="w-3.5 h-3.5 text-ink-muted shrink-0" aria-hidden="true" />
                               <span>{lead.tenantPhone}</span>
                             </div>
                           )}
                           {lead.tenantEmail && (
-                            <div className="flex items-center gap-1">
-                              <Mail className="w-3 h-3 text-slate-400" />
+                            <div className="flex items-center gap-1.5">
+                              <Mail className="w-3.5 h-3.5 text-ink-muted shrink-0" aria-hidden="true" />
                               <span className="truncate max-w-[190px]">{lead.tenantEmail}</span>
                             </div>
                           )}
-                          <div className="text-[10px] text-slate-400 pt-0.5">
+                          <div className="text-xs text-ink-muted pt-0.5 tabular-nums">
                             Quan tâm lúc: {formatDateTime(lead.createdAt)}
                           </div>
                         </div>
-                      </td>
+                      </TableCell>
 
                       {/* Listing & Room */}
-                      <td className="py-3.5 px-4 align-top">
-                        <div className="font-bold text-slate-900 max-w-[240px] line-clamp-2">
+                      <TableCell className="align-top">
+                        <div className="font-semibold text-ink-primary max-w-[240px] line-clamp-2">
                           {lead.listingTitle}
                         </div>
-                        <div className="mt-1 text-[11px] text-slate-500">
+                        <div className="mt-1 text-xs text-ink-muted">
                           {lead.propertyName ? (
                             <span>
                               {lead.propertyName}
@@ -505,73 +507,69 @@ export function LandlordLeadsPanel({ onCreateContractClick }: LandlordLeadsPanel
                             <span>Tin #{lead.listingId}</span>
                           )}
                         </div>
-                      </td>
+                      </TableCell>
 
                       {/* Status Selector */}
-                      <td className="py-3.5 px-4 align-top">
-                        <div className="flex items-center gap-1.5">
-                          <select
-                            value={lead.status}
-                            disabled={isBusy}
-                            onChange={(e) =>
-                              handleStatusChange(lead, e.target.value as LeadStatus)
-                            }
-                            className={cn(
-                              "text-[11px] font-bold px-2.5 py-1.5 rounded-lg border cursor-pointer focus:outline-hidden",
-                              statusMeta.badgeClass
-                            )}
-                          >
-                            {(Object.keys(LEAD_STATUS_META) as LeadStatus[]).map((st) => (
-                              <option key={st} value={st} className="bg-white text-slate-800">
-                                {LEAD_STATUS_META[st].label}
-                              </option>
-                            ))}
-                          </select>
-                          {isBusy && <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />}
-                        </div>
-                      </td>
+                      <TableCell className="align-top">
+                        <select
+                          aria-label={`Trạng thái liên hệ của ${lead.tenantName}`}
+                          value={lead.status}
+                          disabled={isBusy}
+                          onChange={(e) => handleStatusChange(lead, e.target.value as LeadStatus)}
+                          className={cn(
+                            "h-9 text-xs font-semibold px-2.5 rounded-lg border cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary-600/20",
+                            statusMeta.badgeClass
+                          )}
+                        >
+                          {(Object.keys(LEAD_STATUS_META) as LeadStatus[]).map((st) => (
+                            <option key={st} value={st} className="bg-surface text-ink-primary">
+                              {LEAD_STATUS_META[st].label}
+                            </option>
+                          ))}
+                        </select>
+                      </TableCell>
 
                       {/* Notes & Source */}
-                      <td className="py-3.5 px-4 align-top max-w-[260px]">
-                        <span className="inline-block px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold mb-1.5">
+                      <TableCell className="align-top max-w-[270px]">
+                        <span className="inline-block px-2 py-0.5 rounded-md bg-subtle border border-stone-200 text-ink-secondary text-xs font-medium mb-1.5">
                           {SOURCE_LABELS[lead.source] || lead.source}
                         </span>
 
                         {isEditingNote ? (
-                          <div className="space-y-1.5">
-                            <input
+                          <div className="space-y-2">
+                            <Input
                               type="text"
+                              aria-label={`Ghi chú cho ${lead.tenantName}`}
                               value={noteDraft}
                               onChange={(e) => setNoteDraft(e.target.value)}
                               placeholder="Nhập ghi chú trao đổi với khách..."
                               maxLength={1000}
-                              className="w-full px-2.5 py-1.5 text-[11px] rounded-lg border border-blue-300 bg-white focus:outline-hidden"
                             />
                             <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                disabled={isBusy}
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                loading={isBusy}
                                 onClick={() => handleSaveNote(lead)}
-                                className="px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                leftIcon={<Check className="w-3.5 h-3.5" aria-hidden="true" />}
                               >
-                                <Check className="w-3 h-3" />
-                                <span>Lưu</span>
-                              </button>
-                              <button
-                                type="button"
+                                Lưu
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
                                 onClick={() => setEditingNoteId(null)}
-                                className="px-2 py-1 rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                leftIcon={<X className="w-3.5 h-3.5" aria-hidden="true" />}
                               >
-                                <X className="w-3 h-3" />
-                                <span>Hủy</span>
-                              </button>
+                                Hủy
+                              </Button>
                             </div>
                           </div>
                         ) : (
                           <div className="flex items-start justify-between gap-2 group">
-                            <p className="text-[11px] text-slate-600 leading-relaxed">
+                            <p className="text-xs text-ink-secondary leading-relaxed">
                               {lead.notes || (
-                                <span className="italic text-slate-400">Chưa có ghi chú</span>
+                                <span className="italic text-ink-muted">Chưa có ghi chú</span>
                               )}
                             </p>
                             <button
@@ -580,54 +578,52 @@ export function LandlordLeadsPanel({ onCreateContractClick }: LandlordLeadsPanel
                                 setEditingNoteId(lead.id);
                                 setNoteDraft(lead.notes || "");
                               }}
-                              className="p-1 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-50 shrink-0 cursor-pointer"
+                              aria-label={`Chỉnh sửa ghi chú của ${lead.tenantName}`}
                               title="Chỉnh sửa ghi chú"
+                              className="p-1.5 rounded-md text-ink-muted hover:text-primary-700 hover:bg-primary-50 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600"
                             >
-                              <Pencil className="w-3 h-3" />
+                              <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                             </button>
                           </div>
                         )}
-                      </td>
+                      </TableCell>
 
                       {/* Actions */}
-                      <td className="py-3.5 px-4 align-top text-right">
+                      <TableCell className="align-top text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            disabled={openingChatId === lead.id}
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            loading={openingChatId === lead.id}
                             onClick={() => handleOpenChat(lead)}
-                            className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white text-[11px] font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                            leftIcon={<MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />}
+                            className="bg-primary-50 border-primary-100 text-primary-700 hover:bg-primary-600 hover:text-white"
                           >
-                            {openingChatId === lead.id ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <MessageSquare className="w-3.5 h-3.5" />
-                            )}
-                            <span>Nhắn tin</span>
-                          </button>
+                            Nhắn tin
+                          </Button>
 
                           {lead.status !== "CONTRACT_SIGNED" && lead.status !== "LOST" && (
-                            <button
-                              type="button"
+                            <Button
+                              variant="outline"
+                              size="sm"
                               onClick={onCreateContractClick}
-                              className="px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white text-[11px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                              leftIcon={<FilePlus2 className="w-3.5 h-3.5" aria-hidden="true" />}
+                              className="border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-700 hover:text-white"
                               title="Mở biểu mẫu soạn hợp đồng mới"
                             >
-                              <FilePlus2 className="w-3.5 h-3.5" />
-                              <span>Soạn HĐ</span>
-                            </button>
+                              Soạn HĐ
+                            </Button>
                           )}
                         </div>
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   );
                 })}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
-          </>
-        )}
-      </div>
+        </>
+      )}
     </div>
   );
 }

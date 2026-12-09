@@ -2,6 +2,7 @@
 
 import React, { Suspense, useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { RoleGuard } from "@/features/auth/RoleGuard";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/features/auth/AuthContext";
@@ -27,6 +28,9 @@ import {
   ViewedListingContractItem,
   ViewingAppointmentDto,
 } from "@/types";
+import { Badge } from "@/components/Badge";
+import { Button } from "@/components/Button";
+import { EmptyState, LoadingSpinner } from "@/components/FeedbackStates";
 import { useToast } from "@/components/Toast";
 import {
   FileText,
@@ -41,10 +45,7 @@ import {
   MapPin,
   Maximize2,
   Check,
-  RefreshCw,
   User,
-  Phone,
-  Mail,
   Search,
 } from "lucide-react";
 import {
@@ -73,7 +74,6 @@ function TenantDashboardContent() {
   const [activeTab, setActiveTab] = useState<TenantDashboardTab>(() =>
     parseInitialTab(searchParams.get("tab"))
   );
-  const [isLoading, setIsLoading] = useState(true);
 
   const [contracts, setContracts] = useState<LeasingContractDto[]>([]);
   const [viewedListings, setViewedListings] = useState<ViewedListingContractItem[]>([]);
@@ -81,12 +81,6 @@ function TenantDashboardContent() {
   const [recentNotifications, setRecentNotifications] = useState<NotificationDto[]>([]);
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
   const [unpaidInvoicesCount, setUnpaidInvoicesCount] = useState(0);
-
-  const [profileSummary, setProfileSummary] = useState({
-    fullName: "",
-    email: "",
-    phoneNumber: "",
-  });
 
   const [stats, setStats] = useState({
     viewedCount: 0,
@@ -113,9 +107,8 @@ function TenantDashboardContent() {
   }, []);
 
   const refreshDashboard = useCallback(
-    async (silent = false) => {
+    async () => {
       if (!user) return;
-      if (!silent) setIsLoading(true);
 
       try {
         const token = getStoredToken();
@@ -130,11 +123,6 @@ function TenantDashboardContent() {
           ]);
 
           if (dashRes.isSuccess && dashRes.data) {
-            setProfileSummary({
-              fullName: dashRes.data.fullName,
-              email: dashRes.data.email,
-              phoneNumber: dashRes.data.phoneNumber || "",
-            });
             setStats({
               viewedCount: dashRes.data.totalViewedListings,
               favCount: dashRes.data.totalSavedListings,
@@ -143,11 +131,6 @@ function TenantDashboardContent() {
             });
           } else {
             // When no token: clean empty states, absolutely no mock listings or mock viewings
-            setProfileSummary({
-              fullName: user.displayName || user.fullName || "Người thuê",
-              email: user.email,
-              phoneNumber: user.phoneNumber || "",
-            });
             setStats({
               viewedCount: 0,
               favCount: 0,
@@ -171,11 +154,6 @@ function TenantDashboardContent() {
               : 0
           );
         } else {
-          setProfileSummary({
-            fullName: user.displayName || user.fullName || "Người thuê",
-            email: user.email,
-            phoneNumber: user.phoneNumber || "",
-          });
           setStats({
             viewedCount: 0,
             favCount: 0,
@@ -191,22 +169,18 @@ function TenantDashboardContent() {
         }
       } catch {
         showToast("Không thể tải thông tin Dashboard. Vui lòng tải lại trang.", "error");
-      } finally {
-        if (!silent) setIsLoading(false);
       }
     },
     [user, showToast]
   );
 
-  const loadData = useCallback(() => refreshDashboard(false), [refreshDashboard]);
-
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    refreshDashboard();
+  }, [refreshDashboard]);
 
   useEffect(() => {
     const handleNotificationOpened = () => {
-      refreshDashboard(true);
+      refreshDashboard();
     };
     const handleNotificationReadSync = (event: Event) => {
       const customEvent = event as CustomEvent<{ id?: number }>;
@@ -251,127 +225,62 @@ function TenantDashboardContent() {
 
   if (!user) {
     return (
-      <div className="max-w-md mx-auto px-4 py-20 text-center space-y-4">
-        <div className="w-16 h-16 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto shadow-xs">
-          <FileText className="w-8 h-8" />
-        </div>
-        <h2 className="text-xl font-black text-slate-900">Yêu Cầu Đăng Nhập</h2>
-        <p className="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
-          Vui lòng đăng nhập tài khoản Người thuê để xem Dashboard tìm phòng, lịch sử xem phòng, thông báo và hợp đồng thuê nhà.
-        </p>
-        <div className="pt-2">
-          <Link
-            href="/auth/login?redirect=/tenant/dashboard"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 text-white font-bold text-xs hover:bg-blue-700 shadow-md shadow-blue-500/20 transition-all"
-          >
-            <span>Đăng nhập tài khoản Người thuê</span>
-          </Link>
-        </div>
+      <div className="max-w-md mx-auto px-4 py-20">
+        <EmptyState
+          icon={<FileText className="w-6 h-6 text-primary-600" aria-hidden="true" />}
+          title="Yêu Cầu Đăng Nhập"
+          description="Vui lòng đăng nhập tài khoản Người thuê để xem Dashboard tìm phòng, lịch sử xem phòng, thông báo và hợp đồng thuê nhà."
+          action={
+            <Link
+              href="/auth/login?redirect=/tenant/dashboard"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-600 text-white font-bold text-xs hover:bg-primary-700 shadow-card transition-all"
+            >
+              <span>Đăng nhập tài khoản Người thuê</span>
+            </Link>
+          }
+        />
       </div>
     );
   }
 
   if (role === "Landlord") {
     return (
-      <div className="max-w-md mx-auto px-4 py-20 text-center space-y-4">
-        <div className="w-16 h-16 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto shadow-xs">
-          <FileText className="w-8 h-8" />
-        </div>
-        <h2 className="text-xl font-black text-slate-900">Kênh Quản Lý Dành Cho Chủ Nhà</h2>
-        <p className="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
-          Tài khoản của bạn mang vai trò <strong>Chủ nhà (Landlord)</strong>. Vui lòng chuyển sang trang Tổng quan quản lý tài chính và vận hành của chủ nhà.
-        </p>
-        <div className="pt-2">
-          <Link
-            href="/landlord/dashboard"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 text-white font-bold text-xs hover:bg-blue-700 shadow-md shadow-blue-500/20 transition-all"
-          >
-            <span>Đến Dashboard Chủ Nhà</span>
-          </Link>
-        </div>
+      <div className="max-w-md mx-auto px-4 py-20">
+        <EmptyState
+          icon={<FileText className="w-6 h-6 text-primary-600" aria-hidden="true" />}
+          title="Kênh Quản Lý Dành Cho Chủ Nhà"
+          description="Tài khoản của bạn mang vai trò Chủ nhà (Landlord). Vui lòng chuyển sang trang Tổng quan quản lý tài chính và vận hành của chủ nhà."
+          action={
+            <Link
+              href="/landlord/dashboard"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-600 text-white font-bold text-xs hover:bg-primary-700 shadow-card transition-all"
+            >
+              <span>Đến Dashboard Chủ Nhà</span>
+            </Link>
+          }
+        />
       </div>
     );
   }
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 w-full flex-1 space-y-6 sm:space-y-8">
-      {/* Welcome Banner & Account Summary (Mục 3.4) */}
-      <div className="bg-gradient-to-r from-blue-700 via-blue-800 to-indigo-900 rounded-2xl p-4 sm:p-8 text-white shadow-xl flex flex-col lg:flex-row items-start lg:items-center justify-between gap-5 sm:gap-6">
-        <div className="space-y-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="inline-block px-3 py-1 rounded-full text-xs font-semibold bg-white/20 backdrop-blur-md">
-              Tổng Quan Tài Khoản Người Thuê
-            </span>
-            {unreadNotificationsCount > 0 && (
-              <Link
-                href="/notifications"
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-500 text-white hover:bg-rose-600 transition-colors"
-              >
-                <Bell className="w-3.5 h-3.5" />
-                <span>{unreadNotificationsCount} thông báo mới</span>
-              </Link>
-            )}
-          </div>
-
-          <h1 className="text-2xl sm:text-3xl font-black">
-            Xin chào, {profileSummary.fullName || user.displayName}!
-          </h1>
-
-          <div className="flex flex-wrap items-center gap-4 text-xs text-blue-100/90 pt-1">
-            <span className="inline-flex items-center gap-1.5">
-              <Mail className="w-3.5 h-3.5 text-blue-300" />
-              <span>{profileSummary.email || user.email}</span>
-            </span>
-            {(profileSummary.phoneNumber || user.phoneNumber) && (
-              <span className="inline-flex items-center gap-1.5">
-                <Phone className="w-3.5 h-3.5 text-blue-300" />
-                <span>{profileSummary.phoneNumber || user.phoneNumber}</span>
-              </span>
-            )}
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={loadData}
-            className="p-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white transition-colors"
-            title="Làm mới số liệu Dashboard"
-          >
-            <RefreshCw className={cn("w-4 h-4", isLoading && "animate-spin")} />
-          </button>
-
-          <Link
-            href="/tenant/viewings"
-            className="px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs transition-all flex items-center gap-1.5"
-          >
-            <Calendar className="w-3.5 h-3.5" />
-            <span>Quản lý lịch xem</span>
-          </Link>
-
-          <Link
-            href="/listings"
-            className="px-5 py-2.5 rounded-xl bg-white text-blue-700 font-bold text-xs hover:bg-blue-50 shadow-md transition-all"
-          >
-            Khám phá thêm phòng →
-          </Link>
-        </div>
-      </div>
+      <h1 className="sr-only">Tổng quan người thuê</h1>
 
       {/* 4 KPI Stat Cards (Mục 3.4.1) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <Link
           href="/tenant/viewed-listings"
-          className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md hover:border-blue-300 transition-all flex items-center gap-2.5 sm:gap-4 group min-w-0"
+          className="bg-surface p-3.5 sm:p-5 rounded-2xl border border-stone-200 shadow-card hover:shadow-card-hover hover:border-primary-300 transition-all flex items-center gap-2.5 sm:gap-4 group min-w-0"
         >
-          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-blue-50 text-blue-600 group-hover:bg-blue-600 group-hover:text-white transition-colors flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-primary-50 text-primary-600 group-hover:bg-primary-600 group-hover:text-white transition-colors flex items-center justify-center shrink-0">
             <Eye className="w-5 h-5 sm:w-6 sm:h-6" />
           </div>
           <div className="min-w-0">
-            <span className="block text-xl sm:text-2xl font-black text-slate-900">
+            <span className="block text-xl sm:text-2xl font-black text-ink-primary tabular-nums">
               {stats.viewedCount}
             </span>
-            <span className="text-[11px] sm:text-xs text-slate-500 font-medium group-hover:text-blue-600 block truncate">
+            <span className="text-xs text-ink-secondary font-medium group-hover:text-primary-700 block">
               Phòng đã xem →
             </span>
           </div>
@@ -379,16 +288,16 @@ function TenantDashboardContent() {
 
         <Link
           href="/tenant/favorites"
-          className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md hover:border-rose-300 transition-all flex items-center gap-2.5 sm:gap-4 group min-w-0"
+          className="bg-surface p-3.5 sm:p-5 rounded-2xl border border-stone-200 shadow-card hover:shadow-card-hover hover:border-rose-300 transition-all flex items-center gap-2.5 sm:gap-4 group min-w-0"
         >
-          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-rose-50 text-rose-500 group-hover:bg-rose-500 group-hover:text-white transition-colors flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-rose-50 text-rose-600 group-hover:bg-rose-600 group-hover:text-white transition-colors flex items-center justify-center shrink-0">
             <Heart className="w-5 h-5 sm:w-6 sm:h-6" />
           </div>
           <div className="min-w-0">
-            <span className="block text-xl sm:text-2xl font-black text-slate-900">
+            <span className="block text-xl sm:text-2xl font-black text-ink-primary tabular-nums">
               {stats.favCount}
             </span>
-            <span className="text-[11px] sm:text-xs text-slate-500 font-medium group-hover:text-rose-600 block truncate">
+            <span className="text-xs text-ink-secondary font-medium group-hover:text-rose-700 block">
               Tin đã lưu →
             </span>
           </div>
@@ -396,16 +305,16 @@ function TenantDashboardContent() {
 
         <Link
           href="/tenant/viewings"
-          className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md hover:border-amber-300 transition-all flex items-center gap-2.5 sm:gap-4 group min-w-0"
+          className="bg-surface p-3.5 sm:p-5 rounded-2xl border border-stone-200 shadow-card hover:shadow-card-hover hover:border-amber-300 transition-all flex items-center gap-2.5 sm:gap-4 group min-w-0"
         >
-          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-amber-50 text-amber-600 group-hover:bg-amber-500 group-hover:text-white transition-colors flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-amber-50 text-amber-600 group-hover:bg-amber-600 group-hover:text-white transition-colors flex items-center justify-center shrink-0">
             <Calendar className="w-5 h-5 sm:w-6 sm:h-6" />
           </div>
           <div className="min-w-0">
-            <span className="block text-xl sm:text-2xl font-black text-slate-900">
+            <span className="block text-xl sm:text-2xl font-black text-ink-primary tabular-nums">
               {stats.viewingCount}
             </span>
-            <span className="text-[11px] sm:text-xs text-slate-500 font-medium group-hover:text-amber-600 block truncate">
+            <span className="text-xs text-ink-secondary font-medium group-hover:text-amber-700 block">
               Lịch hẹn xem →
             </span>
           </div>
@@ -413,16 +322,16 @@ function TenantDashboardContent() {
 
         <Link
           href="/messages"
-          className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md hover:border-emerald-300 transition-all flex items-center gap-2.5 sm:gap-4 group min-w-0"
+          className="bg-surface p-3.5 sm:p-5 rounded-2xl border border-stone-200 shadow-card hover:shadow-card-hover hover:border-emerald-300 transition-all flex items-center gap-2.5 sm:gap-4 group min-w-0"
         >
           <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white transition-colors flex items-center justify-center shrink-0">
             <MessageSquare className="w-5 h-5 sm:w-6 sm:h-6" />
           </div>
           <div className="min-w-0">
-            <span className="block text-xl sm:text-2xl font-black text-slate-900">
+            <span className="block text-xl sm:text-2xl font-black text-ink-primary tabular-nums">
               {stats.chatCount}
             </span>
-            <span className="text-[11px] sm:text-xs text-slate-500 font-medium group-hover:text-emerald-600 block truncate">
+            <span className="text-xs text-ink-secondary font-medium group-hover:text-emerald-700 block">
               Phiên chat →
             </span>
           </div>
@@ -430,32 +339,32 @@ function TenantDashboardContent() {
       </div>
 
       {/* Navigation Tabs */}
-      <div className="flex border-b border-slate-200 gap-4 sm:gap-5 overflow-x-auto no-scrollbar">
+      <div className="flex border-b border-stone-200 gap-4 sm:gap-5 overflow-x-auto no-scrollbar">
         <button
           type="button"
           onClick={() => setActiveTab("overview")}
           className={cn(
-            "pb-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap",
+            "pb-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer",
             activeTab === "overview"
-              ? "border-blue-600 text-blue-600"
-              : "border-transparent text-slate-500 hover:text-slate-800"
+              ? "border-primary-600 text-primary-700"
+              : "border-transparent text-ink-muted hover:text-ink-primary"
           )}
         >
-          <Calendar className="w-4 h-4" />
-          <span>Tổng Quan Tìm Phòng & Thông Báo</span>
+          <Calendar className="w-4 h-4 shrink-0" />
+          <span>Tổng Quan Tìm Phòng &amp; Thông Báo</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab("history")}
           className={cn(
-            "pb-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap",
+            "pb-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer",
             activeTab === "history"
-              ? "border-blue-600 text-blue-600"
-              : "border-transparent text-slate-500 hover:text-slate-800"
+              ? "border-primary-600 text-primary-700"
+              : "border-transparent text-ink-muted hover:text-ink-primary"
           )}
         >
-          <Eye className="w-4 h-4" />
+          <Eye className="w-4 h-4 shrink-0" />
           <span>Danh Sách Phòng Đã Xem ({stats.viewedCount})</span>
         </button>
 
@@ -463,13 +372,13 @@ function TenantDashboardContent() {
           type="button"
           onClick={() => setActiveTab("contracts")}
           className={cn(
-            "pb-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap",
+            "pb-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer",
             activeTab === "contracts"
-              ? "border-blue-600 text-blue-600"
-              : "border-transparent text-slate-500 hover:text-slate-800"
+              ? "border-primary-600 text-primary-700"
+              : "border-transparent text-ink-muted hover:text-ink-primary"
           )}
         >
-          <FileText className="w-4 h-4" />
+          <FileText className="w-4 h-4 shrink-0" />
           <span>Hợp Đồng Thuê Nhà ({contracts.length})</span>
         </button>
 
@@ -477,16 +386,16 @@ function TenantDashboardContent() {
           type="button"
           onClick={() => setActiveTab("bills")}
           className={cn(
-            "pb-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap",
+            "pb-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer",
             activeTab === "bills"
-              ? "border-blue-600 text-blue-600"
-              : "border-transparent text-slate-500 hover:text-slate-800"
+              ? "border-primary-600 text-primary-700"
+              : "border-transparent text-ink-muted hover:text-ink-primary"
           )}
         >
-          <DollarSign className="w-4 h-4" />
-          <span>Hóa Đơn & Điện Nước</span>
+          <DollarSign className="w-4 h-4 shrink-0" />
+          <span>Hóa Đơn &amp; Điện Nước</span>
           {unpaidInvoicesCount > 0 && (
-            <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black">
+            <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-xs font-black tabular-nums">
               {unpaidInvoicesCount}
             </span>
           )}
@@ -497,20 +406,20 @@ function TenantDashboardContent() {
       {activeTab === "overview" && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Left 7 Cols: Lịch hẹn xem phòng gần đây (Mục 3.3.1) */}
-          <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div className="lg:col-span-7 bg-surface rounded-2xl border border-stone-200 shadow-card p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-stone-100 pb-3">
               <div>
-                <h2 className="font-bold text-slate-900 text-base flex items-center gap-2">
-                  <Calendar className="w-4 h-4 text-blue-600" />
+                <h2 className="font-heading font-bold text-ink-primary text-base flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-primary-600" />
                   <span>Lịch Hẹn Xem Phòng Của Bạn</span>
                 </h2>
-                <p className="text-[11px] text-slate-500 mt-0.5">
+                <p className="text-xs text-ink-muted mt-0.5">
                   Theo dõi trạng thái xác nhận từ chủ nhà cho các buổi hẹn sắp tới
                 </p>
               </div>
               <Link
                 href="/tenant/viewings"
-                className="text-xs font-bold text-blue-600 hover:text-blue-700 flex items-center gap-1"
+                className="text-xs font-bold text-primary-700 hover:text-primary-800 flex items-center gap-1"
               >
                 <span>Quản lý tất cả</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -518,30 +427,32 @@ function TenantDashboardContent() {
             </div>
 
             {upcomingViewings.length === 0 ? (
-              <div className="p-8 text-center space-y-3 bg-slate-50/60 rounded-xl border border-slate-100">
-                <Calendar className="w-8 h-8 text-slate-300 mx-auto" />
-                <p className="text-xs text-slate-500">
-                  Bạn chưa có lịch hẹn xem phòng nào. Hãy đặt lịch hẹn để chủ nhà chuẩn bị đón tiếp!
-                </p>
-                <Link
-                  href="/listings"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 transition-colors"
-                >
-                  <Search className="w-3.5 h-3.5" />
-                  <span>Tìm phòng để đặt lịch xem</span>
-                </Link>
-              </div>
+              <EmptyState
+                icon={<Calendar className="w-6 h-6" aria-hidden="true" />}
+                title="Bạn chưa có lịch hẹn xem phòng nào"
+                description="Hãy đặt lịch hẹn để chủ nhà chuẩn bị đón tiếp!"
+                action={
+                  <Link
+                    href="/listings"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary-600 text-white text-xs font-bold hover:bg-primary-700 transition-colors"
+                  >
+                    <Search className="w-3.5 h-3.5" />
+                    <span>Tìm phòng để đặt lịch xem</span>
+                  </Link>
+                }
+                className="p-6 sm:p-8"
+              />
             ) : (
               <div className="space-y-3">
                 {upcomingViewings.map((vw) => {
-                  const statusColor =
+                  const statusVariant =
                     vw.status === "CONFIRMED"
-                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                      ? ("success" as const)
                       : vw.status === "CANCELLED"
-                      ? "bg-rose-50 text-rose-700 border-rose-200"
+                      ? ("danger" as const)
                       : vw.status === "COMPLETED"
-                      ? "bg-blue-50 text-blue-700 border-blue-200"
-                      : "bg-amber-50 text-amber-700 border-amber-200";
+                      ? ("primary" as const)
+                      : ("warning" as const);
 
                   const statusLabel =
                     vw.status === "CONFIRMED"
@@ -555,25 +466,18 @@ function TenantDashboardContent() {
                   return (
                     <div
                       key={vw.id}
-                      className="p-4 rounded-xl border border-slate-200/80 hover:border-blue-200 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      className="p-4 rounded-xl border border-stone-200 hover:border-primary-300 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
                       <div className="space-y-1 min-w-0">
                         <div className="flex items-center gap-2">
-                          <span
-                            className={cn(
-                              "px-2.5 py-0.5 rounded-full text-[10px] font-bold border",
-                              statusColor
-                            )}
-                          >
-                            {statusLabel}
-                          </span>
-                          <span className="text-xs font-bold text-slate-900 truncate">
+                          <Badge variant={statusVariant}>{statusLabel}</Badge>
+                          <span className="text-xs font-bold text-ink-primary truncate">
                             {vw.listingTitle}
                           </span>
                         </div>
 
-                        <div className="flex items-center gap-3 text-[11px] text-slate-500">
-                          <span className="inline-flex items-center gap-1 font-semibold text-blue-700">
+                        <div className="flex items-center gap-3 text-xs text-ink-muted">
+                          <span className="inline-flex items-center gap-1 font-semibold text-primary-700">
                             <Clock className="w-3.5 h-3.5" />
                             {new Date(vw.appointmentTime).toLocaleString("vi-VN")}
                           </span>
@@ -582,16 +486,16 @@ function TenantDashboardContent() {
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
+                        <Button
+                          variant="secondary"
+                          size="sm"
                           onClick={() => router.push(`/messages?listingId=${vw.listingId}`)}
-                          className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors"
                         >
                           Nhắn tin
-                        </button>
+                        </Button>
                         <Link
                           href="/tenant/viewings"
-                          className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold transition-colors"
+                          className="h-9 px-3 rounded-lg bg-primary-50 hover:bg-primary-100 text-primary-700 text-xs font-semibold inline-flex items-center transition-colors"
                         >
                           Chi tiết
                         </Link>
@@ -604,23 +508,23 @@ function TenantDashboardContent() {
           </div>
 
           {/* Right 5 Cols: Thông báo tài khoản mới nhất (Mục 3.4.3) */}
-          <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div className="lg:col-span-5 bg-surface rounded-2xl border border-stone-200 shadow-card p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-stone-100 pb-3">
               <div className="flex items-center gap-2">
-                <Bell className="w-4 h-4 text-blue-600" />
-                <h2 className="font-bold text-slate-900 text-base">
+                <Bell className="w-4 h-4 text-primary-600" />
+                <h2 className="font-heading font-bold text-ink-primary text-base">
                   Thông Báo Mới Nhất
                 </h2>
                 {unreadNotificationsCount > 0 && (
-                  <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black">
+                  <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-xs font-black tabular-nums">
                     {unreadNotificationsCount}
                   </span>
                 )}
               </div>
 
               <Link
-                href="/notifications"
-                className="text-xs font-bold text-blue-600 hover:text-blue-700 flex items-center gap-1"
+                href="/tenant/notifications"
+                className="text-xs font-bold text-primary-700 hover:text-primary-800 flex items-center gap-1"
               >
                 <span>Xem tất cả</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -628,12 +532,12 @@ function TenantDashboardContent() {
             </div>
 
             {recentNotifications.length === 0 ? (
-              <div className="p-8 text-center space-y-2 bg-slate-50/60 rounded-xl border border-slate-100">
-                <Bell className="w-7 h-7 text-slate-300 mx-auto" />
-                <p className="text-xs text-slate-500">
-                  Hiện chưa có thông báo mới nào cho tài khoản của bạn.
-                </p>
-              </div>
+              <EmptyState
+                icon={<Bell className="w-6 h-6" aria-hidden="true" />}
+                title="Chưa có thông báo mới"
+                description="Hiện chưa có thông báo mới nào cho tài khoản của bạn."
+                className="p-6 sm:p-8"
+              />
             ) : (
               <div className="space-y-2.5">
                 {recentNotifications.map((notif) => (
@@ -649,41 +553,43 @@ function TenantDashboardContent() {
                       }
                     }}
                     className={cn(
-                      "p-3.5 rounded-xl border transition-all flex items-start justify-between gap-3 cursor-pointer hover:border-blue-300 hover:shadow-xs",
+                      "p-3.5 rounded-xl border transition-all flex items-start justify-between gap-3 cursor-pointer hover:border-primary-300 hover:shadow-card",
                       notif.isRead
-                        ? "bg-white border-slate-200/70"
-                        : "bg-blue-50/40 border-blue-200"
+                        ? "bg-surface border-stone-200"
+                        : "bg-primary-50/40 border-primary-200"
                     )}
                   >
                     <div className="space-y-1 min-w-0">
                       <div className="flex items-center gap-2">
                         {!notif.isRead && (
-                          <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0" />
+                          <span className="w-2 h-2 rounded-full bg-primary-600 shrink-0" />
                         )}
-                        <h4 className="text-xs font-bold text-slate-900 truncate">
+                        <h4 className="text-xs font-bold text-ink-primary truncate">
                           {notif.title}
                         </h4>
                       </div>
-                      <p className="text-[11px] text-slate-600 line-clamp-2">
+                      <p className="text-xs text-ink-secondary line-clamp-2">
                         {notif.content}
                       </p>
-                      <span className="text-[10px] text-slate-400 block">
+                      <span className="text-xs text-ink-muted block">
                         {new Date(notif.createdAt).toLocaleString("vi-VN")}
                       </span>
                     </div>
 
                     {!notif.isRead && (
-                      <button
-                        type="button"
+                      <Button
+                        variant="outline"
+                        size="sm"
                         onClick={(e) => {
                           e.stopPropagation();
                           handleMarkNotificationRead(notif);
                         }}
-                        className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-emerald-600 shrink-0"
+                        aria-label="Đánh dấu đã đọc"
                         title="Đánh dấu đã đọc"
+                        className="h-8 w-8 px-0 text-emerald-700 shrink-0"
                       >
                         <Check className="w-3.5 h-3.5" />
-                      </button>
+                      </Button>
                     )}
                   </div>
                 ))}
@@ -697,12 +603,12 @@ function TenantDashboardContent() {
       {activeTab === "history" && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-ink-muted">
               Danh sách các phòng trọ bạn đã truy cập gần đây.
             </p>
             <Link
               href="/tenant/viewed-listings"
-              className="text-xs font-bold text-blue-600 hover:text-blue-700 flex items-center gap-1"
+              className="text-xs font-bold text-primary-700 hover:text-primary-800 flex items-center gap-1"
             >
               <span>Mở trang Lịch sử xem phòng đầy đủ</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -710,9 +616,11 @@ function TenantDashboardContent() {
           </div>
 
           {viewedListings.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200/80 p-12 text-center text-xs text-slate-500">
-              Chưa có lịch sử xem phòng nào được ghi nhận.
-            </div>
+            <EmptyState
+              icon={<Eye className="w-6 h-6" aria-hidden="true" />}
+              title="Chưa có lịch sử xem phòng"
+              description="Chưa có lịch sử xem phòng nào được ghi nhận."
+            />
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
               {viewedListings.map((item) => {
@@ -724,41 +632,44 @@ function TenantDashboardContent() {
                 return (
                   <div
                     key={item.viewId}
-                    className="bg-white rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-all overflow-hidden flex flex-col justify-between"
+                    className="bg-surface rounded-2xl border border-stone-200 shadow-card hover:shadow-card-hover transition-all overflow-hidden flex flex-col justify-between"
                   >
                     <div>
-                      <div className="aspect-[16/10] bg-slate-100 relative overflow-hidden">
-                        <img
+                      <div className="aspect-[16/10] bg-subtle relative overflow-hidden">
+                        <Image
                           src={defaultImg}
                           alt={item.title}
-                          className="w-full h-full object-cover"
+                          fill
+                          sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                          unoptimized={defaultImg.startsWith("data:") || defaultImg.startsWith("blob:")}
+                          className="object-cover"
                         />
-                        <div className="absolute bottom-3 right-3 px-3 py-1 rounded-xl bg-blue-600 text-white text-xs font-black shadow-md">
+                        <div className="absolute bottom-3 right-3 px-3 py-1 rounded-xl bg-primary-600 text-white text-xs font-black shadow-card tabular-nums">
                           {item.price.toLocaleString("vi-VN")} đ/tháng
                         </div>
                       </div>
 
                       <div className="p-5 space-y-2.5">
                         <Link href={`/listings/${listingSlug}`}>
-                          <h3 className="font-bold text-slate-900 text-sm hover:text-blue-600 line-clamp-1">
+                          <h3 className="font-heading font-bold text-ink-primary text-sm hover:text-primary-700 line-clamp-1">
                             {item.title}
                           </h3>
                         </Link>
 
-                        <div className="flex items-start gap-1.5 text-xs text-slate-500">
-                          <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                        <div className="flex items-start gap-1.5 text-xs text-ink-muted">
+                          <MapPin className="w-3.5 h-3.5 text-ink-muted shrink-0 mt-0.5" />
                           <span className="line-clamp-1">
                             {item.address || "TP. Hồ Chí Minh"}
                           </span>
                         </div>
 
-                        <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs text-slate-600">
+                        <div className="flex items-center justify-between pt-2 border-t border-stone-100 text-xs text-ink-secondary">
                           <span className="inline-flex items-center gap-1 font-semibold">
-                            <Maximize2 className="w-3.5 h-3.5 text-blue-600" />
+                            <Maximize2 className="w-3.5 h-3.5 text-primary-600" />
                             <span>{item.areaSqm} m²</span>
                           </span>
-                          <span className="inline-flex items-center gap-1 text-slate-500">
-                            <User className="w-3.5 h-3.5 text-slate-400" />
+                          <span className="inline-flex items-center gap-1 text-ink-muted">
+                            <User className="w-3.5 h-3.5 text-ink-muted" />
                             <span>{item.landlordName}</span>
                           </span>
                         </div>
@@ -766,20 +677,21 @@ function TenantDashboardContent() {
                     </div>
 
                     <div className="px-5 pb-5 pt-1 flex items-center gap-2">
-                      <button
-                        type="button"
+                      <Button
+                        variant="secondary"
+                        size="sm"
                         onClick={() =>
                           router.push(`/messages?listingId=${item.listingId}`)
                         }
-                        className="flex-1 py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
+                        leftIcon={<MessageSquare className="w-3.5 h-3.5 text-primary-600" />}
+                        className="flex-1"
                       >
-                        <MessageSquare className="w-3.5 h-3.5 text-blue-600" />
-                        <span>Chat chủ nhà</span>
-                      </button>
+                        Chat chủ nhà
+                      </Button>
 
                       <Link
                         href={`/listings/${listingSlug}`}
-                        className="flex-1 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
+                        className="flex-1 h-9 px-3 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-xs font-semibold transition-colors flex items-center justify-center gap-1.5"
                       >
                         <Calendar className="w-3.5 h-3.5" />
                         <span>Đặt lịch</span>
@@ -797,13 +709,11 @@ function TenantDashboardContent() {
       {activeTab === "contracts" && (
         <div className="space-y-4">
           {contracts.length === 0 ? (
-            <div className="p-6 sm:p-12 text-center space-y-3 bg-white rounded-2xl border border-slate-200/80 shadow-xs">
-              <FileText className="w-10 h-10 text-slate-300 mx-auto" />
-              <h4 className="text-sm font-bold text-slate-800">Chưa Có Hợp Đồng Thuê Nhà</h4>
-              <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
-                Bạn hiện chưa có hợp đồng thuê nhà điện tử nào trên hệ thống. Khi bạn ký kết hợp đồng với chủ trọ, các thông tin hợp đồng, tiền cọc và thời hạn sẽ hiển thị tại đây.
-              </p>
-            </div>
+            <EmptyState
+              icon={<FileText className="w-6 h-6" aria-hidden="true" />}
+              title="Chưa Có Hợp Đồng Thuê Nhà"
+              description="Bạn hiện chưa có hợp đồng thuê nhà điện tử nào trên hệ thống. Khi bạn ký kết hợp đồng với chủ trọ, các thông tin hợp đồng, tiền cọc và thời hạn sẽ hiển thị tại đây."
+            />
           ) : (
             contracts.map((ctr) => {
               const statusMeta = getStatusMeta(ctr.status);
@@ -812,50 +722,46 @@ function TenantDashboardContent() {
                 <Link
                   key={ctr.id}
                   href={`/tenant/contracts/${ctr.id}`}
-                  className="block bg-white rounded-2xl border border-slate-200/80 hover:border-blue-300 shadow-xs p-4 sm:p-6 space-y-4 transition-all"
+                  className="block bg-surface rounded-2xl border border-stone-200 hover:border-primary-300 shadow-card p-4 sm:p-6 space-y-4 transition-all"
                 >
-                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-3 border-b border-stone-100">
                     <div className="flex items-center gap-3">
-                      <span className="font-mono text-xs font-bold bg-slate-100 px-2.5 py-1 rounded-md text-slate-800">
+                      <span className="font-mono text-xs font-bold bg-subtle px-2.5 py-1 rounded-md text-ink-primary">
                         {ctr.contractCode}
                       </span>
-                      <h3 className="font-bold text-slate-900 text-base">
+                      <h3 className="font-heading font-bold text-ink-primary text-base">
                         {snap.roomName || `Phòng #${ctr.roomId}`}
                       </h3>
                     </div>
 
-                    <span
-                      className={cn(
-                        "px-3 py-1 rounded-full text-xs font-bold border",
-                        statusMeta.badgeClass
-                      )}
-                    >
+                    <Badge variant={statusMeta.badgeVariant ?? "neutral"}>
+                      <span className={cn("w-1.5 h-1.5 rounded-full", statusMeta.dotClass)} />
                       {statusMeta.label}
-                    </span>
+                    </Badge>
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
                     <div>
-                      <span className="text-slate-400 block font-medium">Giá thuê hàng tháng</span>
-                      <span className="font-black text-blue-600 text-sm">
+                      <span className="text-ink-muted block font-medium">Giá thuê hàng tháng</span>
+                      <span className="font-black text-primary-700 text-sm tabular-nums">
                         {formatVnd(ctr.monthlyRent)}/tháng
                       </span>
                     </div>
                     <div>
-                      <span className="text-slate-400 block font-medium">Tiền cọc giữ chỗ</span>
-                      <span className="font-bold text-slate-800 text-sm">
+                      <span className="text-ink-muted block font-medium">Tiền cọc giữ chỗ</span>
+                      <span className="font-bold text-ink-primary text-sm tabular-nums">
                         {formatVnd(ctr.depositAmount)}
                       </span>
                     </div>
                     <div>
-                      <span className="text-slate-400 block font-medium">Thời hạn hợp đồng</span>
-                      <span className="font-medium text-slate-700">
+                      <span className="text-ink-muted block font-medium">Thời hạn hợp đồng</span>
+                      <span className="font-medium text-ink-secondary">
                         {formatDate(ctr.startDate)} → {formatDate(ctr.endDate)}
                       </span>
                     </div>
                     <div>
-                      <span className="text-slate-400 block font-medium">Ngày đóng tiền hàng tháng</span>
-                      <span className="font-medium text-slate-700">
+                      <span className="text-ink-muted block font-medium">Ngày đóng tiền hàng tháng</span>
+                      <span className="font-medium text-ink-secondary">
                         Ngày {ctr.billingDueDay}
                       </span>
                     </div>
@@ -882,8 +788,8 @@ export default function TenantDashboardPage() {
   return (
     <Suspense
       fallback={
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 text-center text-xs text-slate-500">
-          Đang tải Dashboard Người thuê...
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+          <LoadingSpinner label="Đang tải Dashboard Người thuê..." />
         </div>
       }
     >

@@ -11,12 +11,14 @@ import {
   formatVnd,
   getInvoiceStatusMeta,
 } from "@/features/billing/billing-helpers";
+import { Badge } from "@/components/Badge";
+import { Card } from "@/components/Card";
+import { LoadingSpinner } from "@/components/FeedbackStates";
 import { cn } from "@/lib/utils";
 import {
   ArrowLeft,
   CheckCircle2,
   CreditCard,
-  Loader2,
   Receipt,
   XCircle,
 } from "lucide-react";
@@ -169,13 +171,11 @@ function PaymentCallbackContent() {
   if (state.loading) {
     return (
       <div className="max-w-lg mx-auto px-4 py-20">
-        <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-8 text-center space-y-4">
-          <div className="w-16 h-16 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto">
-            <Loader2 className="w-8 h-8 animate-spin" />
-          </div>
-          <h1 className="text-lg font-black text-slate-900">{state.title}</h1>
-          <p className="text-xs text-slate-500 leading-relaxed">{state.message}</p>
-        </div>
+        <Card padding="lg" className="rounded-2xl text-center space-y-3">
+          <LoadingSpinner label="" className="py-4" />
+          <h1 className="font-heading text-lg font-black text-ink-primary">{state.title}</h1>
+          <p className="text-xs text-ink-muted leading-relaxed">{state.message}</p>
+        </Card>
       </div>
     );
   }
@@ -184,14 +184,14 @@ function PaymentCallbackContent() {
 
   return (
     <div className="max-w-xl mx-auto px-4 py-6 sm:py-16 w-full flex-1">
-      <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-4 sm:p-8 space-y-6">
+      <Card padding="lg" className="rounded-2xl space-y-6">
         <div className="text-center space-y-3">
           <div
             className={cn(
               "w-16 h-16 rounded-2xl flex items-center justify-center mx-auto",
               state.isSuccess
-                ? "bg-emerald-50 text-emerald-600"
-                : "bg-rose-50 text-rose-600"
+                ? "bg-emerald-50 text-emerald-700"
+                : "bg-rose-50 text-rose-700"
             )}
           >
             {state.isSuccess ? (
@@ -201,67 +201,60 @@ function PaymentCallbackContent() {
             )}
           </div>
 
-          <h1 className="text-xl sm:text-2xl font-black text-slate-900">
+          <h1 className="font-heading text-xl sm:text-2xl font-black text-ink-primary">
             {state.title}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
+          <p className="text-xs sm:text-sm text-ink-secondary max-w-md mx-auto leading-relaxed">
             {state.message}
           </p>
         </div>
 
         {(state.paymentCode || state.amount || state.invoice) && (
-          <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3.5 sm:p-4 space-y-2.5 text-xs">
+          <div className="rounded-2xl bg-subtle border border-stone-200 p-3.5 sm:p-4 space-y-2.5 text-xs">
             {state.paymentCode && (
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-slate-500">Mã giao dịch</span>
-                <span className="font-mono font-bold text-slate-900 break-all text-right">{state.paymentCode}</span>
+                <span className="text-ink-muted">Mã giao dịch</span>
+                <span className="font-mono font-bold text-ink-primary break-all text-right">{state.paymentCode}</span>
               </div>
             )}
             {typeof state.amount === "number" && state.amount > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-slate-500">Số tiền giao dịch</span>
-                <span className="font-black text-blue-600 text-sm">{formatVnd(state.amount)}</span>
+                <span className="text-ink-muted">Số tiền giao dịch</span>
+                <span className="font-black text-primary-700 text-sm tabular-nums">{formatVnd(state.amount)}</span>
               </div>
             )}
             {state.bankCode && (
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-slate-500">Ngân hàng</span>
-                <span className="font-bold text-slate-800">{state.bankCode}</span>
+                <span className="text-ink-muted">Ngân hàng</span>
+                <span className="font-bold text-ink-primary">{state.bankCode}</span>
               </div>
             )}
             {state.gatewayTransactionNo && (
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-slate-500">Mã tham chiếu VNPay</span>
-                <span className="font-mono font-semibold text-slate-800 break-all text-right">
+                <span className="text-ink-muted">Mã tham chiếu VNPay</span>
+                <span className="font-mono font-semibold text-ink-primary break-all text-right">
                   {state.gatewayTransactionNo}
                 </span>
               </div>
             )}
             {state.invoice && invoiceMeta && (
               <>
-                <div className="border-t border-slate-200 my-1 pt-2.5 flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-slate-500">Hóa đơn</span>
-                  <span className="font-bold text-slate-900 text-right">
+                <div className="border-t border-stone-200 my-1 pt-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-ink-muted">Hóa đơn</span>
+                  <span className="font-bold text-ink-primary text-right">
                     {state.invoice.invoiceCode} (Tháng{" "}
                     {String(state.invoice.billingMonth).padStart(2, "0")}/
                     {state.invoice.billingYear})
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-slate-500">Trạng thái hóa đơn</span>
-                  <span
-                    className={cn(
-                      "px-2.5 py-0.5 rounded-full text-[11px] font-bold border",
-                      invoiceMeta.badgeClass
-                    )}
-                  >
-                    {invoiceMeta.label}
-                  </span>
+                  <span className="text-ink-muted">Trạng thái hóa đơn</span>
+                  <Badge variant={invoiceMeta.badgeVariant}>{invoiceMeta.label}</Badge>
                 </div>
                 {state.invoice.paidAt && (
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-slate-500">Thời gian thanh toán</span>
-                    <span className="font-medium text-slate-700 text-right">
+                    <span className="text-ink-muted">Thời gian thanh toán</span>
+                    <span className="font-medium text-ink-secondary text-right">
                       {formatDateTime(state.invoice.paidAt)}
                     </span>
                   </div>
@@ -274,7 +267,7 @@ function PaymentCallbackContent() {
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
           <Link
             href="/tenant/dashboard?tab=bills"
-            className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm shadow-blue-500/20 transition-all inline-flex items-center justify-center gap-2"
+            className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold shadow-card transition-all inline-flex items-center justify-center gap-2"
           >
             {state.isSuccess ? (
               <Receipt className="w-4 h-4" />
@@ -288,13 +281,13 @@ function PaymentCallbackContent() {
 
           <Link
             href="/tenant/dashboard"
-            className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-all inline-flex items-center justify-center gap-2"
+            className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-subtle hover:bg-stone-200/80 text-ink-primary border border-stone-200 text-xs font-bold transition-all inline-flex items-center justify-center gap-2"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Về Dashboard Người thuê</span>
           </Link>
         </div>
-      </div>
+      </Card>
     </div>
   );
 }
@@ -303,8 +296,8 @@ export default function BillingPaymentCallbackPage() {
   return (
     <Suspense
       fallback={
-        <div className="max-w-lg mx-auto px-4 py-20 text-center text-xs text-slate-500">
-          Đang tải kết quả thanh toán...
+        <div className="max-w-lg mx-auto px-4 py-20">
+          <LoadingSpinner label="Đang tải kết quả thanh toán..." />
         </div>
       }
     >

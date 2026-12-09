@@ -3,7 +3,6 @@ import {
   BookViewingAppointmentBody,
   ConversationDto,
   CurrentUserProfile,
-  HealthCheck,
   MessageDraftDto,
   MessageDto,
   NotificationDto,
@@ -15,7 +14,6 @@ import {
   SaveMessageDraftBody,
   SendMessageBody,
   StartConversationBody,
-  SystemStatus,
   TenantDashboardSummaryDto,
   ViewingAppointmentDto,
   PropertyDto,
@@ -31,7 +29,6 @@ import {
   UpdateRoomBody,
   SetPropertyTariffsBody,
   ListingSummaryDto,
-  ListingMapPinDto,
   SearchListingsParams,
   SearchListingsDto,
   SearchMapPinsParams,
@@ -247,21 +244,8 @@ export function setRememberedEmail(email: string | null) {
   }
 }
 
-export function clearCsrfToken(): void {
-  // Kiến trúc JWT Bearer Token không yêu cầu CSRF cookie; giữ no-op để tương thích interface
-}
-
 /**
- * Kiến trúc bảo mật HomeMatch sử dụng JWT Bearer Token trong Authorization Header,
- * an toàn mặc định trước CSRF và không yêu cầu Antiforgery Cookie.
- * Trả về null để tránh gọi endpoint 404 dư thừa.
- */
-export async function getCsrfToken(_forceRefresh = false): Promise<string | null> {
-  return null;
-}
-
-/**
- * Common request wrapper with Bearer token, CSRF, and standard error handling
+ * Common request wrapper with Bearer token and standard error handling
  */
 export async function apiRequest<T>(
   endpoint: string,
@@ -293,15 +277,6 @@ export async function apiRequest<T>(
     headers.set("Authorization", `Bearer ${token}`);
   }
 
-  // Attach CSRF Token for mutating requests if available
-  const method = (options.method || "GET").toUpperCase();
-  if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
-    const csrf = await getCsrfToken(isRetry);
-    if (csrf) {
-      headers.set("X-CSRF-TOKEN", csrf);
-    }
-  }
-
   try {
     const res = await fetch(url, {
       ...options,
@@ -311,17 +286,6 @@ export async function apiRequest<T>(
     });
 
     const data = await res.json().catch(() => null);
-
-    // If CSRF token is invalid/stale, auto-refresh and retry once
-    if (
-      !isRetry &&
-      res.status === 403 &&
-      data?.error?.code === "Identity.CsrfInvalid" &&
-      ["POST", "PUT", "PATCH", "DELETE"].includes(method)
-    ) {
-      clearCsrfToken();
-      return apiRequest<T>(endpoint, options, true);
-    }
 
     // Auto-refresh token on 401 if not already retrying, and not login/refresh endpoint
     if (
@@ -344,7 +308,6 @@ export async function apiRequest<T>(
       ) {
         setStoredToken(null);
         setStoredUser(null);
-        clearCsrfToken();
         if (typeof window !== "undefined") {
           window.dispatchEvent(new Event("homematch:auth-expired"));
           const currentPath = window.location.pathname + window.location.search;
@@ -397,7 +360,13 @@ export async function apiRequest<T>(
       status: res.status,
     };
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Không thể kết nối đến máy chủ";
+    const rawMsg = err instanceof Error ? err.message : "";
+    const isNetworkErr =
+      !rawMsg ||
+      /failed to fetch|load failed|networkerror|network request failed/i.test(rawMsg);
+    const message = isNetworkErr
+      ? "Không thể kết nối đến máy chủ. Vui lòng kiểm tra kết nối mạng hoặc thử lại sau."
+      : rawMsg;
     return {
       isSuccess: false,
       error: {
@@ -407,25 +376,6 @@ export async function apiRequest<T>(
       timestamp: new Date().toISOString(),
     };
   }
-}
-
-// System Endpoints
-export async function fetchHealth(): Promise<HealthCheck> {
-  const res = await fetch(`${API_BASE}/health`, { cache: "no-store" });
-  if (!res.ok) throw new Error(`Failed to fetch health: ${res.statusText}`);
-  return res.json();
-}
-
-export async function fetchSystemStatus(): Promise<SystemStatus> {
-  const res = await fetch(`${API_BASE}/api/v1/system/status`, { cache: "no-store" });
-  if (!res.ok) throw new Error(`Failed to fetch system status: ${res.statusText}`);
-  return res.json();
-}
-
-export async function pingModule(moduleName: string): Promise<Record<string, unknown>> {
-  const res = await fetch(`${API_BASE}/api/v1/${moduleName.toLowerCase()}/ping`, { cache: "no-store" });
-  if (!res.ok) throw new Error(`Failed to ping module ${moduleName}: ${res.statusText}`);
-  return res.json();
 }
 
 // Authentication API
@@ -451,9 +401,6 @@ export interface IssuedAccessToken {
 }
 
 export const authApi = {
-  getCsrf: getCsrfToken,
-  clearCsrf: clearCsrfToken,
-
   register: async (payload: RegistrationBody) => {
     // Only pass exact 4 fields required by backend Identity RegistrationRequestDto
     const body = JSON.stringify({

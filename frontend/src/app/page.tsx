@@ -6,34 +6,28 @@ import { searchParamsFor } from "@/features/listings/search-params";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/features/auth/AuthContext";
 import { useFavorites } from "@/features/favorites/FavoritesContext";
-import { fetchHealth, listingsApi, catalogsApi } from "@/lib/api-client";
-import { PropertyListing, HealthCheck, ProvinceDto } from "@/types";
+import { listingsApi, catalogsApi } from "@/lib/api-client";
+import { PropertyListing, ProvinceDto } from "@/types";
 import { ListingCard } from "@/features/listings/ListingCard";
+import { Select } from "@/components/Select";
+import { EmptyState, Skeleton } from "@/components/FeedbackStates";
 import {
   Search,
   MapPin,
   Building,
   ShieldCheck,
   Zap,
-  Calendar,
   ArrowRight,
-  CheckCircle2,
   FileText,
   Star,
-  Calculator,
-  Users,
-  PhoneCall,
-  Clock,
-  ChevronDown,
 } from "lucide-react";
-import { cn, getListingDetailPath, mapListingSummaryToCard, matchesLocationFilter } from "@/lib/utils";
+import { cn, getListingDetailPath, mapListingSummaryToCard } from "@/lib/utils";
 
 export default function HomePage() {
   const router = useRouter();
   const { role } = useAuth();
   const { savedIds } = useFavorites();
   const [listings, setListings] = useState<PropertyListing[]>([]);
-  const [health, setHealth] = useState<HealthCheck | null>(null);
 
   useEffect(() => {
     if (role === "Landlord") {
@@ -48,10 +42,6 @@ export default function HomePage() {
   const [city, setCity] = useState("Tất cả");
   const [keyword, setKeyword] = useState("");
   const [searchDropdownOpen, setSearchDropdownOpen] = useState(false);
-
-  // Commercial Landlord Calculator State
-  const [calcRooms, setCalcRooms] = useState(6);
-  const [calcRent, setCalcRent] = useState(4500000);
 
   const [isLoadingListings, setIsLoadingListings] = useState(true);
 
@@ -74,8 +64,6 @@ export default function HomePage() {
       .finally(() => {
         if (isMounted) setIsLoadingListings(false);
       });
-
-    fetchHealth().then(setHealth).catch(() => null);
 
     return () => {
       isMounted = false;
@@ -111,18 +99,16 @@ export default function HomePage() {
     return () => { active = false; clearTimeout(timer); };
   }, [keyword, city, activeCategoryTab]);
 
-  // Computed landlord projected income
-  const monthlyRevenue = calcRooms * calcRent * 0.95; // 95% occupancy rate
-  const annualRevenue = monthlyRevenue * 12;
-
   if (role === "Landlord") {
     return (
       <div className="min-h-[60vh] flex items-center justify-center p-8">
         <div className="text-center space-y-3">
-          <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto animate-pulse shadow-xs">
-            <Building className="w-6 h-6" />
+          <div className="w-12 h-12 rounded-2xl bg-primary-50 border border-primary-100 text-primary-700 flex items-center justify-center mx-auto animate-pulse shadow-card">
+            <Building className="w-6 h-6" aria-hidden="true" />
           </div>
-          <p className="text-xs font-bold text-slate-700">Đang chuyển đến Kênh Quản Lý Dành Cho Chủ Nhà...</p>
+          <p className="text-sm font-semibold text-ink-primary">
+            Đang chuyển đến Kênh Quản Lý Dành Cho Chủ Nhà...
+          </p>
         </div>
       </div>
     );
@@ -131,36 +117,29 @@ export default function HomePage() {
   return (
     <div className="flex flex-col gap-12 sm:gap-16 pb-12 sm:pb-20">
       {/* Hero Section */}
-      <section className="relative bg-gradient-to-b from-slate-950 via-blue-950 to-slate-900 text-white pt-10 pb-14 sm:pt-14 sm:pb-20 px-4 sm:px-6 lg:px-8 overflow-hidden">
-        {/* Glow & subtle grid background */}
-        <div className="absolute inset-0 opacity-15 bg-[radial-gradient(#3b82f6_1px,transparent_1px)] [background-size:24px_24px] pointer-events-none" />
-        <div className="absolute -top-24 -left-24 w-96 h-96 bg-blue-600/20 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute top-1/2 -right-24 w-96 h-96 bg-indigo-600/20 rounded-full blur-3xl pointer-events-none" />
+      <section className="relative bg-stone-900 text-white pt-10 pb-16 sm:pt-14 sm:pb-24 px-4 sm:px-6 lg:px-8 overflow-hidden">
+        {/* Warm architectural grid & subtle Pine Teal / Terracotta ambient glow */}
+        <div className="absolute inset-0 opacity-10 bg-[radial-gradient(#d6d3d1_1px,transparent_1px)] [background-size:24px_24px] pointer-events-none" />
+        <div className="absolute -top-24 -left-24 w-96 h-96 bg-primary-600/20 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute top-1/2 -right-24 w-96 h-96 bg-accent-600/15 rounded-full blur-3xl pointer-events-none" />
 
         <div className="relative max-w-5xl mx-auto text-center space-y-6">
-          {/* Trust Badge */}
-          <div className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1 sm:py-1.5 rounded-full bg-white/10 backdrop-blur-md border border-white/20 text-xs font-semibold text-blue-200 max-w-full">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-            <span className="hidden sm:inline">Nền tảng thuê phòng số 1 •</span>
-            <span className="truncate">100% phòng thật, không phí môi giới</span>
-          </div>
-
-          <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black tracking-tight leading-tight sm:leading-none text-white">
-            Thuê Phòng Trọ & Căn Hộ <br className="hidden sm:inline" />
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-300 via-sky-200 to-indigo-300">
+          <h1 className="font-heading text-3xl sm:text-5xl lg:text-[44px] font-bold tracking-tight leading-tight text-white">
+            Thuê Phòng Trọ &amp; Căn Hộ <br className="hidden sm:inline" />
+            <span className="text-primary-200">
               Trực Tiếp Từ Chủ Nhà Uy Tín
             </span>
           </h1>
 
-          <p className="max-w-xl mx-auto text-xs sm:text-base text-blue-100/80 font-normal leading-relaxed">
+          <p className="max-w-xl mx-auto text-sm sm:text-base text-stone-300 font-normal leading-relaxed">
             Thuê phòng trực tiếp từ chủ nhà, minh bạch chi phí và an tâm tiền cọc.
           </p>
 
           {/* Search Box with Tabs */}
           <div className="mt-8 pt-2 max-w-4xl mx-auto">
-            <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 shadow-2xl text-slate-800 border border-white/20 text-left">
+            <div className="bg-surface rounded-2xl p-4 sm:p-6 shadow-popover text-ink-primary border border-stone-200 text-left">
               {/* Category tabs */}
-              <div className="flex flex-wrap items-center gap-2 pb-3 mb-4 border-b border-slate-100">
+              <div className="flex flex-wrap items-center gap-2 pb-3 mb-4 border-b border-stone-200">
                 {[
                   { id: "all", label: "Tất cả" },
                   { id: "BOARDING_HOUSE", label: "Dãy trọ" },
@@ -170,12 +149,14 @@ export default function HomePage() {
                 ].map((tab) => (
                   <button
                     key={tab.id}
+                    type="button"
+                    aria-pressed={activeCategoryTab === tab.id}
                     onClick={() => setActiveCategoryTab(tab.id)}
                     className={cn(
-                      "px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all",
+                      "min-h-[40px] px-4 py-2 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600 focus-visible:ring-offset-1",
                       activeCategoryTab === tab.id
-                        ? "bg-blue-600 text-white shadow-sm"
-                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                        ? "bg-primary-600 text-white shadow-card"
+                        : "bg-subtle text-ink-secondary hover:bg-stone-200/70"
                     )}
                   >
                     {tab.label}
@@ -190,12 +171,19 @@ export default function HomePage() {
               >
                 {/* Keyword */}
                 <div className="sm:col-span-2 min-w-0 relative">
-                  <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
+                  <label
+                    htmlFor="home-keyword-input"
+                    className="block text-xs font-semibold text-ink-secondary mb-1.5"
+                  >
                     Từ khóa tìm kiếm
                   </label>
                   <div className="relative">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Search
+                      className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
                     <input
+                      id="home-keyword-input"
                       type="text"
                       placeholder="Tiêu đề, tên tòa nhà, địa chỉ..."
                       value={keyword}
@@ -205,45 +193,45 @@ export default function HomePage() {
                         setKeyword(e.target.value);
                         setSearchDropdownOpen(true);
                       }}
-                      className="w-full h-10 pl-9 pr-3 text-xs font-semibold rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-all placeholder:font-normal placeholder:text-slate-400"
+                      className="w-full h-11 sm:h-10 pl-9 pr-3 text-base sm:text-sm font-medium rounded-lg border border-stone-300 bg-surface text-ink-primary focus:border-primary-600 focus:outline-none focus:ring-2 focus:ring-primary-600/20 transition-colors placeholder:font-normal placeholder:text-ink-muted"
                     />
                   </div>
 
                   {searchDropdownOpen && keyword.trim().length > 0 && (
-                    <div className="absolute left-0 right-0 top-full mt-1.5 bg-white rounded-2xl border border-slate-200 shadow-2xl z-30 overflow-hidden">
+                    <div className="absolute left-0 right-0 top-full mt-1.5 bg-surface rounded-xl border border-stone-200 shadow-popover z-30 overflow-hidden">
                       {quickKeywordMatches.length > 0 ? (
-                        <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto">
+                        <div className="divide-y divide-stone-100 max-h-64 overflow-y-auto">
                           {quickKeywordMatches.map((item) => (
                             <Link
                               key={item.id}
                               href={getListingDetailPath(item.id, item.slug)}
-                              className="flex items-center justify-between gap-3 px-3.5 py-2.5 hover:bg-blue-50/60 transition-colors"
+                              className="flex items-center justify-between gap-3 px-3.5 py-2.5 hover:bg-primary-50/70 transition-colors"
                             >
                               <div className="min-w-0">
-                                <p className="text-xs font-bold text-slate-900 truncate">
+                                <p className="text-xs font-bold text-ink-primary truncate">
                                   {item.title}
                                 </p>
-                                <p className="text-[11px] text-slate-500 truncate">
+                                <p className="text-xs text-ink-muted truncate">
                                   {item.address} • {item.roomType}
                                 </p>
                               </div>
-                              <span className="text-xs font-black text-blue-600 shrink-0">
+                              <span className="text-xs font-bold text-primary-700 tabular-nums shrink-0">
                                 {(item.price / 1000000).toFixed(1)} tr
                               </span>
                             </Link>
                           ))}
                         </div>
                       ) : (
-                        <div className="px-3.5 py-3 text-xs text-slate-500">
+                        <div className="px-3.5 py-3 text-xs text-ink-secondary">
                           Nhấn &ldquo;Tìm phòng&rdquo; để tìm kiếm trên toàn hệ thống cho từ khóa{" "}
-                          <span className="font-bold text-slate-800">&ldquo;{keyword.trim()}&rdquo;</span>
+                          <span className="font-bold text-ink-primary">&ldquo;{keyword.trim()}&rdquo;</span>
                         </div>
                       )}
                       <button
                         type="submit"
-                        className="w-full px-3.5 py-2 bg-slate-50 hover:bg-blue-50 text-xs font-bold text-blue-600 border-t border-slate-100 flex items-center justify-center gap-1.5"
+                        className="w-full min-h-[40px] px-3.5 py-2 bg-subtle hover:bg-primary-50 text-xs font-semibold text-primary-700 border-t border-stone-200 flex items-center justify-center gap-1.5 cursor-pointer"
                       >
-                        <Search className="w-3.5 h-3.5" />
+                        <Search className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Xem tất cả kết quả cho &ldquo;{keyword.trim()}&rdquo;</span>
                       </button>
                     </div>
@@ -252,70 +240,73 @@ export default function HomePage() {
 
                 {/* City */}
                 <div className="sm:col-span-1 min-w-0">
-                  <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
-                    Tỉnh / Thành phố
-                  </label>
-                  <div className="relative">
-                    <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <select
-                      value={city}
-                      onChange={(e) => setCity(e.target.value)}
-                      className="w-full h-10 py-0 pl-9 pr-8 text-xs font-semibold rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-all cursor-pointer appearance-none"
-                    >
-                      <option value="Tất cả">Tất cả địa điểm</option>
-                      {provinces.map(p => <option key={p.code} value={p.code}>{p.fullName || p.name}</option>)}
-                    </select>
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
+                  <Select
+                    id="home-city-select"
+                    label="Tỉnh / Thành phố"
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    leftIcon={<MapPin className="w-4 h-4" aria-hidden="true" />}
+                  >
+                    <option value="Tất cả">Tất cả địa điểm</option>
+                    {provinces.map((p) => (
+                      <option key={p.code} value={p.code}>
+                        {p.fullName || p.name}
+                      </option>
+                    ))}
+                  </Select>
                 </div>
 
                 {/* Submit button */}
                 <div className="sm:col-span-1 flex items-end">
                   <button
                     type="submit"
-                    className="w-full h-10 px-6 rounded-xl font-bold text-xs text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 shadow-md shadow-blue-500/25 transition-all flex items-center justify-center gap-2 whitespace-nowrap"
+                    className="w-full h-11 sm:h-10 px-6 rounded-lg font-semibold text-sm text-white bg-accent-600 hover:bg-accent-700 active:bg-accent-800 shadow-card transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-600 focus-visible:ring-offset-2"
                   >
-                    <Search className="w-4 h-4" />
+                    <Search className="w-4 h-4" aria-hidden="true" />
                     <span>Tìm phòng</span>
                   </button>
                 </div>
               </form>
-
             </div>
           </div>
 
           {/* Social Proof Stats */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pt-6 max-w-4xl mx-auto text-left sm:text-center">
-            <div className="p-3 bg-white/5 backdrop-blur-md rounded-2xl border border-white/10">
-              <span className="block text-2xl font-black text-white">50,000+</span>
-              <span className="text-xs text-blue-200">Khách thuê tin cậy</span>
+            <div className="p-3.5 bg-white/5 rounded-xl border border-white/10">
+              <span className="block text-2xl font-bold text-white tabular-nums">50,000+</span>
+              <span className="text-xs text-stone-300">Khách thuê tin cậy</span>
             </div>
-            <div className="p-3 bg-white/5 backdrop-blur-md rounded-2xl border border-white/10">
-              <span className="block text-2xl font-black text-emerald-400">100%</span>
-              <span className="text-xs text-blue-200">Phòng đã duyệt PCCC & an ninh</span>
+            <div className="p-3.5 bg-white/5 rounded-xl border border-white/10">
+              <span className="block text-2xl font-bold text-emerald-300 tabular-nums">100%</span>
+              <span className="text-xs text-stone-300">Phòng đã duyệt PCCC &amp; an ninh</span>
             </div>
-            <div className="p-3 bg-white/5 backdrop-blur-md rounded-2xl border border-white/10">
-              <span className="block text-2xl font-black text-sky-400">0 VNĐ</span>
-              <span className="text-xs text-blue-200">Hoàn toàn không phí môi giới</span>
+            <div className="p-3.5 bg-white/5 rounded-xl border border-white/10">
+              <span className="block text-2xl font-bold text-primary-200 tabular-nums">0 VNĐ</span>
+              <span className="text-xs text-stone-300">Hoàn toàn không phí môi giới</span>
             </div>
-            <div className="p-3 bg-white/5 backdrop-blur-md rounded-2xl border border-white/10">
-              <span className="block text-2xl font-black text-amber-300">4.9 / 5.0 ★</span>
-              <span className="text-xs text-blue-200">Đánh giá hài lòng thực tế</span>
+            <div className="p-3.5 bg-white/5 rounded-xl border border-white/10">
+              <span className="inline-flex items-center gap-1 text-2xl font-bold text-amber-300 tabular-nums">
+                <span>4.9 / 5.0</span>
+                <Star className="w-4 h-4 fill-amber-300 text-amber-300" aria-hidden="true" />
+              </span>
+              <span className="block text-xs text-stone-300">Đánh giá hài lòng thực tế</span>
             </div>
           </div>
         </div>
       </section>
 
       {/* Section: 3 Gold Guarantees of HomeMatch */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full -mt-8">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 bg-white p-6 sm:p-8 rounded-3xl border border-slate-200/90 shadow-xl">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full -mt-10 relative z-10">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 bg-surface p-6 sm:p-8 rounded-2xl border border-stone-200 shadow-card">
           <div className="flex items-start gap-4">
-            <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-6 h-6" />
+            <div className="w-12 h-12 rounded-xl bg-primary-50 border border-primary-100 text-primary-700 flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-6 h-6" aria-hidden="true" />
             </div>
             <div>
-              <h3 className="font-bold text-slate-900 text-sm mb-1">100% Ảnh Thật & Kiểm Duyệt</h3>
-              <p className="text-xs text-slate-500 leading-relaxed">
+              <h2 className="font-heading font-semibold text-ink-primary text-base mb-1">
+                100% Ảnh Thật &amp; Kiểm Duyệt
+              </h2>
+              <p className="text-sm text-ink-secondary leading-relaxed">
                 Đội ngũ HomeMatch trực tiếp xác minh thực địa giấy tờ chủ nhà và tình trạng phòng,
                 nói không với tin ảo câu view.
               </p>
@@ -323,12 +314,14 @@ export default function HomePage() {
           </div>
 
           <div className="flex items-start gap-4">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-              <Zap className="w-6 h-6" />
+            <div className="w-12 h-12 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
+              <Zap className="w-6 h-6" aria-hidden="true" />
             </div>
             <div>
-              <h3 className="font-bold text-slate-900 text-sm mb-1">Minh Bạch Đơn Giá Điện Nước</h3>
-              <p className="text-xs text-slate-500 leading-relaxed">
+              <h2 className="font-heading font-semibold text-ink-primary text-base mb-1">
+                Minh Bạch Đơn Giá Điện Nước
+              </h2>
+              <p className="text-sm text-ink-secondary leading-relaxed">
                 Toàn bộ đơn giá điện, nước, phí wifi, rác được công khai niêm yết rõ ràng trước khi
                 đặt cọc, không phát sinh chi phí ngầm.
               </p>
@@ -336,12 +329,14 @@ export default function HomePage() {
           </div>
 
           <div className="flex items-start gap-4">
-            <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-              <FileText className="w-6 h-6" />
+            <div className="w-12 h-12 rounded-xl bg-accent-50 border border-accent-200 text-accent-700 flex items-center justify-center shrink-0">
+              <FileText className="w-6 h-6" aria-hidden="true" />
             </div>
             <div>
-              <h3 className="font-bold text-slate-900 text-sm mb-1">Hợp Đồng Bảo Vệ Tiền Cọc</h3>
-              <p className="text-xs text-slate-500 leading-relaxed">
+              <h2 className="font-heading font-semibold text-ink-primary text-base mb-1">
+                Hợp Đồng Bảo Vệ Tiền Cọc
+              </h2>
+              <p className="text-sm text-ink-secondary leading-relaxed">
                 Hợp đồng thuê điện tử chuẩn pháp lý, số hóa lịch sử thanh toán giúp bảo vệ quyền lợi
                 người thuê khi thanh lý phòng.
               </p>
@@ -354,20 +349,33 @@ export default function HomePage() {
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-6 sm:mb-8">
           <div className="min-w-0">
-            <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+            <h2 className="font-heading text-xl sm:text-2xl font-bold text-ink-primary tracking-tight">
               Danh sách phòng trọ và căn hộ
             </h2>
           </div>
           <Link
             href="/listings"
-            className="flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-700 bg-blue-50 px-3.5 sm:px-4 py-2 rounded-xl transition-colors whitespace-nowrap shrink-0"
+            className="min-h-[40px] inline-flex items-center gap-1.5 text-sm font-semibold text-primary-700 hover:text-primary-800 bg-primary-50 hover:bg-primary-100 border border-primary-100 px-4 py-2 rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600"
           >
             <span>Xem tất cả tin</span>
-            <ArrowRight className="w-3.5 h-3.5" />
+            <ArrowRight className="w-4 h-4" aria-hidden="true" />
           </Link>
         </div>
 
-        {displayListings.length > 0 ? (
+        {isLoadingListings ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {[1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className="bg-surface border border-stone-200 rounded-xl p-4 space-y-3 shadow-card"
+              >
+                <Skeleton className="h-44 w-full" rounded="lg" />
+                <Skeleton className="h-5 w-3/4" />
+                <Skeleton className="h-4 w-1/2" />
+              </div>
+            ))}
+          </div>
+        ) : displayListings.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {displayListings.map((listing) => (
               <ListingCard
@@ -378,194 +386,96 @@ export default function HomePage() {
             ))}
           </div>
         ) : (
-          <div className="bg-slate-50 border border-dashed border-slate-200 rounded-2xl p-8 text-center">
-            <Building className="w-8 h-8 text-slate-400 mx-auto mb-2" />
-            <p className="text-sm font-semibold text-slate-700">Chưa có tin đăng nào</p>
-            <p className="text-xs text-slate-500 mt-1">Các tin đăng mới nhất sẽ tự động hiển thị khi chủ nhà đăng phòng.</p>
-          </div>
+          <EmptyState
+            icon={<Building className="w-6 h-6 text-ink-muted" aria-hidden="true" />}
+            title="Chưa có tin đăng nào"
+            description="Các tin đăng mới nhất sẽ tự động hiển thị khi chủ nhà đăng phòng."
+          />
         )}
-      </section>
-
-      {/* Commercial Landlord ROI Calculator Widget */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
-        <div className="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 rounded-3xl p-5 sm:p-10 lg:p-12 text-white shadow-2xl relative overflow-hidden">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-center">
-            {/* Left 6 cols: Pitch */}
-            <div className="lg:col-span-6 space-y-4">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-white/10 text-blue-200">
-                <Calculator className="w-3.5 h-3.5" />
-                <span>Dành Riêng Cho Chủ Nhà & Nhà Đầu Tư Cho Thuê</span>
-              </span>
-              <h2 className="text-2xl sm:text-4xl font-black tracking-tight leading-snug">
-                Ước Tính Thu Nhập & Tối Ưu Quản Lý Cùng HomeMatch
-              </h2>
-              <p className="text-xs sm:text-sm text-blue-100/80 leading-relaxed">
-                Tự động hóa toàn bộ quy trình: Từ đăng tin tiếp cận 50,000+ khách thuê, ghi số điện nước
-                tính tiền tự động, đến nhắc nợ và cảnh báo hợp đồng sắp hết hạn trong 30 ngày.
-              </p>
-
-              <div className="flex flex-wrap gap-4 pt-2">
-                <Link
-                  href="/landlord/dashboard"
-                  className="px-6 py-3 rounded-xl bg-blue-500 hover:bg-blue-400 text-white font-bold text-xs shadow-lg shadow-blue-500/30 transition-all flex items-center gap-2"
-                >
-                  <span>Mở Dashboard Chủ Nhà</span>
-                  <ArrowRight className="w-4 h-4" />
-                </Link>
-                <Link
-                  href="/landlord/listings"
-                  className="px-6 py-3 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs border border-white/20 transition-all"
-                >
-                  <span>Đăng tin cho thuê miễn phí</span>
-                </Link>
-              </div>
-            </div>
-
-            {/* Right 6 cols: Live Calculator Widget */}
-            <div className="lg:col-span-6 bg-white/10 backdrop-blur-md p-4 sm:p-8 rounded-2xl border border-white/20 space-y-5">
-              <h3 className="font-black text-lg text-white">Bảng Tính Dòng Tiền Dự Kiến</h3>
-
-              <div className="space-y-4 text-xs">
-                <div>
-                  <div className="flex justify-between font-bold mb-1.5">
-                    <span>Số lượng phòng cho thuê:</span>
-                    <span className="text-blue-300 font-black text-sm">{calcRooms} phòng</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={1}
-                    max={30}
-                    value={calcRooms}
-                    onChange={(e) => setCalcRooms(Number(e.target.value))}
-                    className="w-full accent-blue-400 cursor-pointer"
-                  />
-                </div>
-
-                <div>
-                  <div className="flex justify-between font-bold mb-1.5">
-                    <span>Giá thuê bình quân / phòng / tháng:</span>
-                    <span className="text-blue-300 font-black text-sm">
-                      {(calcRent / 1000000).toFixed(1)} triệu đ
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={2000000}
-                    max={15000000}
-                    step={500000}
-                    value={calcRent}
-                    onChange={(e) => setCalcRent(Number(e.target.value))}
-                    className="w-full accent-blue-400 cursor-pointer"
-                  />
-                </div>
-              </div>
-
-              {/* Calculated Outputs */}
-              <div className="grid grid-cols-1 xs:grid-cols-2 gap-3 sm:gap-4 p-3.5 sm:p-4 rounded-xl bg-slate-900/80 border border-white/10 text-center">
-                <div>
-                  <span className="text-[10px] text-slate-400 uppercase font-bold block">
-                    Doanh thu dự kiến / tháng
-                  </span>
-                  <span className="text-xl sm:text-2xl font-black text-emerald-400 mt-1 block">
-                    {(monthlyRevenue / 1000000).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} tr
-                  </span>
-                  <span className="text-[10px] text-slate-400">Tỷ lệ lấp đầy 95%</span>
-                </div>
-
-                <div>
-                  <span className="text-[10px] text-slate-400 uppercase font-bold block">
-                    Dòng tiền dự kiến / năm
-                  </span>
-                  <span className="text-xl sm:text-2xl font-black text-blue-300 mt-1 block">
-                    {(annualRevenue / 1000000).toLocaleString("vi-VN", { maximumFractionDigits: 0 })} tr
-                  </span>
-                  <span className="text-[10px] text-slate-400">Tự động đối chiếu công nợ</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
       </section>
 
       {/* Social Proof & Customer Reviews */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full space-y-8">
         <div className="text-center max-w-2xl mx-auto">
-          <div className="flex items-center justify-center gap-1 text-amber-500 mb-2">
+          <div className="flex items-center justify-center gap-1 text-amber-500 mb-2" aria-hidden="true">
             {[1, 2, 3, 4, 5].map((i) => (
               <Star key={i} className="w-5 h-5 fill-current" />
             ))}
           </div>
-          <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-            Khách Thuê & Chủ Nhà Nói Gì Về HomeMatch?
+          <h2 className="font-heading text-2xl sm:text-3xl font-bold text-ink-primary tracking-tight">
+            Khách Thuê &amp; Chủ Nhà Nói Gì Về HomeMatch?
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 mt-2">
+          <p className="text-sm text-ink-secondary mt-2">
             Hơn 1,200 đánh giá 5 sao từ cộng đồng người thuê và chủ trọ trên toàn quốc
           </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between h-full">
+          <div className="bg-surface p-6 rounded-xl border border-stone-200 shadow-card flex flex-col justify-between h-full">
             <div className="space-y-3 flex-1 flex flex-col">
-              <div className="flex items-center gap-1 text-amber-500">
+              <div className="flex items-center gap-1 text-amber-500" aria-hidden="true">
                 {[1, 2, 3, 4, 5].map((i) => (
                   <Star key={i} className="w-4 h-4 fill-current" />
                 ))}
               </div>
-              <p className="text-xs text-slate-600 leading-relaxed italic flex-1">
-                "Tìm phòng qua HomeMatch rất an tâm vì thông tin và hình ảnh sát thực tế. Đặt lịch xem phòng nhanh chóng, trực tiếp với chủ trọ mà không lo bị môi giới lừa cọc."
+              <p className="text-sm text-ink-secondary leading-relaxed italic flex-1">
+                &ldquo;Tìm phòng qua HomeMatch rất an tâm vì thông tin và hình ảnh sát thực tế. Đặt
+                lịch xem phòng nhanh chóng, trực tiếp với chủ trọ mà không lo bị môi giới lừa cọc.&rdquo;
               </p>
             </div>
-            <div className="flex items-center gap-3 pt-4 border-t border-slate-100 mt-4">
-              <div className="w-9 h-9 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-xs shrink-0">
+            <div className="flex items-center gap-3 pt-4 border-t border-stone-200 mt-4">
+              <div className="w-9 h-9 rounded-full bg-primary-600 text-white flex items-center justify-center font-bold text-xs shrink-0">
                 K
               </div>
               <div>
-                <h4 className="font-bold text-xs text-slate-900">Đỗ Trung Kiên</h4>
-                <span className="text-[10px] text-slate-500">Người thuê trọ Cầu Giấy</span>
+                <h3 className="font-semibold text-sm text-ink-primary">Đỗ Trung Kiên</h3>
+                <span className="text-xs text-ink-muted">Người thuê trọ Cầu Giấy</span>
               </div>
             </div>
           </div>
 
-          <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between h-full">
+          <div className="bg-surface p-6 rounded-xl border border-stone-200 shadow-card flex flex-col justify-between h-full">
             <div className="space-y-3 flex-1 flex flex-col">
-              <div className="flex items-center gap-1 text-amber-500">
+              <div className="flex items-center gap-1 text-amber-500" aria-hidden="true">
                 {[1, 2, 3, 4, 5].map((i) => (
                   <Star key={i} className="w-4 h-4 fill-current" />
                 ))}
               </div>
-              <p className="text-xs text-slate-600 leading-relaxed italic flex-1">
-                "Quản lý phòng trọ và hóa đơn điện nước tiện lợi hơn hẳn. Cuối tháng hệ thống tự động tổng hợp số liệu và gửi hóa đơn, theo dõi công nợ rất rõ ràng và chuẩn xác."
+              <p className="text-sm text-ink-secondary leading-relaxed italic flex-1">
+                &ldquo;Quản lý phòng trọ và hóa đơn điện nước tiện lợi hơn hẳn. Cuối tháng hệ thống tự
+                động tổng hợp số liệu và gửi hóa đơn, theo dõi công nợ rất rõ ràng và chuẩn xác.&rdquo;
               </p>
             </div>
-            <div className="flex items-center gap-3 pt-4 border-t border-slate-100 mt-4">
-              <div className="w-9 h-9 rounded-full bg-indigo-600 text-white flex items-center justify-center font-bold text-xs shrink-0">
+            <div className="flex items-center gap-3 pt-4 border-t border-stone-200 mt-4">
+              <div className="w-9 h-9 rounded-full bg-stone-800 text-white flex items-center justify-center font-bold text-xs shrink-0">
                 H
               </div>
               <div>
-                <h4 className="font-bold text-xs text-slate-900">Nguyễn Văn Hùng</h4>
-                <span className="text-[10px] text-slate-500">Chủ tòa nhà 12 phòng Cầu Giấy</span>
+                <h3 className="font-semibold text-sm text-ink-primary">Nguyễn Văn Hùng</h3>
+                <span className="text-xs text-ink-muted">Chủ tòa nhà 12 phòng Cầu Giấy</span>
               </div>
             </div>
           </div>
 
-          <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between h-full">
+          <div className="bg-surface p-6 rounded-xl border border-stone-200 shadow-card flex flex-col justify-between h-full">
             <div className="space-y-3 flex-1 flex flex-col">
-              <div className="flex items-center gap-1 text-amber-500">
+              <div className="flex items-center gap-1 text-amber-500" aria-hidden="true">
                 {[1, 2, 3, 4, 5].map((i) => (
                   <Star key={i} className="w-4 h-4 fill-current" />
                 ))}
               </div>
-              <p className="text-xs text-slate-600 leading-relaxed italic flex-1">
-                "Tính năng so sánh phòng cực kỳ hữu ích! Mình đối chiếu dễ dàng chi tiết giá điện, nước, diện tích và tiện ích giữa các phòng gần trường trước khi đặt cọc giữ chỗ."
+              <p className="text-sm text-ink-secondary leading-relaxed italic flex-1">
+                &ldquo;Tính năng so sánh phòng cực kỳ hữu ích! Mình đối chiếu dễ dàng chi tiết giá
+                điện, nước, diện tích và tiện ích giữa các phòng gần trường trước khi đặt cọc giữ chỗ.&rdquo;
               </p>
             </div>
-            <div className="flex items-center gap-3 pt-4 border-t border-slate-100 mt-4">
-              <div className="w-9 h-9 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold text-xs shrink-0">
+            <div className="flex items-center gap-3 pt-4 border-t border-stone-200 mt-4">
+              <div className="w-9 h-9 rounded-full bg-accent-600 text-white flex items-center justify-center font-bold text-xs shrink-0">
                 T
               </div>
               <div>
-                <h4 className="font-bold text-xs text-slate-900">Trần Phương Thảo</h4>
-                <span className="text-[10px] text-slate-500">Sinh viên ĐH Ngoại Thương</span>
+                <h3 className="font-semibold text-sm text-ink-primary">Trần Phương Thảo</h3>
+                <span className="text-xs text-ink-muted">Sinh viên ĐH Ngoại Thương</span>
               </div>
             </div>
           </div>

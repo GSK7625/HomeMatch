@@ -5,6 +5,8 @@ import Link from "next/link";
 import { RoleGuard } from "@/features/auth/RoleGuard";
 import { useAuth } from "@/features/auth/AuthContext";
 import { useToast } from "@/components/Toast";
+import { Badge } from "@/components/Badge";
+import { EmptyState, ErrorState, Skeleton } from "@/components/FeedbackStates";
 import { leasingApi } from "@/lib/leasing-api";
 import {
   formatDate,
@@ -15,22 +17,26 @@ import {
 import { parseContractSnapshot } from "@/features/leasing/contract-snapshot";
 import { LeasingContractDto } from "@/types";
 import { cn } from "@/lib/utils";
-import { Calendar, Eye, FileText, KeyRound, RefreshCw } from "lucide-react";
+import { ArrowRight, Calendar, Eye, FileText, KeyRound } from "lucide-react";
 
 function TenantContractsPageContent() {
   const { user } = useAuth();
   const { showToast } = useToast();
   const [contracts, setContracts] = useState<LeasingContractDto[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadContracts = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const res = await leasingApi.getContracts({ roleView: "TENANT", page: 1, pageSize: 50 });
       if (res.isSuccess && res.data) {
         setContracts(res.data.items);
       } else {
-        showToast(res.error?.message || "Không tải được danh sách hợp đồng.", "error");
+        const msg = res.error?.message || "Không tải được danh sách hợp đồng.";
+        setLoadError(msg);
+        showToast(msg, "error");
       }
     } finally {
       setLoading(false);
@@ -43,57 +49,71 @@ function TenantContractsPageContent() {
 
   if (!user) {
     return (
-      <div className="max-w-md mx-auto px-4 py-20 text-center space-y-4">
-        <div className="w-16 h-16 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto">
-          <FileText className="w-8 h-8" />
+      <div className="max-w-md mx-auto px-4 py-16 sm:py-20 text-center space-y-4">
+        <div className="w-16 h-16 rounded-2xl bg-primary-50 border border-primary-100 text-primary-700 flex items-center justify-center mx-auto shadow-card">
+          <FileText className="w-8 h-8" aria-hidden="true" />
         </div>
-        <h2 className="text-xl font-black text-slate-900">Hợp Đồng Thuê Phòng Của Tôi</h2>
-        <p className="text-xs text-slate-500">Vui lòng đăng nhập để xem hợp đồng, ký điện tử OTP và theo dõi tiền cọc.</p>
-        <Link
-          href="/auth/login?redirect=/tenant/contracts"
-          className="inline-flex items-center px-5 py-2.5 rounded-xl bg-blue-600 text-white font-bold text-xs hover:bg-blue-700"
-        >
-          Đăng nhập ngay
-        </Link>
+        <h1 className="font-heading text-xl sm:text-2xl font-bold text-ink-primary">
+          Hợp Đồng Thuê Phòng Của Tôi
+        </h1>
+        <p className="text-sm text-ink-muted leading-relaxed">
+          Vui lòng đăng nhập để xem hợp đồng, ký điện tử OTP và theo dõi tiền cọc.
+        </p>
+        <div className="pt-2">
+          <Link
+            href="/auth/login?redirect=/tenant/contracts"
+            className="inline-flex items-center justify-center px-5 min-h-[44px] rounded-xl bg-primary-600 text-white font-semibold text-sm hover:bg-primary-700 shadow-card transition-colors"
+          >
+            Đăng nhập ngay
+          </Link>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 w-full flex-1 space-y-6">
-      <div className="flex flex-wrap items-start sm:items-center justify-between gap-4 pb-5 border-b border-slate-200">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-24 lg:pb-10 w-full flex-1 space-y-6">
+      <div className="flex flex-wrap items-start sm:items-center justify-between gap-4 pb-5 border-b border-stone-200">
         <div>
-          <div className="flex items-center gap-2 text-blue-600 text-xs font-bold uppercase tracking-wider mb-1">
-            <FileText className="w-4 h-4" />
+          <div className="flex items-center gap-2 text-primary-700 text-xs font-semibold uppercase tracking-wider mb-1">
+            <FileText className="w-4 h-4" aria-hidden="true" />
             <span>Hợp đồng điện tử · Người thuê</span>
           </div>
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight">Hợp Đồng Thuê Của Tôi</h1>
-          <p className="text-xs text-slate-500 mt-1">
+          <h1 className="font-heading text-2xl sm:text-3xl font-bold text-ink-primary tracking-tight">
+            Hợp Đồng Thuê Của Tôi
+          </h1>
+          <p className="text-sm text-ink-muted mt-1 leading-relaxed">
             Xem bản thảo pháp lý A4, ký điện tử bằng mã OTP 6 số và kiểm tra minh bạch sổ cái tiền cọc.
           </p>
         </div>
-
-        <button
-          onClick={loadContracts}
-          disabled={loading}
-          className="p-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600"
-        >
-          <RefreshCw className={cn("w-4 h-4", loading && "animate-spin")} />
-        </button>
       </div>
 
       {loading ? (
-        <div className="space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {[1, 2].map((i) => (
-            <div key={i} className="h-24 rounded-2xl bg-slate-100 animate-pulse" />
+            <Skeleton key={i} className="h-48 w-full" rounded="lg" />
           ))}
         </div>
+      ) : loadError ? (
+        <ErrorState
+          title="Không tải được hợp đồng của bạn"
+          message={loadError}
+          onRetry={loadContracts}
+        />
       ) : contracts.length === 0 ? (
-        <div className="py-16 text-center bg-white rounded-2xl border border-slate-200 space-y-2">
-          <FileText className="w-8 h-8 text-slate-300 mx-auto" />
-          <h3 className="text-sm font-bold text-slate-900">Bạn chưa có hợp đồng thuê nào</h3>
-          <p className="text-xs text-slate-500">Khi chủ nhà gửi hợp đồng mới, hợp đồng sẽ xuất hiện tại đây để bạn ký OTP.</p>
-        </div>
+        <EmptyState
+          icon={<FileText className="w-6 h-6" aria-hidden="true" />}
+          title="Bạn chưa có hợp đồng thuê nào"
+          description="Khi chủ nhà gửi hợp đồng mới, hợp đồng sẽ xuất hiện tại đây để bạn soát điều khoản và ký OTP."
+          action={
+            <Link
+              href="/listings"
+              className="inline-flex items-center gap-2 px-4 min-h-[40px] rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-sm font-semibold transition-colors"
+            >
+              Khám phá phòng trọ
+            </Link>
+          }
+        />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {contracts.map((ctr) => {
@@ -106,56 +126,67 @@ function TenantContractsPageContent() {
               <Link
                 key={ctr.id}
                 href={`/tenant/contracts/${ctr.id}`}
-                className="block p-4 sm:p-5 rounded-2xl bg-white border border-slate-200/80 hover:border-blue-300 shadow-xs transition-all space-y-4"
+                className={cn(
+                  "block p-4 sm:p-5 rounded-xl bg-surface border shadow-card hover:shadow-card-hover transition-all space-y-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600",
+                  needMySign
+                    ? "border-primary-200 ring-1 ring-primary-100"
+                    : "border-stone-200 hover:border-primary-300"
+                )}
               >
-                <div className="flex flex-wrap items-start justify-between gap-2 sm:gap-3">
+                <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-3">
                   <div className="min-w-0">
-                    <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-800">
+                    <span className="font-mono text-xs font-semibold px-2 py-0.5 rounded-md bg-subtle border border-stone-200 text-ink-primary tabular-nums">
                       {ctr.contractCode}
                     </span>
-                    <h3 className="text-sm font-black text-slate-900 mt-1.5">
+                    <h2 className="font-heading text-base font-bold text-ink-primary mt-2 line-clamp-1">
                       {snap.roomName || `Phòng #${ctr.roomId}`}
-                    </h3>
-                  </div>
-                  <span
-                    className={cn(
-                      "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border shrink-0",
-                      statusMeta.badgeClass
+                    </h2>
+                    {snap.propertyName && (
+                      <p className="text-xs text-ink-muted mt-0.5 line-clamp-1">{snap.propertyName}</p>
                     )}
-                  >
-                    <span className={cn("w-1.5 h-1.5 rounded-full", statusMeta.dotClass)} />
+                  </div>
+                  <Badge variant={statusMeta.badgeVariant || "neutral"} className="shrink-0">
+                    <span className={cn("w-1.5 h-1.5 rounded-full", statusMeta.dotClass)} aria-hidden="true" />
                     {statusMeta.label}
-                  </span>
+                  </Badge>
                 </div>
 
-                <div className="grid grid-cols-1 xs:grid-cols-2 gap-2.5 sm:gap-3 text-xs bg-slate-50 p-3 rounded-xl">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm bg-subtle border border-stone-200 p-3.5 rounded-xl">
                   <div>
-                    <div className="text-[10px] text-slate-400 font-semibold uppercase">Giá thuê / tháng</div>
-                    <div className="font-black text-blue-600 mt-0.5">{formatVnd(ctr.monthlyRent)}</div>
+                    <div className="text-xs text-ink-muted font-medium">Giá thuê / tháng</div>
+                    <div className="font-bold text-primary-700 text-base mt-0.5 tabular-nums">
+                      {formatVnd(ctr.monthlyRent)}
+                    </div>
                   </div>
                   <div>
-                    <div className="text-[10px] text-slate-400 font-semibold uppercase">Tiền cọc</div>
-                    <div className="font-bold text-slate-900 mt-0.5">
-                      {formatVnd(ctr.depositAmount)}{" "}
-                      <span className="text-[10px] font-semibold text-slate-500">({depositMeta.label})</span>
+                    <div className="text-xs text-ink-muted font-medium">Tiền cọc</div>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                      <span className="font-semibold text-ink-primary tabular-nums">
+                        {formatVnd(ctr.depositAmount)}
+                      </span>
+                      <Badge variant={depositMeta.badgeVariant || "neutral"}>
+                        {depositMeta.label}
+                      </Badge>
                     </div>
                   </div>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-1">
-                  <span className="text-slate-500 flex items-center gap-1">
-                    <Calendar className="w-3.5 h-3.5" />
-                    {formatDate(ctr.startDate)} → {formatDate(ctr.endDate)}
+                  <span className="text-ink-muted inline-flex items-center gap-1.5 font-medium tabular-nums">
+                    <Calendar className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
+                    <span>{formatDate(ctr.startDate)}</span>
+                    <ArrowRight className="w-3 h-3 text-ink-muted" aria-hidden="true" />
+                    <span>{formatDate(ctr.endDate)}</span>
                   </span>
                   {needMySign ? (
-                    <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600 text-white font-bold text-[11px]">
-                      <KeyRound className="w-3.5 h-3.5" />
-                      Mở phòng ký OTP
+                    <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-primary-600 text-white font-semibold text-xs shadow-card">
+                      <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Mở phòng ký OTP</span>
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 text-blue-600 font-bold">
-                      <Eye className="w-3.5 h-3.5" />
-                      Xem hợp đồng
+                    <span className="inline-flex items-center gap-1.5 text-primary-700 font-semibold text-xs">
+                      <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Xem hợp đồng</span>
                     </span>
                   )}
                 </div>
@@ -169,5 +200,9 @@ function TenantContractsPageContent() {
 }
 
 export default function TenantContractsPage() {
-  return <RoleGuard role="Tenant"><TenantContractsPageContent /></RoleGuard>;
+  return (
+    <RoleGuard role="Tenant">
+      <TenantContractsPageContent />
+    </RoleGuard>
+  );
 }

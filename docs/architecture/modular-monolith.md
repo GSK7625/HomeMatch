@@ -11,7 +11,7 @@ HomeMatch được thiết kế theo mô hình **Modular Monolith**:
   - `Messaging`: Trò chuyện trực tiếp, tin nhắn thời gian thực (SignalR).
   - `Leasing`: Hợp đồng thuê phòng, điều khoản, quản lý khách thuê.
   - `Billing`: Hóa đơn tiền phòng, điện nước dịch vụ, theo dõi công nợ.
-  - `Notifications`: Hệ thống thông báo in-app, email, push notification.
+  - `Notifications`: Hệ thống thông báo in-app (lưu trong DB và đẩy realtime qua `INotificationRealtimeNotifier` do `Messaging` triển khai trên SignalR `ChatHub`; việc gửi email nằm riêng trong `Identity` và `Leasing`, hiện chưa có push notification provider).
 
 ## 2. Nguyên tắc tổ chức Module
 Mỗi module là một project Class Library (.csproj) riêng biệt với cấu trúc Clean Architecture:
@@ -22,6 +22,6 @@ Mỗi module là một project Class Library (.csproj) riêng biệt với cấu
 
 ## 3. Giao tiếp giữa các Module
 - **Tuyệt đối không:** Một module không tham chiếu trực tiếp DbContext hoặc Entity nội bộ của module khác.
-- **Truy vấn & Thực thi liên module:** Giao tiếp qua Contracts / Interfaces được định nghĩa trong `HomeMatch.Shared/Contracts`, thực thi in-process thông qua Dependency Injection.
-- **Sự kiện nội bộ & liên module:** Sử dụng Domain Events nội bộ module và In-Memory Integration Events đơn giản trong cùng process (không sử dụng Outbox Pattern hay gọi HTTP giữa các module).
+- **Truy vấn & Thực thi liên module:** Giao tiếp qua Contracts / Interfaces được định nghĩa trong `HomeMatch.Shared/Contracts`, thực thi đồng bộ in-process thông qua Dependency Injection (không gọi HTTP giữa các module).
+- **Sự kiện nội bộ & liên module:** `IDomainEvent` đã có abstraction trong `HomeMatch.Shared/Abstractions` nhưng hiện chưa có implementation/event bus; các tương tác liên module hiện thực hiện trực tiếp qua Shared Contracts (có thể mở rộng sang In-Memory / Outbox events khi cần bất đồng bộ).
 - **Chi tiết quy chuẩn:** Xem thêm tại [Bộ Quy Tắc Backend HomeMatch v1.0](backend-rules.md).

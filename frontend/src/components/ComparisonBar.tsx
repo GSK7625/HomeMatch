@@ -52,7 +52,9 @@ export function ComparisonBar() {
         </Link>
         <button
           type="button"
-          onClick={() => compareSelection.clear()}
+          onClick={() => {
+            void compareSelection.clear();
+          }}
           aria-label="Bỏ chọn so sánh"
           title="Bỏ chọn so sánh"
           className="min-h-[36px] min-w-[36px] flex items-center justify-center text-stone-300 hover:text-white hover:bg-stone-800 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"

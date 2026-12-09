@@ -1,4 +1,8 @@
 using HomeMatch.Modules.Listings.Application.Features.AdminDashboard;
+using HomeMatch.Modules.Listings.Application.Features.Comparisons.AddComparisonItem;
+using HomeMatch.Modules.Listings.Application.Features.Comparisons.ClearComparisons;
+using HomeMatch.Modules.Listings.Application.Features.Comparisons.GetMyComparisons;
+using HomeMatch.Modules.Listings.Application.Features.Comparisons.RemoveComparisonItem;
 using HomeMatch.Modules.Listings.Application.Features.ListingImages.AddListingImage;
 using HomeMatch.Modules.Listings.Application.Features.ListingImages.UploadListingImage;
 using HomeMatch.Modules.Listings.Application.Features.ListingImages.DeleteListingImage;
@@ -68,6 +72,7 @@ public static class ListingsModuleExtensions
         services.AddSingleton<IListingImageStorage, R2ImageStorage>();
         services.AddScoped<UploadListingImageHandler>();
         services.AddScoped<ISavedListingRepository, SavedListingRepository>();
+        services.AddScoped<IComparisonRepository, ComparisonRepository>();
 
         // Cross-module writers & readers
         services.AddScoped<IListingVisibilityWriter, ListingVisibilityWriter>();
@@ -107,6 +112,12 @@ public static class ListingsModuleExtensions
         // Saved Listings Handlers
         services.AddScoped<ToggleSaveListingHandler>();
         services.AddScoped<GetSavedListingsHandler>();
+
+        // Comparisons Handlers
+        services.AddScoped<GetMyComparisonsHandler>();
+        services.AddScoped<AddComparisonItemHandler>();
+        services.AddScoped<RemoveComparisonItemHandler>();
+        services.AddScoped<ClearComparisonsHandler>();
 
         return services;
     }

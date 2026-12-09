@@ -51,7 +51,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    if (!isLoading && !user) compareSelection.clear();
+    if (isLoading) return;
+    if (user && getStoredToken()) {
+      void compareSelection.syncFromServer();
+    } else {
+      compareSelection.resetLocal();
+    }
   }, [isLoading, user]);
 
   const refreshProfile = useCallback(async () => {
@@ -69,7 +74,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const handleAuthExpired = () => {
-      compareSelection.clear();
+      compareSelection.resetLocal();
       setToken(null);
       setUser(null);
     };
@@ -221,7 +226,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = async (allDevices = false) => {
-    compareSelection.clear();
+    compareSelection.resetLocal();
     try {
       if (allDevices) {
         await authApi.logoutAll();

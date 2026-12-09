@@ -19,6 +19,20 @@ jobs:
   backend-ci:
     name: Backend (.NET 10) Build & Tests
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: homematch_user
+          POSTGRES_PASSWORD: homematch_password
+          POSTGRES_DB: homematch_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U homematch_user -d homematch_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - name: Checkout source code
         uses: actions/checkout@v4
@@ -39,6 +53,9 @@ jobs:
             ${{ runner.os }}-nuget-
 
       - name: Restore, Build and Test
+        env:
+          TEST_CONNECTION_STRING: Host=localhost;Port=5432;Database=homematch_test;Username=homematch_user;Password=homematch_password
+          HOMEMATCH_TEST_POSTGRES: Host=localhost;Port=5432;Database=homematch_test;Username=homematch_user;Password=homematch_password
         run: |
           mkdir -p backend/TestResults
           if [ "${{ steps.setup_dotnet.outcome }}" = "success" ]; then
@@ -51,6 +68,9 @@ jobs:
           else
             echo "Falling back to official .NET 10 container..."
             docker run --rm \
+              --network host \
+              -e TEST_CONNECTION_STRING="$TEST_CONNECTION_STRING" \
+              -e HOMEMATCH_TEST_POSTGRES="$HOMEMATCH_TEST_POSTGRES" \
               -v "$GITHUB_WORKSPACE:/workspace" \
               -v "$HOME/.nuget/packages:/root/.nuget/packages" \
               -w /workspace \

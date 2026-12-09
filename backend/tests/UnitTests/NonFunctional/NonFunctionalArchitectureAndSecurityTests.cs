@@ -1,8 +1,10 @@
+using System.Buffers.Binary;
 using System.IdentityModel.Tokens.Jwt;
 using System.Reflection;
 using System.Security.Claims;
 using System.Text;
 using HomeMatch.Modules.Billing.Infrastructure.Persistence;
+using HomeMatch.Modules.Identity;
 using HomeMatch.Modules.Identity.Infrastructure.Identity;
 using HomeMatch.Modules.Identity.Infrastructure.Persistence;
 using HomeMatch.Modules.Identity.Infrastructure.Services;
@@ -21,6 +23,7 @@ using HomeMatch.Shared.Contracts;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.IdentityModel.Tokens;
 
@@ -153,7 +156,7 @@ public sealed class NonFunctionalArchitectureAndSecurityTests
     public void DataIntegrity_MonetaryColumnsAcrossModules_ShouldUseExact64BitInteger()
     {
         const string dummyConn = "Host=127.0.0.1;Database=homematch_money_check;Username=u;Password=p";
-        string[] moneyColumnSuffixes = ["_price", "_amount", "price"];
+        string[] moneyColumnSuffixes = ["_price", "_amount", "_cost", "price", "amount", "monthly_rent"];
 
         DbContext[] financialContexts =
         [
@@ -163,28 +166,36 @@ public sealed class NonFunctionalArchitectureAndSecurityTests
             new BillingDbContext(new DbContextOptionsBuilder<BillingDbContext>().UseNpgsql(dummyConn).Options)
         ];
 
-        var checkedColumns = 0;
+        var checkedColumns = new List<string>();
         foreach (var context in financialContexts)
         {
             using (context)
             {
                 foreach (var entity in context.Model.GetEntityTypes())
                 {
+                    var tableName = $"{entity.GetSchema()}.{entity.GetTableName()}";
                     foreach (var prop in entity.GetProperties())
                     {
                         var colName = prop.GetColumnName();
-                        if (moneyColumnSuffixes.Any(s => colName.EndsWith(s, StringComparison.OrdinalIgnoreCase)))
+                        if (moneyColumnSuffixes.Any(s => colName.EndsWith(s, StringComparison.OrdinalIgnoreCase)
+                                                      || string.Equals(colName, s, StringComparison.OrdinalIgnoreCase)))
                         {
                             var clrType = Nullable.GetUnderlyingType(prop.ClrType) ?? prop.ClrType;
                             Assert.Equal(typeof(long), clrType);
-                            checkedColumns++;
+                            checkedColumns.Add($"{tableName}.{colName}");
                         }
                     }
                 }
             }
         }
 
-        Assert.True(checkedColumns >= 10, $"Số cột tiền tệ được kiểm tra ({checkedColumns}) thấp hơn dự kiến.");
+        Assert.True(checkedColumns.Count >= 18, $"Số cột tiền tệ được kiểm tra ({checkedColumns.Count}) thấp hơn dự kiến (19).");
+        Assert.Contains("leasing.contracts.monthly_rent", checkedColumns);
+        Assert.Contains("leasing.deposit_transactions.amount", checkedColumns);
+        Assert.Contains("billing.payments.amount", checkedColumns);
+        Assert.Contains("billing.utility_readings.electricity_cost", checkedColumns);
+        Assert.Contains("billing.utility_readings.water_cost", checkedColumns);
+        Assert.Contains("billing.utility_readings.service_cost", checkedColumns);
     }
 
     // =========================================================================
@@ -206,6 +217,77 @@ public sealed class NonFunctionalArchitectureAndSecurityTests
 
         Assert.NotEqual(PasswordVerificationResult.Failed, hasher.VerifyHashedPassword(user, hash1, plainPassword));
         Assert.Equal(PasswordVerificationResult.Failed, hasher.VerifyHashedPassword(user, hash1, "WrongPassword123@"));
+    }
+
+    [Fact]
+    public void Security_IdentityDiPasswordHasher_ShouldUsePbkdf2HmacSha512WithRandomSalt_TC_SEC_01_A()
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:DefaultConnection"] = "Host=127.0.0.1;Database=homematch_di_test;Username=u;Password=p",
+                ["Jwt:Secret"] = "HomeMatch_ValidSecretKey_Exactly32!"
+            })
+            .Build();
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddIdentityModule(config);
+        using var provider = services.BuildServiceProvider();
+
+        var hasher = provider.GetRequiredService<IPasswordHasher<ApplicationUser>>();
+        var user = new ApplicationUser { Id = 101, Email = "nfr.sec01@homematch.vn", UserName = "nfr.sec01@homematch.vn" };
+        const string plainPassword = "StrongPassword123@";
+
+        var hash1 = hasher.HashPassword(user, plainPassword);
+        var hash2 = hasher.HashPassword(user, plainPassword);
+
+        Assert.NotEqual(hash1, hash2);
+
+        var decoded1 = Convert.FromBase64String(hash1);
+        var decoded2 = Convert.FromBase64String(hash2);
+
+        // ASP.NET Identity V3 format: [0]=0x01, [1..4]=PRF(uint32 BE), [5..8]=Iter(uint32 BE), [9..12]=SaltLen(uint32 BE)
+        Assert.True(decoded1.Length > 13);
+        Assert.Equal(0x01, decoded1[0]);
+        var prf = BinaryPrimitives.ReadUInt32BigEndian(decoded1.AsSpan(1, 4));
+        var iterCount = BinaryPrimitives.ReadUInt32BigEndian(decoded1.AsSpan(5, 4));
+        var saltLength = BinaryPrimitives.ReadUInt32BigEndian(decoded1.AsSpan(9, 4));
+
+        Assert.Equal(2u, prf); // KeyDerivationPrf.HMACSHA512 == 2
+        Assert.True(iterCount > 0);
+        Assert.True(saltLength >= 16);
+
+        var salt1 = decoded1.AsSpan(13, (int)saltLength);
+        var salt2 = decoded2.AsSpan(13, (int)saltLength);
+        Assert.False(salt1.SequenceEqual(salt2), "Hai lần hash cùng mật khẩu phải sinh salt ngẫu nhiên khác nhau.");
+
+        Assert.NotEqual(PasswordVerificationResult.Failed, hasher.VerifyHashedPassword(user, hash1, plainPassword));
+        Assert.Equal(PasswordVerificationResult.Failed, hasher.VerifyHashedPassword(user, hash1, "WrongPassword123@"));
+    }
+
+    [Fact]
+    public void Security_JwtSecret_WithExact32Chars_ShouldInitializeServiceAndIdentityModule_TC_SEC_01_B()
+    {
+        const string exact32Secret = "12345678901234567890123456789012";
+        Assert.Equal(32, exact32Secret.Length);
+
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:DefaultConnection"] = "Host=127.0.0.1;Database=homematch_di_test;Username=u;Password=p",
+                ["Jwt:Secret"] = exact32Secret,
+                ["Jwt:Issuer"] = "HomeMatch",
+                ["Jwt:Audience"] = "HomeMatchApp"
+            })
+            .Build();
+
+        var service = new JwtTokenService(config);
+        Assert.Equal(900, service.AccessTokenExpirationSeconds);
+
+        var services = new ServiceCollection();
+        services.AddIdentityModule(config);
+        Assert.Contains(services, d => d.ServiceType == typeof(Microsoft.AspNetCore.Authentication.IAuthenticationService));
     }
 
     [Theory]
@@ -343,6 +425,41 @@ public sealed class NonFunctionalArchitectureAndSecurityTests
         Assert.True(result.IsFailure);
         Assert.Equal("Listing.InvalidPage", result.Error.Code);
         Assert.False(repoCalled);
+    }
+
+    // =========================================================================
+    // 6. CẤU HÌNH TĨNH NGINX SSL / HTTPS 301 / TLS 1.2-1.3 (TC-SEC-04-D)
+    // =========================================================================
+
+    [Fact]
+    public void Security_NginxSslStaticConfig_ShouldEnforce301RedirectAndTls12Or13_TC_SEC_04_D()
+    {
+        var repoRoot = FindRepoRoot();
+        var sslConfPath = Path.Combine(repoRoot, "infrastructure", "nginx", "nginx.ssl.conf");
+        Assert.True(File.Exists(sslConfPath), $"Không tìm thấy file cấu hình SSL: {sslConfPath}");
+
+        var content = File.ReadAllText(sslConfPath);
+        Assert.Contains("return 301 https://$host$request_uri;", content);
+        Assert.Contains("ssl_protocols", content);
+        Assert.Contains("TLSv1.2", content);
+        Assert.Contains("TLSv1.3", content);
+        Assert.DoesNotContain("TLSv1 ", content);
+        Assert.DoesNotContain("TLSv1.1", content);
+    }
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "compose.yaml"))
+                && Directory.Exists(Path.Combine(dir.FullName, "infrastructure")))
+            {
+                return dir.FullName;
+            }
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException("Không tìm thấy thư mục gốc repository HomeMatch.");
     }
 
     private static UploadListingImageHandler CreateUploadHandler(Action onStorageUpload)

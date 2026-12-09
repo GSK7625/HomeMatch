@@ -286,4 +286,43 @@ public class LandlordDashboardServiceTests
         Assert.Empty(result.Deposits.Items);
         Assert.Empty(result.ViewingsToday);
     }
+
+    [Fact]
+    public async Task GetDashboardAsync_WhenCollectedEqualsReceivables_ShouldHaveZeroRemainingDebt_TC_DATA_01_C()
+    {
+        var (service, invoices, properties, _, _, _, _, _) = CreateSut();
+        properties.Rooms.Add(new DashboardRoomInfo(101, 1, "Tòa A", "P.101", "RENTED"));
+
+        invoices.Invoices.Add(CreateInvoice(
+            1, "INV-EQ", 2, 301, 101, 1, 11, 2026,
+            rent: 4_500_000, elec: 350_000, water: 150_000, service: 100_000,
+            paid: 5_100_000, dueDate: new DateOnly(2026, 11, 5), status: InvoiceStatus.Paid));
+
+        var result = await service.GetDashboardAsync(landlordId: 2, buildingId: "all", period: "11/2026");
+
+        Assert.Equal(5_100_000m, result.Financials.TotalReceivables);
+        Assert.Equal(5_100_000m, result.Financials.TotalCollected);
+        Assert.Equal(0m, result.Financials.RemainingDebt);
+        Assert.Equal(0m, result.DebtAging.TotalDebt);
+        Assert.Empty(result.DebtAging.Items);
+    }
+
+    [Fact]
+    public async Task GetDashboardAsync_WithPartiallyPaidInvoice_ShouldCalculateExactDebtDifference_TC_DATA_01_C()
+    {
+        var (service, invoices, properties, _, _, _, _, _) = CreateSut();
+        properties.Rooms.Add(new DashboardRoomInfo(101, 1, "Tòa A", "P.101", "RENTED"));
+
+        invoices.Invoices.Add(CreateInvoice(
+            1, "INV-PART", 2, 301, 101, 1, 11, 2026,
+            rent: 4_500_000, elec: 350_000, water: 150_000, service: 0,
+            paid: 1_234_567, dueDate: new DateOnly(2026, 11, 20), status: InvoiceStatus.Unpaid));
+
+        var result = await service.GetDashboardAsync(landlordId: 2, buildingId: "all", period: "11/2026");
+
+        Assert.Equal(5_000_000m, result.Financials.TotalReceivables);
+        Assert.Equal(1_234_567m, result.Financials.TotalCollected);
+        Assert.Equal(3_765_433m, result.Financials.RemainingDebt);
+        Assert.Equal(3_765_433m, result.DebtAging.TotalDebt);
+    }
 }

@@ -136,6 +136,7 @@ internal sealed class FakeUsersReader : IIdentityUserReader
 internal sealed class FakeContractStorage : IContractDocumentStorage
 {
     public List<string> UploadedKeys { get; } = [];
+    public TimeSpan? LastRequestedExpiry { get; private set; }
 
     public Task<string> UploadAsync(string objectKey, Stream content, string contentType, CancellationToken cancellationToken = default)
     {
@@ -143,8 +144,11 @@ internal sealed class FakeContractStorage : IContractDocumentStorage
         return Task.FromResult(objectKey);
     }
 
-    public Task<string> GetPresignedDownloadUrlAsync(string objectKey, TimeSpan expiry, CancellationToken cancellationToken = default) =>
-        Task.FromResult($"https://r2.test/{objectKey}?expires={(int)expiry.TotalSeconds}");
+    public Task<string> GetPresignedDownloadUrlAsync(string objectKey, TimeSpan expiry, CancellationToken cancellationToken = default)
+    {
+        LastRequestedExpiry = expiry;
+        return Task.FromResult($"https://r2.test/{objectKey}?expires={(int)expiry.TotalSeconds}");
+    }
 
     public Task<Stream?> OpenReadStreamAsync(string objectKey, CancellationToken cancellationToken = default) =>
         Task.FromResult<Stream?>(null);

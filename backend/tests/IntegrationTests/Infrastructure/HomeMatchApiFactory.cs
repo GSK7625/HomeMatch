@@ -18,7 +18,12 @@ public class HomeMatchApiFactory : WebApplicationFactory<Program>
     public const string TestAudience = "HomeMatchApp";
 
     public static string? PostgresConnectionString =>
-        Environment.GetEnvironmentVariable("TEST_CONNECTION_STRING");
+        FirstNonBlank(
+            Environment.GetEnvironmentVariable("TEST_CONNECTION_STRING"),
+            Environment.GetEnvironmentVariable("HOMEMATCH_TEST_POSTGRES"));
+
+    private static string? FirstNonBlank(params string?[] values) =>
+        values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -36,6 +41,11 @@ public class HomeMatchApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("R2:BucketName", "test-bucket");
         builder.UseSetting("R2:AccessKeyId", "test-key");
         builder.UseSetting("R2:SecretAccessKey", "test-secret");
+        builder.UseSetting("R2:PublicCustomDomain", "https://cdn.test.homematch.vn");
+        builder.UseSetting("VNPay:TmnCode", "TESTTMNCODE");
+        builder.UseSetting("VNPay:HashSecret", "HOMEMATCH_TEST_VNPAY_HASH_SECRET_KEY_32CHARS");
+        builder.UseSetting("VNPay:BaseUrl", "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html");
+        builder.UseSetting("VNPay:ReturnUrl", "http://localhost:3000/billing/payment-callback");
 
         builder.ConfigureTestServices(services =>
         {

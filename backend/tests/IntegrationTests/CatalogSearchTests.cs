@@ -32,7 +32,9 @@ public sealed class CatalogSearchTests
     public async Task NormalSearch_UsesTrackedWardNamesAndPreservesFiltersTotalsAndPaging()
     {
         // This connection is only used to create/drop a uniquely named disposable database.
-        var source = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("HOMEMATCH_TEST_POSTGRES"));
+        var source = new NpgsqlConnectionStringBuilder(
+            Environment.GetEnvironmentVariable("HOMEMATCH_TEST_POSTGRES")
+            ?? Environment.GetEnvironmentVariable("TEST_CONNECTION_STRING"));
         var databaseName = "homematch_bug_tests_" + Guid.NewGuid().ToString("N");
         await using var admin = new NpgsqlConnection(source.ConnectionString);
         await admin.OpenAsync();
@@ -143,7 +145,9 @@ public sealed class CatalogSearchTests
     [PostgresFact]
     public async Task SearchMapPins_SpatialFirstAndFallback_ScaleCleanlyOn1200Rooms()
     {
-        var source = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("HOMEMATCH_TEST_POSTGRES"));
+        var source = new NpgsqlConnectionStringBuilder(
+            Environment.GetEnvironmentVariable("HOMEMATCH_TEST_POSTGRES")
+            ?? Environment.GetEnvironmentVariable("TEST_CONNECTION_STRING"));
         var databaseName = "homematch_map_bench_" + Guid.NewGuid().ToString("N");
         await using var admin = new NpgsqlConnection(source.ConnectionString);
         await admin.OpenAsync();
@@ -433,7 +437,8 @@ public sealed class PostgresFactAttribute : FactAttribute
 {
     public PostgresFactAttribute()
     {
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HOMEMATCH_TEST_POSTGRES")))
-            Skip = "Set HOMEMATCH_TEST_POSTGRES to a local PostgreSQL/PostGIS test server connection with CREATE DATABASE permission.";
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HOMEMATCH_TEST_POSTGRES"))
+            && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TEST_CONNECTION_STRING")))
+            Skip = "Set HOMEMATCH_TEST_POSTGRES or TEST_CONNECTION_STRING to a local PostgreSQL/PostGIS test server connection with CREATE DATABASE permission.";
     }
 }

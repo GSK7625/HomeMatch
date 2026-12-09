@@ -25,6 +25,25 @@ public class SearchMapPinsHandlerTests
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(200)]
+    [InlineData(300)]
+    public async Task HandleAsync_WhenLimitWithinValidBoundary_ShouldCapPinsAtLimit_TC_PERF_02_C(int limit)
+    {
+        var candidates = CreateCandidates(350);
+        var repo = new StubListingRepository(candidates);
+        var rooms = new StubRoomListingReader();
+        var handler = new SearchMapPinsHandler(repo, rooms);
+
+        var result = await handler.HandleAsync(new SearchMapPinsQuery(Limit: limit));
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(limit, result.Value.Items.Count);
+        Assert.True(result.Value.Items.Count <= 300);
+        Assert.True(result.Value.Truncated);
+    }
+
+    [Theory]
     [InlineData(20.9, null, 105.7, 105.9)]
     [InlineData(21.1, 20.9, 105.7, 105.9)]
     [InlineData(20.9, 21.1, 105.9, 105.7)]

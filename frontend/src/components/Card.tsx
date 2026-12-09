@@ -3,34 +3,38 @@ import { cn } from "@/lib/utils";
 
 interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
   children: React.ReactNode;
+  interactive?: boolean;
+  padding?: "none" | "sm" | "md" | "lg";
 }
 
-export function Card({ className, children, ...props }: CardProps) {
+const paddingClasses: Record<NonNullable<CardProps["padding"]>, string> = {
+  none: "p-0",
+  sm: "p-4",
+  md: "p-5 sm:p-6",
+  lg: "p-6 sm:p-8",
+};
+
+/**
+ * Surface container card aligned with Warm Architectural Editorial elevation and stone borders.
+ */
+export function Card({
+  className,
+  children,
+  interactive = false,
+  padding = "md",
+  ...props
+}: CardProps) {
   return (
     <div
       className={cn(
-        "bg-white rounded-xl border border-slate-200/80 shadow-sm p-6 hover:shadow-md transition-shadow",
+        "bg-surface rounded-xl border border-stone-200 shadow-card transition-all duration-200",
+        interactive && "hover:shadow-card-hover hover:border-stone-300 cursor-pointer",
+        paddingClasses[padding],
         className
       )}
       {...props}
     >
       {children}
     </div>
-  );
-}
-
-export function CardHeader({ className, children, ...props }: CardProps) {
-  return (
-    <div className={cn("mb-4 flex items-center justify-between", className)} {...props}>
-      {children}
-    </div>
-  );
-}
-
-export function CardTitle({ className, children, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
-  return (
-    <h3 className={cn("text-lg font-semibold text-slate-900", className)} {...props}>
-      {children}
-    </h3>
   );
 }

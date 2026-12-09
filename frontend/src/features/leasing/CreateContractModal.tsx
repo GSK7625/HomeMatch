@@ -1,8 +1,11 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Modal } from "@/components/Modal";
+import { Button } from "@/components/Button";
+import { FormField, Input, Textarea } from "@/components/Input";
+import { Select } from "@/components/Select";
 import { useAuth } from "@/features/auth/AuthContext";
 import { useToast } from "@/components/Toast";
 import { leasingApi, LeasingTenantOption } from "@/lib/leasing-api";
@@ -16,7 +19,6 @@ import {
   FileText,
   FileUp,
   Info,
-  Loader2,
   ShieldCheck,
   Sparkles,
   User,
@@ -34,6 +36,9 @@ interface CreateContractModalProps {
   roomOptions: RoomOption[];
   onCreated: (contract: LeasingContractDto) => void;
 }
+
+const MAX_PDF_BYTES = 10 * 1024 * 1024;
+const isValidVnPhone = (phone: string) => /^0\d{9,10}$/.test(phone.replace(/\s+/g, ""));
 
 function getDefaultDates() {
   const today = new Date();
@@ -54,6 +59,9 @@ export function CreateContractModal({
   const { user } = useAuth();
   const { showToast } = useToast();
   const defaults = useMemo(() => getDefaultDates(), []);
+  const roomControlId = useId();
+  const tenantControlId = useId();
+  const pdfControlId = useId();
 
   const availableRooms = useMemo(
     () => roomOptions.filter((o) => o.room.status === "AVAILABLE"),
@@ -64,6 +72,7 @@ export function CreateContractModal({
   const [landlordCccd, setLandlordCccd] = useState<string>("");
   const [landlordBank, setLandlordBank] = useState<string>("");
   const [tenants, setTenants] = useState<LeasingTenantOption[]>([]);
+  const [loadingTenants, setLoadingTenants] = useState(false);
   const [tenantId, setTenantId] = useState<string>("");
   const [tenantName, setTenantName] = useState<string>("");
   const [tenantPhone, setTenantPhone] = useState<string>("");
@@ -79,34 +88,66 @@ export function CreateContractModal({
   const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  const clearFieldError = (key: string) =>
+    setFieldErrors((prev) => (prev[key] ? { ...prev, [key]: "" } : prev));
+
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!isOpen) return;
-    setErrorMsg(null);
-    const first = availableRooms[0] ?? roomOptions[0];
-    if (first && !roomId) {
-      setRoomId(String(first.room.id));
-      if (first.room.basePrice) {
-        setMonthlyRent(first.room.basePrice);
-        setDepositAmount(first.room.basePrice);
-      }
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      return;
     }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
 
-    leasingApi.getTenants().then((res) => {
-      if (res.isSuccess && res.data) {
-        setTenants(res.data);
-        if (res.data.length > 0 && !tenantId) {
-          const t = res.data[0];
-          setTenantId(String(t.id));
-          setTenantName(t.fullName.replace(/\s*\([^)]*\)\s*/g, "").trim());
-          setTenantPhone(t.phoneNumber || "");
+    setErrorMsg(null);
+    setFieldErrors({});
+    setPdfFile(null);
+    setRoomId("");
+    setLandlordCccd("");
+    setLandlordBank("");
+    setTenantId("");
+    setTenantName("");
+    setTenantPhone("");
+    setTenantCccd("");
+
+    let active = true;
+    setLoadingTenants(true);
+    leasingApi
+      .getTenants()
+      .then((res) => {
+        if (!active) return;
+        if (res.isSuccess && res.data) {
+          setTenants(res.data);
+        } else {
+          setTenants([]);
         }
-      }
-    });
-  }, [isOpen, availableRooms, roomOptions, roomId, tenantId]);
+      })
+      .finally(() => {
+        if (active) setLoadingTenants(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
 
   const handleTenantChange = (val: string) => {
     setTenantId(val);
+    setFieldErrors((prev) => ({
+      ...prev,
+      tenantId: "",
+      tenantName: "",
+      tenantPhone: "",
+    }));
+    if (!val) {
+      setTenantName("");
+      setTenantPhone("");
+      return;
+    }
     const found = tenants.find((t) => String(t.id) === val);
     if (found) {
       setTenantName(found.fullName.replace(/\s*\([^)]*\)\s*/g, "").trim());
@@ -125,10 +166,13 @@ export function CreateContractModal({
 
   const handleRoomChange = (val: string) => {
     setRoomId(val);
+    clearFieldError("roomId");
     const found = roomOptions.find((o) => String(o.room.id) === val);
     if (found?.room.basePrice) {
       setMonthlyRent(found.room.basePrice);
       setDepositAmount(found.room.basePrice);
+      clearFieldError("monthlyRent");
+      clearFieldError("depositAmount");
     }
   };
 
@@ -137,6 +181,12 @@ export function CreateContractModal({
     if (!file) return;
     if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
       showToast("Vui lòng chỉ tải lên file định dạng PDF (.pdf).", "error");
+      e.target.value = "";
+      return;
+    }
+    if (file.size > MAX_PDF_BYTES) {
+      showToast("Dung lượng file PDF tối đa là 10MB.", "error");
+      e.target.value = "";
       return;
     }
     setPdfFile(file);
@@ -148,26 +198,49 @@ export function CreateContractModal({
 
     const parsedRoomId = Number(roomId);
     const parsedTenantId = Number(tenantId);
+    const errors: Record<string, string> = {};
+
     if (!parsedRoomId || parsedRoomId <= 0) {
-      setErrorMsg("Vui lòng chọn hoặc nhập mã phòng hợp lệ.");
-      return;
+      errors.roomId = "Vui lòng chọn phòng cho thuê.";
+    } else if (selectedRoom && selectedRoom.room.status !== "AVAILABLE") {
+      errors.roomId = "Phòng đã chọn không còn trống.";
+    }
+    if (!/^\d{12}$/.test(landlordCccd.trim())) {
+      errors.landlordCccd = "Nhập đúng 12 chữ số CCCD.";
+    }
+    if (!landlordBank.trim()) {
+      errors.landlordBank = "Vui lòng nhập tài khoản nhận tiền.";
     }
     if (!parsedTenantId || parsedTenantId <= 0) {
-      setErrorMsg("Vui lòng nhập mã tài khoản người thuê (Tenant ID > 0).");
+      errors.tenantId = "Vui lòng chọn khách thuê.";
+    }
+    if (!tenantName.trim()) {
+      errors.tenantName = "Vui lòng nhập họ tên khách thuê.";
+    }
+    if (!tenantPhone.trim() || !isValidVnPhone(tenantPhone.trim())) {
+      errors.tenantPhone = "Nhập SĐT hợp lệ (10–11 số, bắt đầu bằng 0).";
+    }
+    if (!/^\d{12}$/.test(tenantCccd.trim())) {
+      errors.tenantCccd = "Nhập đúng 12 chữ số CCCD.";
+    }
+    if (!Number.isFinite(monthlyRent) || monthlyRent <= 0) {
+      errors.monthlyRent = "Giá thuê phải lớn hơn 0.";
+    }
+    if (!Number.isFinite(depositAmount) || depositAmount < 0) {
+      errors.depositAmount = "Tiền cọc không được âm.";
+    }
+    if (!Number.isFinite(billingDueDay) || billingDueDay < 1 || billingDueDay > 28) {
+      errors.billingDueDay = "Từ ngày 1 đến 28.";
+    }
+    if (!startDate || !endDate || startDate >= endDate) {
+      errors.endDate = "Ngày kết thúc phải sau ngày bắt đầu.";
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
       return;
     }
-    if (startDate >= endDate) {
-      setErrorMsg("Ngày kết thúc phải sau ngày bắt đầu thuê.");
-      return;
-    }
-    if (landlordCccd.trim() && !/^\d{12}$/.test(landlordCccd.trim())) {
-      setErrorMsg("Số CCCD của Chủ nhà phải gồm đúng 12 chữ số.");
-      return;
-    }
-    if (tenantCccd.trim() && !/^\d{12}$/.test(tenantCccd.trim())) {
-      setErrorMsg("Số CCCD của Khách thuê phải gồm đúng 12 chữ số.");
-      return;
-    }
+    setFieldErrors({});
 
     const snapshotJson = serializeContractSnapshot({
       roomName: selectedRoom ? `Phòng ${selectedRoom.room.roomNumber}` : undefined,
@@ -236,101 +309,138 @@ export function CreateContractModal({
       description="Tự động điền vào bản thảo pháp lý A4 · Hỗ trợ lưu nháp hoặc đính kèm PDF gửi ký OTP ngay"
       maxWidth="2xl"
     >
-      <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-5 gap-6">
+      <form onSubmit={handleSubmit} noValidate className="grid grid-cols-1 lg:grid-cols-5 gap-6">
         {/* Left: Form Inputs */}
         <div className="lg:col-span-3 space-y-4">
           {errorMsg && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-start gap-2">
-              <Info className="w-4 h-4 shrink-0 mt-0.5" />
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm font-medium flex items-start gap-2"
+            >
+              <Info className="w-4 h-4 shrink-0 mt-0.5 text-rose-700" aria-hidden="true" />
               <span>{errorMsg}</span>
             </div>
           )}
 
           {/* Room Selector */}
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wide flex items-center gap-1.5">
-                <Building2 className="w-3.5 h-3.5 text-blue-600" />
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label
+                htmlFor={roomControlId}
+                className="text-[13px] font-semibold text-ink-secondary flex items-center gap-1.5"
+              >
+                <Building2 className="w-4 h-4 text-primary-700" aria-hidden="true" />
                 <span>Phòng cho thuê</span>
+                <span className="text-rose-700" aria-hidden="true">*</span>
               </label>
-              <Link href="/landlord/properties" className="text-[11px] font-semibold text-blue-600 hover:underline">
+              <Link href="/landlord/properties" className="text-xs font-semibold text-primary-700 hover:underline">
                 + Quản lý phòng
               </Link>
             </div>
 
             {roomOptions.length > 0 ? (
-              <select
-                value={roomId}
-                onChange={(e) => handleRoomChange(e.target.value)}
-                required
-                className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 bg-white font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-              >
-                <option value="">-- Chọn phòng cho thuê --</option>
-                {roomOptions.map(({ room, property }) => (
-                  <option key={room.id} value={room.id}>
-                    [{room.status === "AVAILABLE" ? "Trống" : room.status}] {property.name} · Phòng {room.roomNumber} (#
-                    {room.id})
-                    {room.basePrice ? ` — ${formatVnd(room.basePrice)}` : ""}
-                  </option>
-                ))}
-              </select>
+              <>
+                <Select
+                  id={roomControlId}
+                  value={roomId}
+                  onChange={(e) => handleRoomChange(e.target.value)}
+                  error={fieldErrors.roomId || undefined}
+                  required
+                >
+                  <option value="">-- Chọn phòng cho thuê --</option>
+                  {roomOptions.map(({ room, property }) => {
+                    const statusLabel =
+                      room.status === "AVAILABLE"
+                        ? "Trống"
+                        : room.status === "RENTED"
+                        ? "Đã thuê"
+                        : room.status === "MAINTENANCE"
+                        ? "Bảo trì"
+                        : room.status;
+                    return (
+                      <option
+                        key={room.id}
+                        value={room.id}
+                        disabled={room.status !== "AVAILABLE"}
+                      >
+                        [{statusLabel}] {property.name} · Phòng {room.roomNumber} (#{room.id})
+                        {room.basePrice ? ` — ${formatVnd(room.basePrice)}` : ""}
+                      </option>
+                    );
+                  })}
+                </Select>
+                {availableRooms.length === 0 && (
+                  <p className="text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                    Tất cả phòng hiện đã được thuê hoặc đang bảo trì. Vui lòng trả phòng hoặc tạo phòng mới trước khi lập hợp đồng.
+                  </p>
+                )}
+              </>
             ) : (
-              <input
+              <Input
+                id={roomControlId}
                 type="number"
                 min={1}
                 required
                 placeholder="Nhập mã phòng (Room ID)..."
                 value={roomId}
-                onChange={(e) => setRoomId(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                error={fieldErrors.roomId || undefined}
+                onChange={(e) => {
+                  setRoomId(e.target.value);
+                  clearFieldError("roomId");
+                }}
               />
             )}
           </div>
 
           {/* Landlord (Bên A) Legal Info */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200/80">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-1">
-                CCCD Chủ nhà (Bên A · 12 số)
-              </label>
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={12}
-                value={landlordCccd}
-                onChange={(e) => setLandlordCccd(e.target.value.replace(/\D/g, "").slice(0, 12))}
-                placeholder="001085019822"
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white font-mono"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-1">
-                Tài khoản nhận tiền thuê
-              </label>
-              <input
-                type="text"
-                value={landlordBank}
-                onChange={(e) => setLandlordBank(e.target.value)}
-                placeholder="190366889999 - Techcombank"
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white"
-              />
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start p-3.5 rounded-xl bg-subtle border border-stone-200">
+            <Input
+              label="CCCD Chủ nhà (12 số)"
+              type="text"
+              inputMode="numeric"
+              maxLength={12}
+              required
+              value={landlordCccd}
+              error={fieldErrors.landlordCccd || undefined}
+              onChange={(e) => {
+                setLandlordCccd(e.target.value.replace(/\D/g, "").slice(0, 12));
+                clearFieldError("landlordCccd");
+              }}
+              placeholder="001085019822"
+              className="font-mono tabular-nums"
+            />
+            <Input
+              label="Tài khoản nhận tiền"
+              type="text"
+              required
+              value={landlordBank}
+              error={fieldErrors.landlordBank || undefined}
+              onChange={(e) => {
+                setLandlordBank(e.target.value);
+                clearFieldError("landlordBank");
+              }}
+              placeholder="190366889999 - Techcombank"
+            />
           </div>
 
           {/* Tenant Selector */}
-          <div>
-            <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-1.5">
-              <span className="inline-flex items-center gap-1.5">
-                <User className="w-3.5 h-3.5 text-blue-600" />
-                Chọn khách thuê (Chỉ tài khoản Người thuê)
-              </span>
-            </label>
-            {tenants.length > 0 ? (
-              <select
+          <FormField
+            label="Chọn khách thuê (Đã liên hệ / đặt lịch / từng thuê)"
+            htmlFor={tenantControlId}
+            error={fieldErrors.tenantId || undefined}
+            required
+          >
+            {loadingTenants ? (
+              <div className="h-11 sm:h-10 px-3.5 rounded-lg border border-stone-200 bg-subtle flex items-center text-xs sm:text-sm text-ink-muted">
+                Đang tải danh sách khách thuê đã tương tác...
+              </div>
+            ) : tenants.length > 0 ? (
+              <Select
+                id={tenantControlId}
+                leftIcon={<User className="w-4 h-4" aria-hidden="true" />}
                 value={tenantId}
                 onChange={(e) => handleTenantChange(e.target.value)}
                 required
-                className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 bg-white font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
               >
                 <option value="">-- Chọn tài khoản khách thuê --</option>
                 {tenants.map((t) => (
@@ -339,193 +449,189 @@ export function CreateContractModal({
                     {t.phoneNumber ? ` (${t.phoneNumber})` : ""}
                   </option>
                 ))}
-              </select>
+              </Select>
             ) : (
-              <input
-                type="number"
-                min={1}
-                required
-                value={tenantId}
-                onChange={(e) => setTenantId(e.target.value)}
-                placeholder="Nhập mã tài khoản Người thuê (Tenant ID)..."
-                className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200"
-              />
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800 leading-relaxed">
+                Chưa có khách thuê nào từng nhắn tin, đặt lịch xem phòng hoặc ký hợp đồng với bạn. Khi có khách liên hệ hoặc đặt lịch xem phòng, họ sẽ tự động xuất hiện tại đây.
+              </div>
             )}
-          </div>
+          </FormField>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-1.5">
-                Họ tên khách thuê
-              </label>
-              <input
-                type="text"
-                value={tenantName}
-                onChange={(e) => setTenantName(e.target.value)}
-                placeholder="Nguyễn Văn An"
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-1.5">
-                SĐT khách thuê
-              </label>
-              <input
-                type="tel"
-                value={tenantPhone}
-                onChange={(e) => setTenantPhone(e.target.value)}
-                placeholder="0912 345 678"
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-1.5">
-                CCCD khách thuê (12 số)
-              </label>
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={12}
-                value={tenantCccd}
-                onChange={(e) => setTenantCccd(e.target.value.replace(/\D/g, "").slice(0, 12))}
-                placeholder="036201000182"
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 font-mono"
-              />
-            </div>
+          <Input
+            label="Họ tên khách thuê"
+            type="text"
+            required
+            value={tenantName}
+            error={fieldErrors.tenantName || undefined}
+            onChange={(e) => {
+              setTenantName(e.target.value);
+              clearFieldError("tenantName");
+            }}
+            placeholder="Nguyễn Văn An"
+          />
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+            <Input
+              label="SĐT khách thuê"
+              type="tel"
+              required
+              value={tenantPhone}
+              error={fieldErrors.tenantPhone || undefined}
+              onChange={(e) => {
+                setTenantPhone(e.target.value.replace(/[^\d\s]/g, ""));
+                clearFieldError("tenantPhone");
+              }}
+              placeholder="0912 345 678"
+              className="tabular-nums"
+            />
+            <Input
+              label="CCCD khách thuê (12 số)"
+              type="text"
+              inputMode="numeric"
+              maxLength={12}
+              required
+              value={tenantCccd}
+              error={fieldErrors.tenantCccd || undefined}
+              onChange={(e) => {
+                setTenantCccd(e.target.value.replace(/\D/g, "").slice(0, 12));
+                clearFieldError("tenantCccd");
+              }}
+              placeholder="036201000182"
+              className="font-mono tabular-nums"
+            />
           </div>
 
           {/* Rent, Deposit, Billing Day */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-1.5">
-                Giá thuê / tháng
-              </label>
-              <input
-                type="number"
-                min={100000}
-                step={100000}
-                required
-                value={monthlyRent}
-                onChange={(e) => setMonthlyRent(Number(e.target.value))}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 font-semibold"
-              />
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-start">
+            <Input
+              label="Giá thuê / tháng"
+              type="number"
+              min={100000}
+              step={100000}
+              required
+              value={monthlyRent}
+              error={fieldErrors.monthlyRent || undefined}
+              onChange={(e) => {
+                setMonthlyRent(Number(e.target.value));
+                clearFieldError("monthlyRent");
+              }}
+              className="font-semibold tabular-nums"
+            />
 
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-1.5">
-                Tiền đặt cọc
-              </label>
-              <input
-                type="number"
-                min={0}
-                step={100000}
-                required
-                value={depositAmount}
-                onChange={(e) => setDepositAmount(Number(e.target.value))}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 font-semibold"
-              />
-            </div>
+            <Input
+              label="Tiền đặt cọc"
+              type="number"
+              min={0}
+              step={100000}
+              required
+              value={depositAmount}
+              error={fieldErrors.depositAmount || undefined}
+              onChange={(e) => {
+                setDepositAmount(Number(e.target.value));
+                clearFieldError("depositAmount");
+              }}
+              className="font-semibold tabular-nums"
+            />
 
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-1.5">
-                Ngày đóng tiền
-              </label>
-              <select
-                value={billingDueDay}
-                onChange={(e) => setBillingDueDay(Number(e.target.value))}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white"
-              >
-                {[1, 5, 10, 15, 20, 25, 28].map((day) => (
-                  <option key={day} value={day}>
-                    Ngày {day}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <Select
+              label="Ngày đóng tiền"
+              value={billingDueDay}
+              error={fieldErrors.billingDueDay || undefined}
+              onChange={(e) => {
+                setBillingDueDay(Number(e.target.value));
+                clearFieldError("billingDueDay");
+              }}
+            >
+              {[1, 5, 10, 15, 20, 25, 28].map((day) => (
+                <option key={day} value={day}>
+                  Ngày {day}
+                </option>
+              ))}
+            </Select>
           </div>
 
           {/* Dates */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-1.5">
-                Ngày bắt đầu thuê
-              </label>
-              <input
-                type="date"
-                required
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-1.5">
-                Ngày kết thúc hợp đồng
-              </label>
-              <input
-                type="date"
-                required
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-                className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200"
-              />
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+            <Input
+              label="Ngày bắt đầu thuê"
+              type="date"
+              required
+              value={startDate}
+              onChange={(e) => {
+                setStartDate(e.target.value);
+                clearFieldError("endDate");
+              }}
+            />
+            <Input
+              label="Ngày kết thúc hợp đồng"
+              type="date"
+              required
+              value={endDate}
+              error={fieldErrors.endDate || undefined}
+              onChange={(e) => {
+                setEndDate(e.target.value);
+                clearFieldError("endDate");
+              }}
+            />
           </div>
 
           {/* PDF Upload */}
-          <div>
-            <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-1.5">
-              File PDF đính kèm (tùy chọn)
-            </label>
+          <FormField label="File PDF đính kèm (tùy chọn)" htmlFor={pdfControlId}>
             {pdfFile ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-blue-50 border border-blue-200 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-primary-50 border border-primary-200 text-xs">
                 <div className="flex items-center gap-2 min-w-0">
-                  <FileText className="w-4 h-4 text-blue-600 shrink-0" />
-                  <span className="font-semibold text-blue-900 truncate">{pdfFile.name}</span>
+                  <FileText className="w-4 h-4 text-primary-700 shrink-0" aria-hidden="true" />
+                  <span className="font-semibold text-primary-900 truncate">{pdfFile.name}</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setPdfFile(null)}
-                  className="p-1 text-blue-600 hover:bg-blue-100 rounded-lg"
+                  aria-label="Xóa file PDF đã chọn"
+                  title="Xóa file PDF"
+                  className="p-1.5 text-primary-700 hover:bg-primary-100 rounded-lg cursor-pointer"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
             ) : (
-              <label className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 border-dashed border-slate-200 hover:border-blue-400 hover:bg-blue-50/40 cursor-pointer transition-colors text-xs text-slate-600 font-semibold">
-                <FileUp className="w-4 h-4 text-blue-500" />
+              <label
+                htmlFor={pdfControlId}
+                className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 border-dashed border-stone-300 hover:border-primary-500 hover:bg-primary-50/40 cursor-pointer transition-colors text-xs text-ink-secondary font-semibold"
+              >
+                <FileUp className="w-4 h-4 text-primary-700" aria-hidden="true" />
                 <span>Tải lên bản PDF gốc (tự sinh mã SHA-256)</span>
-                <input type="file" accept=".pdf,application/pdf" onChange={handleFileChange} className="hidden" />
+                <input
+                  id={pdfControlId}
+                  type="file"
+                  accept=".pdf,application/pdf"
+                  onChange={handleFileChange}
+                  className="sr-only"
+                />
               </label>
             )}
-          </div>
+          </FormField>
 
           {/* Terms */}
-          <div>
-            <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-1.5">
-              Điều khoản bổ sung
-            </label>
-            <textarea
-              rows={2}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200"
-            />
-          </div>
+          <Textarea
+            label="Điều khoản bổ sung"
+            rows={2}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+          />
         </div>
 
         {/* Right: Live Summary Preview */}
-        <div className="lg:col-span-2 flex flex-col justify-between bg-slate-50 rounded-2xl border border-slate-200/80 p-4 space-y-4">
+        <div className="lg:col-span-2 flex flex-col justify-between bg-subtle rounded-xl border border-stone-200 p-4 space-y-4">
           <div className="space-y-4">
-            <div className="flex items-center gap-2 text-slate-900 font-bold text-xs">
-              <Sparkles className="w-4 h-4 text-blue-600" />
+            <div className="flex items-center gap-2 text-ink-primary font-heading font-bold text-sm">
+              <Sparkles className="w-4 h-4 text-primary-700" aria-hidden="true" />
               <span>Tóm tắt hợp đồng điện tử</span>
             </div>
 
-            <div className="bg-white rounded-xl border border-slate-200/70 p-3.5 space-y-2.5 text-xs">
+            <div className="bg-surface rounded-xl border border-stone-200 p-3.5 space-y-2.5 text-xs">
               <div className="flex justify-between gap-2">
-                <span className="text-slate-500">Phòng</span>
-                <span className="font-bold text-slate-900 text-right">
+                <span className="text-ink-muted">Phòng</span>
+                <span className="font-semibold text-ink-primary text-right">
                   {selectedRoom
                     ? `${selectedRoom.property.name} · P.${selectedRoom.room.roomNumber}`
                     : roomId
@@ -534,69 +640,77 @@ export function CreateContractModal({
                 </span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-slate-500">Khách thuê</span>
-                <span className="font-semibold text-slate-800">
+                <span className="text-ink-muted">Khách thuê</span>
+                <span className="font-semibold text-ink-primary">
                   {tenantName.trim() || `Tenant #${tenantId || "—"}`}
                 </span>
               </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-500">Thời hạn</span>
-                <span className="font-semibold text-slate-800 flex items-center gap-1">
-                  <Calendar className="w-3 h-3 text-slate-400" />
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-ink-muted">Thời hạn</span>
+                <span className="font-semibold text-ink-primary flex items-center gap-1 tabular-nums whitespace-nowrap shrink-0">
+                  <Calendar className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
                   {leaseMonths > 0 ? `~${leaseMonths} tháng` : "Không hợp lệ"}
                 </span>
               </div>
-              <div className="border-t border-slate-100 pt-2.5 flex justify-between gap-2">
-                <span className="text-slate-500">Tiền thuê / tháng</span>
-                <span className="font-black text-blue-600">{formatVnd(monthlyRent)}</span>
+              <div className="border-t border-stone-200 pt-2.5 flex justify-between items-center gap-2">
+                <span className="text-ink-muted">Tiền thuê / tháng</span>
+                <span className="font-bold text-primary-700 text-sm tabular-nums whitespace-nowrap shrink-0">
+                  {formatVnd(monthlyRent)}
+                </span>
               </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-500">Tiền đặt cọc</span>
-                <span className="font-bold text-slate-900">{formatVnd(depositAmount)}</span>
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-ink-muted">Tiền đặt cọc</span>
+                <span className="font-semibold text-ink-primary tabular-nums whitespace-nowrap shrink-0">
+                  {formatVnd(depositAmount)}
+                </span>
               </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-500">Hạn đóng hàng tháng</span>
-                <span className="font-semibold text-slate-800">Ngày {billingDueDay}</span>
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-ink-muted">Hạn đóng hàng tháng</span>
+                <span className="font-semibold text-ink-primary tabular-nums whitespace-nowrap shrink-0">
+                  Ngày {billingDueDay}
+                </span>
               </div>
             </div>
 
-            <div className="p-3 rounded-xl bg-white border border-slate-200/70 space-y-1.5">
-              <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-800">
-                <ShieldCheck className="w-4 h-4 text-emerald-600" />
+            <div className="p-3.5 rounded-xl bg-surface border border-stone-200 space-y-1.5">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-ink-primary">
+                <ShieldCheck className="w-4 h-4 text-emerald-700" aria-hidden="true" />
                 <span>Sau khi tạo hợp đồng</span>
               </div>
               {pdfFile ? (
-                <p className="text-[11px] text-emerald-700 leading-relaxed flex items-start gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <p className="text-xs text-emerald-800 leading-relaxed flex items-start gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-700" aria-hidden="true" />
                   <span>
                     Mở ngay <strong>Phòng Ký Hợp Đồng Điện Tử A4</strong> ở trạng thái <strong>Chờ ký OTP</strong>.
                   </span>
                 </p>
               ) : (
-                <p className="text-[11px] text-slate-500 leading-relaxed">
-                  Lưu ở trạng thái <strong>Bản nháp (DRAFT)</strong> và mở thẳng bản thảo pháp lý A4 để soát & gửi ký.
+                <p className="text-xs text-ink-muted leading-relaxed">
+                  Lưu ở trạng thái <strong>Bản nháp (DRAFT)</strong> và mở thẳng bản thảo pháp lý A4 để soát &amp; gửi ký.
                 </p>
               )}
             </div>
           </div>
 
-          <div className="flex gap-2.5 pt-2 border-t border-slate-200/70">
-            <button
-              type="button"
+          <div className="flex gap-2.5 pt-3 border-t border-stone-200">
+            <Button
+              variant="outline"
+              size="md"
               onClick={onClose}
               disabled={submitting}
-              className="flex-1 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-100"
+              className="flex-1"
             >
               Hủy
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
-              disabled={submitting}
-              className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-bold shadow-md shadow-blue-500/20 flex items-center justify-center gap-1.5"
+              variant="primary"
+              size="md"
+              loading={submitting}
+              className="flex-1"
             >
-              {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>{pdfFile ? "Tạo & Ký OTP" : "Tạo & Xem HĐ"}</span>
-            </button>
+              {pdfFile ? "Tạo & Ký OTP" : "Tạo & Xem HĐ"}
+            </Button>
           </div>
         </div>
       </form>

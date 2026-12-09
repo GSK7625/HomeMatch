@@ -314,7 +314,25 @@ export function resolveNotificationTarget(
 
   if (normalizedRole === "landlord") return "/landlord/dashboard";
   if (normalizedRole === "admin") return "/admin/dashboard";
-  return "/notifications";
+  return "/tenant/notifications";
+}
+
+export function formatFriendlyNetworkError(
+  raw?: string | null,
+  fallback = "Không thể tải dữ liệu từ máy chủ. Vui lòng thử lại.",
+  networkMessage = "Không thể kết nối đến máy chủ. Vui lòng kiểm tra kết nối mạng hoặc thử lại sau."
+): string {
+  if (!raw) return fallback;
+  const lower = raw.toLowerCase();
+  if (
+    lower.includes("failed to fetch") ||
+    lower.includes("network") ||
+    lower.includes("load failed") ||
+    lower.includes("fetch")
+  ) {
+    return networkMessage;
+  }
+  return raw;
 }
 
 export function normalizeLocationName(value?: string | null): string {
@@ -324,65 +342,4 @@ export function normalizeLocationName(value?: string | null): string {
     .toLowerCase()
     .replace(/^(thành phố|tp\.|tp|tỉnh|quận|huyện|thị xã|phường|xã|thị trấn)\s+/i, "")
     .trim();
-}
-
-export function matchesLocationFilter(
-  candidate?: string | null,
-  filterValue?: string | null
-): boolean {
-  if (!filterValue || filterValue === "Tất cả") return true;
-  if (!candidate) return false;
-  const normCandidate = normalizeLocationName(candidate);
-  const normFilter = normalizeLocationName(filterValue);
-  if (!normFilter) return true;
-  return (
-    normCandidate === normFilter ||
-    normCandidate.includes(normFilter) ||
-    normFilter.includes(normCandidate)
-  );
-}
-
-const TOAST_NOTIFICATION_PREFIXES = [
-  "VIEWING_",
-  "CONTRACT_",
-  "LISTING_APPROVED",
-  "LISTING_REJECTED",
-  "LISTING_HIDDEN",
-  "MESSAGE",
-];
-
-/**
- * Phân tầng hiển thị thông báo:
- * - Chỉ bật Toast nổi cho các sự kiện cần chú ý ngay và không trùng với trang đang mở.
- * - Các thông báo hệ thống nhẹ khác chỉ cập nhật âm thầm trên chuông.
- */
-export function shouldShowNotificationToast(
-  notification: { type?: string | null },
-  currentPath: string
-): boolean {
-  if (
-    currentPath === "/notifications" ||
-    currentPath === "/tenant/notifications"
-  ) {
-    return false;
-  }
-
-  const typeUpper = (notification.type || "").toUpperCase();
-  if (!TOAST_NOTIFICATION_PREFIXES.some((prefix) => typeUpper.startsWith(prefix))) {
-    return false;
-  }
-
-  if (typeUpper.includes("MESSAGE") && currentPath.startsWith("/messages")) {
-    return false;
-  }
-
-  if (
-    typeUpper.includes("VIEWING") &&
-    (currentPath.startsWith("/tenant/viewings") ||
-      currentPath.startsWith("/landlord/viewings"))
-  ) {
-    return false;
-  }
-
-  return true;
 }

@@ -1,0 +1,1538 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="warm">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HomeMatch — Design System Preview (3 Phương án)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Lexend:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Source+Sans+3:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <style>
+    /* =====================================================================
+       DESIGN SYSTEM TOKENS — 3 OPTIONS
+       ===================================================================== */
+    :root,
+    html[data-theme="warm"] {
+      --font-heading: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+      --font-body: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+      --color-primary: #0f766e;
+      --color-primary-hover: #115e59;
+      --color-primary-soft: #f0fdfa;
+      --color-secondary: #14b8a6;
+      --color-cta: #c2410c;
+      --color-cta-hover: #9a3412;
+      --color-cta-soft: #fff7ed;
+
+      --color-bg-canvas: #faf9f6;
+      --color-bg-surface: #ffffff;
+      --color-bg-subtle: #f4f2ee;
+      --color-bg-dark: #1c1917;
+
+      --color-border: #e7e5e4;
+      --color-border-strong: #d6d3d1;
+
+      --color-text-primary: #1c1917;
+      --color-text-secondary: #44403c;
+      --color-text-muted: #57534e;
+
+      --radius-control: 8px;
+      --radius-card: 12px;
+      --radius-modal: 16px;
+      --radius-pill: 9999px;
+
+      --shadow-card: 0 1px 2px rgba(28, 25, 23, 0.05), 0 1px 3px rgba(28, 25, 23, 0.04);
+      --shadow-card-hover: 0 10px 24px -8px rgba(28, 25, 23, 0.12), 0 2px 6px -2px rgba(28, 25, 23, 0.05);
+      --shadow-modal: 0 20px 45px -12px rgba(28, 25, 23, 0.22);
+
+      --hero-bg: linear-gradient(135deg, #f0fdfa 0%, #faf9f6 55%, #fff7ed 100%);
+    }
+
+    html[data-theme="swiss"] {
+      --font-heading: "Inter", system-ui, -apple-system, sans-serif;
+      --font-body: "Inter", system-ui, -apple-system, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+      --color-primary: #0369a1;
+      --color-primary-hover: #075985;
+      --color-primary-soft: #f0f9ff;
+      --color-secondary: #059669;
+      --color-cta: #0369a1;
+      --color-cta-hover: #075985;
+      --color-cta-soft: #e0f2fe;
+
+      --color-bg-canvas: #f8fafc;
+      --color-bg-surface: #ffffff;
+      --color-bg-subtle: #f1f5f9;
+      --color-bg-dark: #0f172a;
+
+      --color-border: #e2e8f0;
+      --color-border-strong: #cbd5e1;
+
+      --color-text-primary: #0f172a;
+      --color-text-secondary: #334155;
+      --color-text-muted: #475569;
+
+      --radius-control: 6px;
+      --radius-card: 10px;
+      --radius-modal: 12px;
+      --radius-pill: 6px;
+
+      --shadow-card: none;
+      --shadow-card-hover: 0 4px 14px -4px rgba(15, 23, 42, 0.08);
+      --shadow-modal: 0 20px 40px -12px rgba(15, 23, 42, 0.2);
+
+      --hero-bg: linear-gradient(180deg, #f0f9ff 0%, #f8fafc 100%);
+    }
+
+    html[data-theme="nordic"] {
+      --font-heading: "Lexend", system-ui, -apple-system, sans-serif;
+      --font-body: "Source Sans 3", system-ui, -apple-system, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+      --color-primary: #1e3a5f;
+      --color-primary-hover: #162c49;
+      --color-primary-soft: #eef4fa;
+      --color-secondary: #0d9488;
+      --color-cta: #0d9488;
+      --color-cta-hover: #0f766e;
+      --color-cta-soft: #f0fdfa;
+
+      --color-bg-canvas: #f5f7f8;
+      --color-bg-surface: #ffffff;
+      --color-bg-subtle: #eceff2;
+      --color-bg-dark: #141d29;
+
+      --color-border: #e5e7eb;
+      --color-border-strong: #d1d5db;
+
+      --color-text-primary: #111827;
+      --color-text-secondary: #374151;
+      --color-text-muted: #4b5563;
+
+      --radius-control: 10px;
+      --radius-card: 14px;
+      --radius-modal: 20px;
+      --radius-pill: 9999px;
+
+      --shadow-card: 0 2px 6px rgba(17, 24, 39, 0.04), 0 1px 2px rgba(17, 24, 39, 0.04);
+      --shadow-card-hover: 0 12px 28px -8px rgba(17, 24, 39, 0.12), 0 4px 10px -4px rgba(17, 24, 39, 0.05);
+      --shadow-modal: 0 24px 50px -12px rgba(17, 24, 39, 0.24);
+
+      --hero-bg: linear-gradient(135deg, #eef4fa 0%, #f5f7f8 50%, #f0fdfa 100%);
+    }
+
+    /* Semantic colors (WCAG AA+ across all 3 options) */
+    :root {
+      --status-success-bg: #ecfdf5;
+      --status-success-border: #a7f3d0;
+      --status-success-text: #047857;
+
+      --status-warning-bg: #fffbeb;
+      --status-warning-border: #fde68a;
+      --status-warning-text: #b45309;
+
+      --status-danger-bg: #fff1f2;
+      --status-danger-border: #fecdd3;
+      --status-danger-text: #be123c;
+
+      --status-info-bg: #eff6ff;
+      --status-info-border: #bfdbfe;
+      --status-info-text: #1d4ed8;
+
+      --status-neutral-bg: #f4f4f5;
+      --status-neutral-border: #e4e4e7;
+      --status-neutral-text: #3f3f46;
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: var(--font-body);
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--color-text-primary);
+      background-color: var(--color-bg-canvas);
+      -webkit-font-smoothing: antialiased;
+      transition: background-color 200ms ease, color 200ms ease;
+    }
+
+    h1, h2, h3, h4 {
+      font-family: var(--font-heading);
+      margin: 0;
+      letter-spacing: -0.02em;
+      color: var(--color-text-primary);
+    }
+
+    .tabular {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .container {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    @media (max-width: 640px) {
+      .container {
+        padding: 0 16px;
+      }
+    }
+
+    /* =====================================================================
+       TOP THEME SWITCHER BAR
+       ===================================================================== */
+    .switcher-bar {
+      position: sticky;
+      top: 0;
+      z-index: 60;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--color-border);
+      padding: 12px 0;
+    }
+
+    .switcher-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .switcher-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-mark {
+      width: 36px;
+      height: 36px;
+      border-radius: var(--radius-control);
+      background: var(--color-primary);
+      color: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .switcher-title {
+      font-family: var(--font-heading);
+      font-weight: 700;
+      font-size: 16px;
+      line-height: 1.2;
+    }
+
+    .switcher-sub {
+      font-size: 12px;
+      color: var(--color-text-muted);
+    }
+
+    .theme-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .theme-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 40px;
+      padding: 8px 14px;
+      border-radius: var(--radius-control);
+      border: 1px solid var(--color-border);
+      background: var(--color-bg-surface);
+      color: var(--color-text-secondary);
+      font-family: var(--font-body);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 180ms ease;
+    }
+
+    .theme-tab:hover {
+      border-color: var(--color-border-strong);
+      background: var(--color-bg-subtle);
+    }
+
+    .theme-tab:focus-visible {
+      outline: 2px solid var(--color-primary);
+      outline-offset: 2px;
+    }
+
+    .theme-tab[aria-pressed="true"] {
+      background: var(--color-primary);
+      color: #ffffff;
+      border-color: var(--color-primary);
+    }
+
+    .swatch-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 9999px;
+      border: 1px solid rgba(255, 255, 255, 0.7);
+      flex-shrink: 0;
+    }
+
+    /* =====================================================================
+       SECTIONS & CARDS
+       ===================================================================== */
+    .main-wrap {
+      padding: 32px 0 64px;
+      display: flex;
+      flex-direction: column;
+      gap: 48px;
+    }
+
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .section-eyebrow {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--color-primary);
+      margin-bottom: 4px;
+    }
+
+    .section-title {
+      font-size: 22px;
+      font-weight: 700;
+    }
+
+    .section-desc {
+      font-size: 14px;
+      color: var(--color-text-muted);
+      margin-top: 4px;
+    }
+
+    .panel {
+      background: var(--color-bg-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-card);
+      box-shadow: var(--shadow-card);
+      padding: 24px;
+    }
+
+    /* =====================================================================
+       1. COLOR PALETTE SWATCHES
+       ===================================================================== */
+    .swatch-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 16px;
+    }
+
+    .swatch-card {
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-card);
+      overflow: hidden;
+      background: var(--color-bg-surface);
+    }
+
+    .swatch-color {
+      height: 76px;
+      display: flex;
+      align-items: flex-end;
+      padding: 10px 12px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .swatch-meta {
+      padding: 12px;
+    }
+
+    .swatch-name {
+      font-weight: 700;
+      font-size: 13px;
+      color: var(--color-text-primary);
+    }
+
+    .swatch-token {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--color-text-muted);
+      margin-top: 2px;
+    }
+
+    .badge-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 20px;
+      padding-top: 20px;
+      border-top: 1px solid var(--color-border);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid transparent;
+    }
+
+    .badge-success { background: var(--status-success-bg); border-color: var(--status-success-border); color: var(--status-success-text); }
+    .badge-warning { background: var(--status-warning-bg); border-color: var(--status-warning-border); color: var(--status-warning-text); }
+    .badge-danger { background: var(--status-danger-bg); border-color: var(--status-danger-border); color: var(--status-danger-text); }
+    .badge-info { background: var(--status-info-bg); border-color: var(--status-info-border); color: var(--status-info-text); }
+    .badge-neutral { background: var(--status-neutral-bg); border-color: var(--status-neutral-border); color: var(--status-neutral-text); }
+
+    /* =====================================================================
+       2. TYPOGRAPHY SCALE
+       ===================================================================== */
+    .type-row {
+      display: grid;
+      grid-template-columns: 180px 1fr;
+      gap: 16px;
+      align-items: baseline;
+      padding: 14px 0;
+      border-bottom: 1px solid var(--color-border);
+    }
+
+    .type-row:last-child {
+      border-bottom: none;
+    }
+
+    .type-meta {
+      font-size: 12px;
+      color: var(--color-text-muted);
+      font-family: var(--font-mono);
+    }
+
+    @media (max-width: 720px) {
+      .type-row {
+        grid-template-columns: 1fr;
+        gap: 6px;
+      }
+    }
+
+    /* =====================================================================
+       3. CORE COMPONENTS (BUTTONS, INPUTS, FIXED SELECT)
+       ===================================================================== */
+    .comp-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px;
+    }
+
+    @media (max-width: 900px) {
+      .comp-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      height: 44px;
+      padding: 0 18px;
+      border-radius: var(--radius-control);
+      font-family: var(--font-body);
+      font-size: 14px;
+      font-weight: 600;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease, box-shadow 180ms ease;
+    }
+
+    .btn:focus-visible {
+      outline: 2px solid var(--color-primary);
+      outline-offset: 2px;
+    }
+
+    .btn-primary {
+      background: var(--color-primary);
+      color: #ffffff;
+    }
+    .btn-primary:hover { background: var(--color-primary-hover); }
+
+    .btn-cta {
+      background: var(--color-cta);
+      color: #ffffff;
+    }
+    .btn-cta:hover { background: var(--color-cta-hover); }
+
+    .btn-secondary {
+      background: var(--color-bg-subtle);
+      color: var(--color-text-primary);
+      border-color: var(--color-border);
+    }
+    .btn-secondary:hover { background: var(--color-border); }
+
+    .btn-outline {
+      background: var(--color-bg-surface);
+      color: var(--color-text-primary);
+      border-color: var(--color-border-strong);
+    }
+    .btn-outline:hover { background: var(--color-bg-subtle); }
+
+    .btn-danger {
+      background: var(--status-danger-text);
+      color: #ffffff;
+    }
+    .btn-danger:hover { background: #9f1239; }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .form-stack {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    @media (max-width: 640px) {
+      .form-stack {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .field label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--color-text-secondary);
+      margin-bottom: 6px;
+    }
+
+    .input-wrap {
+      position: relative;
+    }
+
+    .input-icon-left {
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--color-text-muted);
+      pointer-events: none;
+    }
+
+    .input-icon-right {
+      position: absolute;
+      right: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--color-text-muted);
+      pointer-events: none;
+    }
+
+    .control {
+      width: 100%;
+      height: 44px;
+      padding: 0 14px;
+      border-radius: var(--radius-control);
+      border: 1px solid var(--color-border-strong);
+      background: var(--color-bg-surface);
+      color: var(--color-text-primary);
+      font-family: var(--font-body);
+      font-size: 14px;
+      font-weight: 500;
+      transition: border-color 180ms ease, box-shadow 180ms ease;
+    }
+
+    @media (max-width: 640px) {
+      .control {
+        font-size: 16px;
+      }
+    }
+
+    .control.has-left { padding-left: 38px; }
+    .control.has-right { padding-right: 38px; }
+
+    .control:focus {
+      outline: none;
+      border-color: var(--color-primary);
+      box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.16);
+    }
+
+    select.control {
+      appearance: none;
+      -webkit-appearance: none;
+      -moz-appearance: none;
+      cursor: pointer;
+    }
+
+    .control-error {
+      border-color: var(--status-danger-text);
+    }
+
+    .field-error {
+      margin-top: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--status-danger-text);
+    }
+
+    /* =====================================================================
+       4. HOMEMATCH HERO SEARCH + LISTING CARD PREVIEW
+       ===================================================================== */
+    .hero-preview {
+      background: var(--hero-bg);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-modal);
+      padding: 36px 28px;
+    }
+
+    .hero-inner {
+      max-width: 820px;
+      margin: 0 auto;
+      text-align: center;
+    }
+
+    .hero-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: var(--radius-pill);
+      background: var(--color-bg-surface);
+      border: 1px solid var(--color-border);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--color-primary);
+      margin-bottom: 16px;
+    }
+
+    .hero-h1 {
+      font-size: clamp(24px, 3.6vw, 38px);
+      line-height: 1.18;
+      font-weight: 700;
+    }
+
+    .hero-sub {
+      font-size: 15px;
+      color: var(--color-text-secondary);
+      margin: 12px auto 24px;
+      max-width: 560px;
+    }
+
+    .search-shell {
+      background: var(--color-bg-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-card);
+      box-shadow: var(--shadow-card-hover);
+      padding: 16px;
+      text-align: left;
+    }
+
+    .cat-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding-bottom: 12px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid var(--color-border);
+    }
+
+    .cat-tab {
+      min-height: 36px;
+      padding: 6px 14px;
+      border-radius: var(--radius-pill);
+      border: 1px solid transparent;
+      background: var(--color-bg-subtle);
+      color: var(--color-text-secondary);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .cat-tab.active {
+      background: var(--color-primary);
+      color: #ffffff;
+    }
+
+    .search-grid {
+      display: grid;
+      grid-template-columns: 1.6fr 1fr auto;
+      gap: 12px;
+      align-items: end;
+    }
+
+    @media (max-width: 768px) {
+      .search-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* Listing Card Grid */
+    .listing-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 24px;
+      margin-top: 24px;
+    }
+
+    @media (max-width: 1024px) {
+      .listing-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 640px) {
+      .listing-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .listing-card {
+      position: relative;
+      background: var(--color-bg-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-card);
+      box-shadow: var(--shadow-card);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: box-shadow 200ms ease, border-color 200ms ease;
+    }
+
+    .listing-card:hover {
+      box-shadow: var(--shadow-card-hover);
+      border-color: var(--color-border-strong);
+    }
+
+    .listing-media {
+      position: relative;
+      aspect-ratio: 16 / 10;
+      background: linear-gradient(135deg, var(--color-primary-soft), var(--color-bg-subtle));
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .listing-badges {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      display: flex;
+      gap: 6px;
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    /* 44x44px touch targets separated from card link */
+    .listing-actions {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      display: flex;
+      gap: 6px;
+      z-index: 3;
+    }
+
+    .icon-action-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 9999px;
+      border: 1px solid var(--color-border);
+      background: rgba(255, 255, 255, 0.94);
+      color: var(--color-text-secondary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease;
+    }
+
+    .icon-action-btn:hover {
+      background: #ffffff;
+      color: var(--color-primary);
+      border-color: var(--color-primary);
+    }
+
+    .icon-action-btn[aria-pressed="true"] {
+      color: #be123c;
+      border-color: #fecdd3;
+      background: #fff1f2;
+    }
+
+    .icon-action-btn:focus-visible {
+      outline: 2px solid var(--color-primary);
+      outline-offset: 2px;
+    }
+
+    .listing-body {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      flex: 1;
+    }
+
+    .listing-price-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .listing-price {
+      font-family: var(--font-heading);
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--color-primary);
+      white-space: nowrap;
+    }
+
+    .listing-area {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--color-text-muted);
+      background: var(--color-bg-subtle);
+      padding: 3px 8px;
+      border-radius: 6px;
+    }
+
+    .listing-title {
+      font-family: var(--font-heading);
+      font-size: 16px;
+      font-weight: 600;
+      line-height: 1.35;
+      color: var(--color-text-primary);
+      text-decoration: none;
+    }
+
+    /* Stretched link pattern without nesting buttons inside <a> */
+    .listing-title::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+    }
+
+    .listing-addr {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      color: var(--color-text-muted);
+    }
+
+    .listing-foot {
+      margin-top: auto;
+      padding-top: 12px;
+      border-top: 1px solid var(--color-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--color-text-secondary);
+      font-weight: 500;
+    }
+
+    /* =====================================================================
+       5. LANDLORD TABLE & CONFIRM MODAL
+       ===================================================================== */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-card);
+      background: var(--color-bg-surface);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 600px;
+    }
+
+    th {
+      text-align: left;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--color-text-muted);
+      background: var(--color-bg-subtle);
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--color-border);
+    }
+
+    td {
+      padding: 14px 16px;
+      font-size: 14px;
+      color: var(--color-text-primary);
+      border-bottom: 1px solid var(--color-border);
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    tr:hover td {
+      background: var(--color-bg-canvas);
+    }
+
+    .text-right { text-align: right; }
+
+    .modal-preview-card {
+      background: var(--color-bg-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-modal);
+      box-shadow: var(--shadow-modal);
+      overflow: hidden;
+    }
+
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--color-border);
+    }
+
+    .modal-body {
+      padding: 20px;
+      font-size: 14px;
+      color: var(--color-text-secondary);
+    }
+
+    .modal-foot {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      padding: 14px 20px;
+      background: var(--color-bg-subtle);
+      border-top: 1px solid var(--color-border);
+    }
+
+    /* =====================================================================
+       6. RESPONSIVE BREAKPOINTS STRIP
+       ===================================================================== */
+    .bp-grid {
+      display: grid;
+      grid-template-columns: 2fr 1.3fr 0.9fr;
+      gap: 20px;
+    }
+
+    @media (max-width: 900px) {
+      .bp-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .bp-frame {
+      background: var(--color-bg-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-card);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .bp-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .wf-bar {
+      height: 22px;
+      border-radius: 6px;
+      background: var(--color-primary-soft);
+      border: 1px solid var(--color-border);
+      display: flex;
+      align-items: center;
+      padding: 0 10px;
+      font-size: 12px;
+      color: var(--color-primary);
+      font-weight: 600;
+    }
+
+    .wf-cols {
+      display: grid;
+      gap: 8px;
+    }
+
+    .wf-box {
+      height: 56px;
+      border-radius: 8px;
+      background: var(--color-bg-subtle);
+      border: 1px dashed var(--color-border-strong);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      color: var(--color-text-muted);
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <!-- Sticky Theme Switcher -->
+  <header class="switcher-bar">
+    <div class="container switcher-inner">
+      <div class="switcher-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        </div>
+        <div>
+          <div class="switcher-title">HomeMatch Design System Preview</div>
+          <div class="switcher-sub" id="active-theme-meta">Đang xem: PA 1 — Warm Architectural Editorial (Be Vietnam Pro + Plus Jakarta Sans)</div>
+        </div>
+      </div>
+
+      <div class="theme-tabs" role="group" aria-label="Chọn phương án thiết kế">
+        <button type="button" class="theme-tab" data-set-theme="warm" aria-pressed="true">
+          <span class="swatch-dot" style="background:#0f766e"></span>
+          <span>PA 1: Warm Architectural (Đề xuất)</span>
+        </button>
+        <button type="button" class="theme-tab" data-set-theme="swiss" aria-pressed="false">
+          <span class="swatch-dot" style="background:#0369a1"></span>
+          <span>PA 2: Swiss Operational</span>
+        </button>
+        <button type="button" class="theme-tab" data-set-theme="nordic" aria-pressed="false">
+          <span class="swatch-dot" style="background:#1e3a5f"></span>
+          <span>PA 3: Soft Nordic Living</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-wrap">
+    <!-- 1. Color Palette -->
+    <section aria-labelledby="sec-colors">
+      <div class="section-head">
+        <div>
+          <div class="section-eyebrow">01 / Hệ thống màu sắc</div>
+          <h2 class="section-title" id="sec-colors">Bảng màu thương hiệu, bề mặt &amp; trạng thái (WCAG AA+)</h2>
+          <p class="section-desc">Đảm bảo độ tương phản chữ tối thiểu 4.5:1 trên toàn bộ giao diện sáng và tối.</p>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="swatch-grid" id="swatch-grid">
+          <div class="swatch-card">
+            <div class="swatch-color" style="background: var(--color-primary); color: #ffffff;" data-hex="primary">#0F766E</div>
+            <div class="swatch-meta">
+              <div class="swatch-name">Primary</div>
+              <div class="swatch-token">--color-primary</div>
+            </div>
+          </div>
+          <div class="swatch-card">
+            <div class="swatch-color" style="background: var(--color-cta); color: #ffffff;" data-hex="cta">#C2410C</div>
+            <div class="swatch-meta">
+              <div class="swatch-name">CTA Accent</div>
+              <div class="swatch-token">--color-cta</div>
+            </div>
+          </div>
+          <div class="swatch-card">
+            <div class="swatch-color" style="background: var(--color-secondary); color: #ffffff;" data-hex="secondary">#14B8A6</div>
+            <div class="swatch-meta">
+              <div class="swatch-name">Secondary</div>
+              <div class="swatch-token">--color-secondary</div>
+            </div>
+          </div>
+          <div class="swatch-card">
+            <div class="swatch-color" style="background: var(--color-bg-canvas); color: var(--color-text-primary); border-bottom: 1px solid var(--color-border);" data-hex="canvas">#FAF9F6</div>
+            <div class="swatch-meta">
+              <div class="swatch-name">Background Canvas</div>
+              <div class="swatch-token">--color-bg-canvas</div>
+            </div>
+          </div>
+          <div class="swatch-card">
+            <div class="swatch-color" style="background: var(--color-text-primary); color: #ffffff;" data-hex="text">#1C1917</div>
+            <div class="swatch-meta">
+              <div class="swatch-name">Text Primary</div>
+              <div class="swatch-token">--color-text-primary</div>
+            </div>
+          </div>
+          <div class="swatch-card">
+            <div class="swatch-color" style="background: var(--color-text-muted); color: #ffffff;" data-hex="muted">#57534E</div>
+            <div class="swatch-meta">
+              <div class="swatch-name">Text Muted (7.3:1)</div>
+              <div class="swatch-token">--color-text-muted</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="badge-row">
+          <span class="badge badge-success">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg>
+            Còn trống / Đã thanh toán
+          </span>
+          <span class="badge badge-warning">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+            Chờ duyệt / Sắp hết hạn
+          </span>
+          <span class="badge badge-danger">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+            Quá hạn / Tạm ngừng
+          </span>
+          <span class="badge badge-info">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+            Xem phòng trực tuyến
+          </span>
+          <span class="badge badge-neutral">Đã thuê / Bản nháp</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Typography -->
+    <section aria-labelledby="sec-typo">
+      <div class="section-head">
+        <div>
+          <div class="section-eyebrow">02 / Typography Tiếng Việt</div>
+          <h2 class="section-title" id="sec-typo">Thang chữ chuẩn — Loại bỏ hoàn toàn chữ dưới 12px</h2>
+          <p class="section-desc">Kiểm tra dấu thanh tiếng Việt và căn thẳng hàng chữ số tiền tệ (`tabular-nums`).</p>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="type-row">
+          <div class="type-meta">Display / 36px Bold</div>
+          <h1 style="font-size: clamp(26px, 3vw, 36px); line-height: 1.18;">Thuê Phòng Trọ &amp; Căn Hộ Trực Tiếp Từ Chủ Nhà</h1>
+        </div>
+        <div class="type-row">
+          <div class="type-meta">H2 Section / 22px Bold</div>
+          <h2 style="font-size: 22px; line-height: 1.25;">Danh sách phòng xác thực tại Quận Cầu Giấy</h2>
+        </div>
+        <div class="type-row">
+          <div class="type-meta">Body / 14px Regular</div>
+          <p style="margin:0; color: var(--color-text-secondary);">Hợp đồng điện tử chuẩn pháp lý, công khai đơn giá điện nước (3.800 đ/kWh, 25.000 đ/m³) trước khi đặt cọc giữ chỗ.</p>
+        </div>
+        <div class="type-row">
+          <div class="type-meta">Numeric / Tabular</div>
+          <div class="mono tabular" style="font-size: 16px; font-weight: 600; color: var(--color-primary);">4.500.000 đ/tháng &nbsp;|&nbsp; HĐ-2026-0048 &nbsp;|&nbsp; 28 m²</div>
+        </div>
+        <div class="type-row">
+          <div class="type-meta">Caption Min / 12px</div>
+          <span style="font-size: 12px; color: var(--color-text-muted); font-weight: 500;">Cỡ chữ nhỏ nhất toàn hệ thống: 12px (tương phản 7.3:1 trên nền trắng).</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Buttons, Inputs & Fixed Select -->
+    <section aria-labelledby="sec-comp">
+      <div class="section-head">
+        <div>
+          <div class="section-eyebrow">03 / Core UI Primitives</div>
+          <h2 class="section-title" id="sec-comp">Button, Input &amp; Select đã sửa lỗi hiển thị</h2>
+          <p class="section-desc">Vùng chạm tối thiểu 44px, focus-visible rõ ràng, Select chỉ có 1 mũi tên chevron căn giữa dọc.</p>
+        </div>
+      </div>
+
+      <div class="comp-grid">
+        <div class="panel">
+          <h3 style="font-size:16px; margin-bottom:14px;">Hệ thống Button (5 biến thể)</h3>
+          <div class="btn-row">
+            <button type="button" class="btn btn-primary">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              Tìm phòng ngay
+            </button>
+            <button type="button" class="btn btn-cta">Đặt lịch xem phòng</button>
+            <button type="button" class="btn btn-secondary">Lưu bộ lọc</button>
+            <button type="button" class="btn btn-outline">So sánh (2/3)</button>
+            <button type="button" class="btn btn-danger">Xóa bản nháp</button>
+            <button type="button" class="btn btn-primary" disabled>Đang xử lý...</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h3 style="font-size:16px; margin-bottom:14px;">Input &amp; Select chuẩn hóa (44px)</h3>
+          <div class="form-stack">
+            <div class="field">
+              <label for="demo-keyword">Từ khóa tìm kiếm</label>
+              <div class="input-wrap">
+                <span class="input-icon-left">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                </span>
+                <input id="demo-keyword" type="text" class="control has-left" placeholder="Tên đường, tòa nhà, quận..." />
+              </div>
+            </div>
+            <div class="field">
+              <label for="demo-province">Tỉnh / Thành phố (1 chevron)</label>
+              <div class="input-wrap">
+                <span class="input-icon-left">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+                </span>
+                <select id="demo-province" class="control has-left has-right">
+                  <option>Tất cả địa điểm</option>
+                  <option>Thành phố Hà Nội</option>
+                  <option>Thành phố Hồ Chí Minh</option>
+                </select>
+                <span class="input-icon-right">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+                </span>
+              </div>
+            </div>
+            <div class="field">
+              <label for="demo-err">Giá điện (kWh)</label>
+              <input id="demo-err" type="text" class="control control-error" value="-500" aria-describedby="err-msg" />
+              <div class="field-error" id="err-msg">Đơn giá điện phải lớn hơn 0 đ/kWh.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Hero & Listing Card Preview -->
+    <section aria-labelledby="sec-market">
+      <div class="section-head">
+        <div>
+          <div class="section-eyebrow">04 / B2C Marketplace Preview</div>
+          <h2 class="section-title" id="sec-market">Hero Tìm kiếm &amp; Thẻ phòng (ListingCard chuẩn mới)</h2>
+          <p class="section-desc">Loại bỏ gradient tối nặng; tối đa 2 badge trên ảnh; nút Lưu &amp; So sánh 44×44px tách khỏi thẻ Link.</p>
+        </div>
+      </div>
+
+      <div class="hero-preview">
+        <div class="hero-inner">
+          <div class="hero-pill">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg>
+            <span>100% phòng xác thực thực địa • Không phí môi giới</span>
+          </div>
+          <h2 class="hero-h1">Tìm Phòng Trọ &amp; Căn Hộ Minh Bạch Giá Từ Chủ Nhà</h2>
+          <p class="hero-sub">So sánh chi tiết đơn giá điện nước, đặt lịch xem phòng trực tiếp và ký hợp đồng bảo vệ tiền cọc trên một nền tảng duy nhất.</p>
+
+          <div class="search-shell">
+            <div class="cat-tabs">
+              <button type="button" class="cat-tab active">Tất cả</button>
+              <button type="button" class="cat-tab">Dãy trọ</button>
+              <button type="button" class="cat-tab">Chung cư</button>
+              <button type="button" class="cat-tab">Căn hộ dịch vụ</button>
+            </div>
+            <div class="search-grid">
+              <div class="field">
+                <label for="hero-q">Từ khóa hoặc khu vực</label>
+                <div class="input-wrap">
+                  <span class="input-icon-left">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                  </span>
+                  <input id="hero-q" type="text" class="control has-left" placeholder="Cầu Giấy, ĐH Ngoại Thương, ban công..." />
+                </div>
+              </div>
+              <div class="field">
+                <label for="hero-city">Tỉnh / Thành phố</label>
+                <div class="input-wrap">
+                  <select id="hero-city" class="control has-right">
+                    <option>Thành phố Hà Nội</option>
+                    <option>TP. Hồ Chí Minh</option>
+                    <option>Đà Nẵng</option>
+                  </select>
+                  <span class="input-icon-right">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+                  </span>
+                </div>
+              </div>
+              <button type="button" class="btn btn-cta">Tìm phòng</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="listing-grid">
+        <!-- Card 1 -->
+        <article class="listing-card">
+          <div class="listing-media">
+            <div class="listing-badges">
+              <span class="badge badge-neutral" style="background:rgba(255,255,255,0.92); backdrop-filter:blur(4px);">Studio / CCMN</span>
+              <span class="badge badge-success">Còn trống</span>
+            </div>
+            <div class="listing-actions">
+              <button type="button" class="icon-action-btn" aria-label="Thêm vào so sánh" aria-pressed="false">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/></svg>
+              </button>
+              <button type="button" class="icon-action-btn" aria-label="Lưu tin yêu thích" aria-pressed="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+              </button>
+            </div>
+            <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" style="color:var(--color-primary); opacity:0.45;"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+          </div>
+          <div class="listing-body">
+            <div class="listing-price-row">
+              <span class="listing-price tabular">4,5 tr/tháng</span>
+              <span class="listing-area tabular">28 m²</span>
+            </div>
+            <a href="#sec-market" class="listing-title">Phòng Studio cửa sổ lớn gần công viên Cầu Giấy, full nội thất</a>
+            <div class="listing-addr">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+              <span>Ngõ 76 Duy Tân, P. Dịch Vọng Hậu, Cầu Giấy</span>
+            </div>
+            <div class="listing-foot">
+              <span class="tabular">Điện 3.800đ • Nước 25.000đ</span>
+              <span style="color:var(--color-primary); font-weight:700;">Xem chi tiết</span>
+            </div>
+          </div>
+        </article>
+
+        <!-- Card 2 -->
+        <article class="listing-card">
+          <div class="listing-media">
+            <div class="listing-badges">
+              <span class="badge badge-neutral" style="background:rgba(255,255,255,0.92);">Căn hộ 1B1B</span>
+              <span class="badge badge-info">Đã xác thực</span>
+            </div>
+            <div class="listing-actions">
+              <button type="button" class="icon-action-btn" aria-label="Thêm vào so sánh" aria-pressed="false">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/></svg>
+              </button>
+              <button type="button" class="icon-action-btn" aria-label="Lưu tin yêu thích" aria-pressed="false">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+              </button>
+            </div>
+            <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" style="color:var(--color-primary); opacity:0.45;"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+          </div>
+          <div class="listing-body">
+            <div class="listing-price-row">
+              <span class="listing-price tabular">6,2 tr/tháng</span>
+              <span class="listing-area tabular">42 m²</span>
+            </div>
+            <a href="#sec-market" class="listing-title">Căn hộ 1 phòng ngủ tách bếp ban công thoáng, thang máy khóa vân tay</a>
+            <div class="listing-addr">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+              <span>Đường Láng, P. Láng Thượng, Đống Đa</span>
+            </div>
+            <div class="listing-foot">
+              <span class="tabular">Điện 3.500đ • Nước 100.000đ</span>
+              <span style="color:var(--color-primary); font-weight:700;">Xem chi tiết</span>
+            </div>
+          </div>
+        </article>
+
+        <!-- Card 3 -->
+        <article class="listing-card">
+          <div class="listing-media">
+            <div class="listing-badges">
+              <span class="badge badge-neutral" style="background:rgba(255,255,255,0.92);">Phòng đơn</span>
+              <span class="badge badge-warning">Chỉ còn 1 phòng</span>
+            </div>
+            <div class="listing-actions">
+              <button type="button" class="icon-action-btn" aria-label="Thêm vào so sánh" aria-pressed="false">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/></svg>
+              </button>
+              <button type="button" class="icon-action-btn" aria-label="Lưu tin yêu thích" aria-pressed="false">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+              </button>
+            </div>
+            <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" style="color:var(--color-primary); opacity:0.45;"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+          </div>
+          <div class="listing-body">
+            <div class="listing-price-row">
+              <span class="listing-price tabular">3,2 tr/tháng</span>
+              <span class="listing-area tabular">22 m²</span>
+            </div>
+            <a href="#sec-market" class="listing-title">Phòng trọ khép kín có gác xép, giờ giấc tự do không chung chủ</a>
+            <div class="listing-addr">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+              <span>Phố Chùa Láng, P. Láng Thượng, Đống Đa</span>
+            </div>
+            <div class="listing-foot">
+              <span class="tabular">Điện 3.800đ • Nước 30.000đ</span>
+              <span style="color:var(--color-primary); font-weight:700;">Xem chi tiết</span>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 5. Landlord Table & Accessible Confirm Modal -->
+    <section aria-labelledby="sec-b2b">
+      <div class="section-head">
+        <div>
+          <div class="section-eyebrow">05 / B2B SaaS — Bảng dữ liệu &amp; ConfirmDialog</div>
+          <h2 class="section-title" id="sec-b2b">Bảng hóa đơn điện nước &amp; Hộp thoại xác nhận chuẩn WCAG</h2>
+          <p class="section-desc">Thay thế hoàn toàn window.confirm(); số tiền căn phải với font monospace/tabular-nums.</p>
+        </div>
+      </div>
+
+      <div class="comp-grid">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Mã hóa đơn</th>
+                <th>Phòng</th>
+                <th class="text-right">Tổng tiền</th>
+                <th>Trạng thái</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="mono">INV-2612-01</td>
+                <td>P.302 — Tòa An Bình</td>
+                <td class="text-right mono" style="font-weight:600;">4.980.000 đ</td>
+                <td><span class="badge badge-success">Đã thanh toán</span></td>
+              </tr>
+              <tr>
+                <td class="mono">INV-2612-02</td>
+                <td>P.405 — Tòa An Bình</td>
+                <td class="text-right mono" style="font-weight:600;">5.340.000 đ</td>
+                <td><span class="badge badge-warning">Chờ thanh toán</span></td>
+              </tr>
+              <tr>
+                <td class="mono">INV-2611-18</td>
+                <td>P.201 — Nhà trọ Hoa Mai</td>
+                <td class="text-right mono" style="font-weight:600;">3.620.000 đ</td>
+                <td><span class="badge badge-danger">Quá hạn 5 ngày</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="modal-preview-card" role="region" aria-label="Xem trước Confirm Modal">
+          <div class="modal-head">
+            <h3 style="font-size:16px;">Xác nhận xóa hợp đồng nháp</h3>
+            <button type="button" class="icon-action-btn" style="width:36px; height:36px;" aria-label="Đóng hộp thoại">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+            </button>
+          </div>
+          <div class="modal-body">
+            Bạn có chắc chắn muốn xóa vĩnh viễn hợp đồng nháp <strong class="mono">HD-2026-0048</strong> của phòng <strong>P.302</strong>? Thao tác này không thể hoàn tác.
+          </div>
+          <div class="modal-foot">
+            <button type="button" class="btn btn-outline" style="height:40px;">Giữ lại</button>
+            <button type="button" class="btn btn-danger" style="height:40px;">Xóa vĩnh viễn</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Responsive Layout Grid Spec -->
+    <section aria-labelledby="sec-bp">
+      <div class="section-head">
+        <div>
+          <div class="section-eyebrow">06 / Bố cục đa thiết bị</div>
+          <h2 class="section-title" id="sec-bp">Quy chuẩn khung lưới Desktop / Tablet / Mobile</h2>
+          <p class="section-desc">Container max-w-7xl đồng nhất giữa Navbar, Main và Footer; Footer luôn có đệm đáy tránh bị BottomNav che.</p>
+        </div>
+      </div>
+
+      <div class="bp-grid">
+        <div class="bp-frame">
+          <div class="bp-label">
+            <span>Desktop (1440px / 1024px+)</span>
+            <span class="badge badge-info">12 cột • max-w-7xl</span>
+          </div>
+          <div class="wf-bar">Navbar (max-w-7xl) — Tối đa 5 nhóm mục + Chuông + Avatar</div>
+          <div class="wf-cols" style="grid-template-columns: 1fr 2.4fr;">
+            <div class="wf-box">Sidebar 280px</div>
+            <div class="wf-box">Lưới 3 cột Card / Split Map</div>
+          </div>
+          <div class="wf-bar" style="background:var(--color-bg-dark); color:#ffffff;">Footer (max-w-7xl) — Không có BottomNav</div>
+        </div>
+
+        <div class="bp-frame">
+          <div class="bp-label">
+            <span>Tablet (768px–1023px)</span>
+            <span class="badge badge-neutral">8 cột • Drawer lọc</span>
+          </div>
+          <div class="wf-bar">Header gọn + Nút Drawer</div>
+          <div class="wf-cols" style="grid-template-columns: 1fr 1fr;">
+            <div class="wf-box">Card 1</div>
+            <div class="wf-box">Card 2</div>
+          </div>
+          <div class="wf-bar">Footer pb-24 + BottomNav cố định</div>
+        </div>
+
+        <div class="bp-frame">
+          <div class="bp-label">
+            <span>Mobile (375px–767px)</span>
+            <span class="badge badge-success">1 cột • Touch &ge; 44px</span>
+          </div>
+          <div class="wf-bar">Header 64px</div>
+          <div class="wf-box">1 cột Card / Stacked Table</div>
+          <div class="wf-bar">BottomNav 5 mục (48px)</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const THEME_META = {
+      warm: {
+        label: "Đang xem: PA 1 — Warm Architectural Editorial (Be Vietnam Pro + Plus Jakarta Sans)",
+        swatches: { primary: "#0F766E", cta: "#C2410C", secondary: "#14B8A6", canvas: "#FAF9F6", text: "#1C1917", muted: "#57534E" }
+      },
+      swiss: {
+        label: "Đang xem: PA 2 — Swiss Operational Clarity (Inter + JetBrains Mono)",
+        swatches: { primary: "#0369A1", cta: "#0369A1", secondary: "#059669", canvas: "#F8FAFC", text: "#0F172A", muted: "#475569" }
+      },
+      nordic: {
+        label: "Đang xem: PA 3 — Soft Nordic Living (Lexend + Source Sans 3)",
+        swatches: { primary: "#1E3A5F", cta: "#0D9488", secondary: "#0D9488", canvas: "#F5F7F8", text: "#111827", muted: "#4B5563" }
+      }
+    };
+
+    const root = document.documentElement;
+    const metaEl = document.getElementById("active-theme-meta");
+    const tabs = document.querySelectorAll("[data-set-theme]");
+
+    function applyTheme(key) {
+      root.setAttribute("data-theme", key);
+      metaEl.textContent = THEME_META[key].label;
+      tabs.forEach((btn) => {
+        btn.setAttribute("aria-pressed", btn.dataset.setTheme === key ? "true" : "false");
+      });
+      const hexMap = THEME_META[key].swatches;
+      Object.entries(hexMap).forEach(([k, val]) => {
+        const el = document.querySelector(`[data-hex="${k}"]`);
+        if (el) el.textContent = val;
+      });
+    }
+
+    tabs.forEach((btn) => {
+      btn.addEventListener("click", () => applyTheme(btn.dataset.setTheme));
+    });
+
+    document.querySelectorAll(".cat-tab").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        document.querySelectorAll(".cat-tab").forEach((t) => t.classList.remove("active"));
+        tab.classList.add("active");
+      });
+    });
+
+    document.querySelectorAll(".icon-action-btn[aria-pressed]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const current = btn.getAttribute("aria-pressed") === "true";
+        btn.setAttribute("aria-pressed", current ? "false" : "true");
+      });
+    });
+  </script>
+</body>
+</html>

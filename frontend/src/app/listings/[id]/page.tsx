@@ -3,41 +3,79 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { compareSelection } from "@/lib/compare-selection";
-import { parseListingNumericId, viewingsApi, listingsApi, adminListingsApi, propertiesApi, reportsApi, getStoredToken } from "@/lib/api-client";
-import { PropertyListing, PublicListingDetailDto } from "@/types";
+import {
+  parseListingNumericId,
+  viewingsApi,
+  listingsApi,
+  adminListingsApi,
+  propertiesApi,
+  reportsApi,
+  getStoredToken,
+} from "@/lib/api-client";
+import {
+  ListingDetailDto,
+  PropertyListing,
+  PublicListingDetailDto,
+} from "@/types";
 import { validateViewing } from "@/features/listings/validation";
 import { useAuth } from "@/features/auth/AuthContext";
 import { useFavorites } from "@/features/favorites/FavoritesContext";
 import { useToast } from "@/components/Toast";
-import { Modal } from "@/components/Modal";
-import { MapLocationViewer } from "@/components/MapLocationViewer";
+import { Badge } from "@/components/Badge";
+import { ErrorState, Skeleton } from "@/components/FeedbackStates";
 import { ListingMedia } from "@/features/listings/ListingMedia";
 import {
-  MapPin,
-  Calendar,
-  Heart,
-  Scale,
-  Zap,
-  Droplet,
-  ShieldCheck,
-  MessageSquare,
-  CheckCircle2,
-  ArrowLeft,
-  Share2,
-  Star,
-  GraduationCap,
-  Bus,
-  ShoppingBag,
-  Building2,
-  Calculator,
-  Flame,
+  ListingDetailSidebar,
+  ListingMobileCtaBar,
+} from "@/features/listings/ListingDetailSidebar";
+import {
+  ListingBookingModal,
+  ListingReportModal,
+} from "@/features/listings/ListingDetailModals";
+import {
   AlertTriangle,
-  Flag,
+  ArrowLeft,
+  Building2,
+  Bus,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Droplet,
+  Flame,
+  GraduationCap,
+  Heart,
+  MapPin,
+  Scale,
+  Share2,
+  ShieldCheck,
+  ShoppingBag,
+  Star,
+  Zap,
 } from "lucide-react";
-import { cn, getListingDetailPath, isValidListingSlugSegment, mapPublicDetailToCard } from "@/lib/utils";
+import {
+  cn,
+  getListingDetailPath,
+  isValidListingSlugSegment,
+  mapPublicDetailToCard,
+} from "@/lib/utils";
 
-const DEFAULT_NOT_FOUND_MESSAGE = "Tin đăng có thể đã bị gỡ, chưa được công khai hoặc bạn không có quyền xem.";
+const MapLocationViewer = dynamic(
+  () => import("@/components/MapLocationViewer").then((mod) => mod.MapLocationViewer),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="space-y-2.5" aria-label="Đang tải bản đồ vị trí phòng">
+        <Skeleton className="h-[280px] sm:h-[340px] w-full rounded-2xl" />
+        <Skeleton className="h-4 w-56" />
+      </div>
+    ),
+  }
+);
+
+const DEFAULT_NOT_FOUND_MESSAGE =
+  "Tin đăng có thể đã bị gỡ, chưa được công khai hoặc bạn không có quyền xem.";
 
 interface ListingLoadError {
   title: string;
@@ -94,7 +132,6 @@ export default function ListingDetailPage() {
   const { user, role, isLoading: authLoading } = useAuth();
   const { savedIds } = useFavorites();
   const isLandlord = role === "Landlord" || user?.role === "Landlord";
-  const isAdmin = role === "Admin" || user?.role === "Admin";
   const { showToast } = useToast();
 
   const [listing, setListing] = useState<PropertyListing | null>(null);
@@ -119,6 +156,7 @@ export default function ListingDetailPage() {
   const [tenantPhone, setTenantPhone] = useState(user?.phoneNumber || "");
   const [note, setNote] = useState("");
   const [bookingLoading, setBookingLoading] = useState(false);
+  const [bookingError, setBookingError] = useState<string | null>(null);
 
   // Violation Report Modal
   const [isReportOpen, setIsReportOpen] = useState(false);
@@ -127,15 +165,12 @@ export default function ListingDetailPage() {
   const [reportDescription, setReportDescription] = useState("");
   const [reportEvidenceUrl, setReportEvidenceUrl] = useState("");
   const [reportLoading, setReportLoading] = useState(false);
+  const [reportError, setReportError] = useState<string | null>(null);
 
   const handleSubmitReport = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!listing) return;
-    if (isAdmin) {
-      showToast("Quản trị viên không thực hiện báo cáo tin đăng.", "error");
-      setIsReportOpen(false);
-      return;
-    }
+    setReportError(null);
     if (!user || !getStoredToken()) {
       showToast("Vui lòng đăng nhập để gửi báo cáo vi phạm.", "error");
       const targetPath = getListingDetailPath(listing.id, rawDetail?.slug ?? listing.slug);
@@ -144,7 +179,9 @@ export default function ListingDetailPage() {
       return;
     }
     if (reportReason.trim().length < 3) {
-      showToast("Vui lòng nhập lý do báo cáo (tối thiểu 3 ký tự).", "error");
+      const msg = "Vui lòng nhập lý do báo cáo (tối thiểu 3 ký tự).";
+      setReportError(msg);
+      showToast(msg, "error");
       return;
     }
     setReportLoading(true);
@@ -166,10 +203,14 @@ export default function ListingDetailPage() {
         setReportDescription("");
         setReportEvidenceUrl("");
       } else {
-        showToast(res.error?.message || "Không thể gửi báo cáo vi phạm.", "error");
+        const msg = res.error?.message || "Không thể gửi báo cáo vi phạm.";
+        setReportError(msg);
+        showToast(msg, "error");
       }
     } catch {
-      showToast("Lỗi kết nối máy chủ khi gửi báo cáo.", "error");
+      const msg = "Lỗi kết nối máy chủ khi gửi báo cáo.";
+      setReportError(msg);
+      showToast(msg, "error");
     } finally {
       setReportLoading(false);
     }
@@ -179,7 +220,7 @@ export default function ListingDetailPage() {
     setIsBookingOpen(false);
     setTenantName(user?.displayName || user?.fullName || "");
     setTenantPhone(user?.phoneNumber || "");
-  }, [user?.accountId, user?.email]);
+  }, [user?.accountId, user?.email, user?.displayName, user?.fullName, user?.phoneNumber]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -194,6 +235,8 @@ export default function ListingDetailPage() {
     const targetUrl = `${canonicalPath}${window.location.search}${window.location.hash}`;
     window.history.replaceState(null, "", targetUrl);
   }, [rawDetail, numericId]);
+
+  const userKey = user ? `${user.accountId || ""}:${user.email || ""}` : "";
 
   useEffect(() => {
     let isMounted = true;
@@ -222,7 +265,12 @@ export default function ListingDetailPage() {
 
       setLoading(true);
       try {
-        let d: any = null;
+        type PreviewEnrichedListing = ListingDetailDto & {
+          property?: Partial<PublicListingDetailDto["property"]>;
+          room?: Partial<PublicListingDetailDto["room"]>;
+          tariffs?: PublicListingDetailDto["tariffs"];
+        };
+        let d: PublicListingDetailDto | PreviewEnrichedListing | null = null;
         let preview = false;
         let nextError: ListingLoadError = {
           title: "Không tìm thấy thông tin phòng",
@@ -236,7 +284,7 @@ export default function ListingDetailPage() {
           d = res.data;
         } else if (res.status === 404) {
           // 2. Only fallback to role-specific private endpoints on explicit 404
-          const hasAuth = Boolean(user && getStoredToken());
+          const hasAuth = Boolean(userKey && getStoredToken());
           if (hasAuth && role === "Landlord") {
             const mineRes = await listingsApi.getMyListingById(numericId);
             if (mineRes.isSuccess && mineRes.data) {
@@ -287,11 +335,12 @@ export default function ListingDetailPage() {
                         areaSqm: matchedRoom.areaSqm,
                         roomType: matchedRoom.roomType,
                         maxOccupants: matchedRoom.maxOccupants,
-                        amenities: matchedRoom.amenityIds?.map((amenityId: number) => ({
-                          id: amenityId,
-                          code: String(amenityId),
-                          name: `Tiện ích #${amenityId}`,
-                        })) || [],
+                        amenities:
+                          matchedRoom.amenityIds?.map((amenityId: number) => ({
+                            id: amenityId,
+                            code: String(amenityId),
+                            name: `Tiện ích #${amenityId}`,
+                          })) || [],
                       };
                       break;
                     }
@@ -305,7 +354,7 @@ export default function ListingDetailPage() {
 
           if (!isMounted) return;
           const mapped = mapPublicDetailToCard(d as PublicListingDetailDto);
-          setRawDetail(d);
+          setRawDetail(d as PublicListingDetailDto);
           setIsPreview(preview);
           setListing(mapped);
           setLoadError(null);
@@ -340,45 +389,50 @@ export default function ListingDetailPage() {
     return () => {
       isMounted = false;
     };
-  }, [numericId, authLoading, user?.accountId, user?.email, role, retryNonce]);
+  }, [numericId, authLoading, userKey, role, retryNonce]);
 
+  const listingId = listing?.id;
   useEffect(() => {
-    if (!listing) {
+    if (!listingId) {
       setIsFav(false);
       return;
     }
-    const numericId = parseListingNumericId(listing.id);
-    setIsFav(role === "Tenant" && (savedIds.has(String(numericId)) || savedIds.has(listing.id)));
-  }, [listing?.id, role, savedIds]);
+    const idNum = parseListingNumericId(listingId);
+    setIsFav(role === "Tenant" && (savedIds.has(String(idNum)) || savedIds.has(listingId)));
+  }, [listingId, role, savedIds]);
 
   if (loading) {
     return (
-      <div className="max-w-6xl mx-auto px-4 py-8 space-y-6 animate-pulse">
-        <div className="flex items-center gap-2">
-          <div className="h-4 w-24 bg-slate-200 rounded" />
-          <span className="text-slate-300">/</span>
-          <div className="h-4 w-32 bg-slate-200 rounded" />
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 w-full flex-1 space-y-6">
+        <div className="flex items-center justify-between gap-4">
+          <Skeleton className="h-5 w-44" />
+          <div className="flex items-center gap-2">
+            <Skeleton className="h-9 w-24" rounded="lg" />
+            <Skeleton className="h-9 w-24" rounded="lg" />
+            <Skeleton className="h-9 w-24" rounded="lg" />
+          </div>
         </div>
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          <div className="lg:col-span-2 space-y-6">
-            <div className="aspect-[16/10] bg-slate-200 rounded-2xl" />
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <div className="aspect-[4/3] bg-slate-200 rounded-xl" />
-              <div className="aspect-[4/3] bg-slate-200 rounded-xl" />
-              <div className="aspect-[4/3] bg-slate-200 rounded-xl" />
-              <div className="aspect-[4/3] bg-slate-200 rounded-xl" />
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          <div className="lg:col-span-8 space-y-6">
+            <Skeleton className="aspect-[16/10] w-full rounded-2xl" />
+            <div className="grid grid-cols-4 gap-3">
+              <Skeleton className="h-16 w-full rounded-xl" />
+              <Skeleton className="h-16 w-full rounded-xl" />
+              <Skeleton className="h-16 w-full rounded-xl" />
+              <Skeleton className="h-16 w-full rounded-xl" />
             </div>
-            <div className="space-y-3 pt-4">
-              <div className="h-8 w-3/4 bg-slate-200 rounded-lg" />
-              <div className="h-4 w-1/2 bg-slate-200 rounded" />
-              <div className="h-24 bg-slate-100 rounded-xl border border-slate-200/60" />
+            <div className="bg-surface rounded-2xl border border-stone-200 p-6 space-y-4">
+              <Skeleton className="h-7 w-3/4" />
+              <Skeleton className="h-4 w-1/2" />
+              <Skeleton className="h-24 w-full rounded-xl" />
             </div>
           </div>
-          <div className="space-y-4">
-            <div className="h-72 bg-slate-100 rounded-2xl border border-slate-200 p-6 space-y-4">
-              <div className="h-8 w-2/3 bg-slate-200 rounded" />
-              <div className="h-12 bg-slate-200 rounded-xl" />
-              <div className="h-12 bg-slate-200 rounded-xl" />
+          <div className="lg:col-span-4">
+            <div className="bg-surface rounded-2xl border border-stone-200 p-6 space-y-4">
+              <Skeleton className="h-8 w-2/3" />
+              <Skeleton className="h-11 w-full rounded-xl" />
+              <Skeleton className="h-11 w-full rounded-xl" />
+              <Skeleton className="h-36 w-full rounded-xl" />
             </div>
           </div>
         </div>
@@ -388,31 +442,22 @@ export default function ListingDetailPage() {
 
   if (!listing) {
     return (
-      <div className="max-w-4xl mx-auto px-4 py-16 text-center space-y-4">
-        <h2 className="text-xl font-bold text-slate-800">
-          {loadError?.title || "Không tìm thấy thông tin phòng"}
-        </h2>
-        <p className="text-xs text-slate-500">
-          {loadError?.message || "Tin đăng có thể đã bị gỡ hoặc đường dẫn không đúng."}
-        </p>
-        <div className="flex flex-wrap items-center justify-center gap-3">
-          {loadError?.canRetry && (
-            <button
-              type="button"
-              onClick={() => setRetryNonce((n) => n + 1)}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold cursor-pointer"
+      <div className="max-w-2xl mx-auto px-4 py-16 sm:py-20 w-full flex-1">
+        <h1 className="sr-only">{loadError?.title || "Không tìm thấy thông tin phòng"}</h1>
+        <ErrorState
+          title={loadError?.title || "Không tìm thấy thông tin phòng"}
+          message={loadError?.message || "Tin đăng có thể đã bị gỡ hoặc đường dẫn không đúng."}
+          onRetry={loadError?.canRetry ? () => setRetryNonce((n) => n + 1) : undefined}
+          action={
+            <Link
+              href="/listings"
+              className="inline-flex items-center gap-2 px-4 min-h-[40px] bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-semibold shadow-card transition-colors"
             >
-              <span>Thử lại</span>
-            </button>
-          )}
-          <Link
-            href="/listings"
-            className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Về danh sách phòng</span>
-          </Link>
-        </div>
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+              <span>Về danh sách phòng</span>
+            </Link>
+          }
+        />
       </div>
     );
   }
@@ -429,8 +474,8 @@ export default function ListingDetailPage() {
       return;
     }
 
-    const numericId = parseListingNumericId(listing.id);
-    if (numericId <= 0) {
+    const parsedId = parseListingNumericId(listing.id);
+    if (parsedId <= 0) {
       showToast("Tin đăng không hợp lệ.", "error");
       return;
     }
@@ -442,7 +487,7 @@ export default function ListingDetailPage() {
     setIsFav(nextState);
 
     try {
-      const res = await listingsApi.toggleSaveListing(numericId);
+      const res = await listingsApi.toggleSaveListing(parsedId);
       if (res.isSuccess && typeof res.data === "boolean") {
         const serverState = res.data;
         setIsFav(serverState);
@@ -500,14 +545,17 @@ export default function ListingDetailPage() {
   };
 
   const openBooking = () => {
+    setBookingError(null);
     if (requireBookingLogin()) setIsBookingOpen(true);
   };
 
   const handleBookViewing = async (e: React.FormEvent) => {
     e.preventDefault();
+    setBookingError(null);
     if (!requireBookingLogin()) return;
     const validationError = validateViewing(tenantPhone, bookingDate, bookingTime);
     if (validationError) {
+      setBookingError(validationError);
       showToast(validationError, "error");
       return;
     }
@@ -528,7 +576,9 @@ export default function ListingDetailPage() {
       });
 
       if (!apiRes.isSuccess) {
-        showToast(apiRes.error?.message || "Không thể đặt lịch xem phòng.", "error");
+        const msg = apiRes.error?.message || "Không thể đặt lịch xem phòng.";
+        setBookingError(msg);
+        showToast(msg, "error");
         return;
       }
 
@@ -539,7 +589,9 @@ export default function ListingDetailPage() {
       );
       router.push("/tenant/viewings");
     } catch {
-      showToast("Lỗi kết nối máy chủ khi đặt lịch xem phòng.", "error");
+      const msg = "Lỗi kết nối máy chủ khi đặt lịch xem phòng.";
+      setBookingError(msg);
+      showToast(msg, "error");
     } finally {
       setBookingLoading(false);
     }
@@ -552,7 +604,8 @@ export default function ListingDetailPage() {
   const estWaterCost = listing.waterPrice != null ? estWaterUsage * listing.waterPrice : 0;
   const estServiceFee = listing.serviceFee ?? 0;
   const firstMonthTotal = listing.price + listing.deposit + estElecCost + estWaterCost + estServiceFee;
-  const galleryMedia = rawDetail?.images ?? listing.images.map(imageUrl => ({ imageUrl, mediaType: "IMAGE" }));
+  const galleryMedia =
+    rawDetail?.images ?? listing.images.map((imageUrl) => ({ imageUrl, mediaType: "IMAGE" }));
   const activeMedia = galleryMedia[activeImageIndex] ?? galleryMedia[0];
   const hasValidCoordinates =
     typeof listing.latitude === "number" &&
@@ -560,24 +613,32 @@ export default function ListingDetailPage() {
     listing.latitude !== 0 &&
     listing.longitude !== 0;
 
+  const numericListingId = parseListingNumericId(listing.id);
+  const resolvedMapAddress = rawDetail?.property
+    ? [rawDetail.property.addressDetail, rawDetail.property.wardName, rawDetail.property.provinceName]
+        .map((p) => p?.trim())
+        .filter((p): p is string => Boolean(p))
+        .filter((p, idx, arr) => arr.findIndex((x) => x.toLowerCase() === p.toLowerCase()) === idx)
+        .join(", ")
+    : listing.address;
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-8 w-full flex-1 space-y-6 sm:space-y-8 pb-24 lg:pb-8">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 w-full flex-1 space-y-6 sm:space-y-8 pb-28 lg:pb-10">
       {/* Preview Banner for Landlord / Admin */}
       {isPreview && (
-        <div className="bg-amber-500/10 border border-amber-300 text-amber-900 px-4 py-3 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs font-semibold shadow-xs">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+        <div className="bg-amber-50 border border-amber-200 text-amber-900 px-4 py-3.5 rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs font-medium shadow-card">
+          <div className="flex items-start sm:items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
             <span>
-              <strong>Chế độ xem trước tin đăng</strong> — Tin đăng này đang ở trạng thái <em>{rawDetail?.status || "Bản nháp"}</em> và chưa được công khai cho khách thuê trên trang tìm kiếm.
+              <strong>Chế độ xem trước tin đăng</strong> — Tin đăng này đang ở trạng thái{" "}
+              <em>{rawDetail?.status || "Bản nháp"}</em> và chưa được công khai cho khách thuê trên trang tìm kiếm.
             </span>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">
-              Trạng thái: {rawDetail?.status || "DRAFT"}
-            </span>
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            <Badge variant="warning">Trạng thái: {rawDetail?.status || "DRAFT"}</Badge>
             <Link
               href="/landlord/listings"
-              className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[11px] font-bold hover:bg-amber-700 transition-colors"
+              className="px-3 py-1.5 rounded-lg bg-amber-700 text-white text-xs font-semibold hover:bg-amber-800 transition-colors"
             >
               Về Quản lý tin
             </Link>
@@ -586,92 +647,135 @@ export default function ListingDetailPage() {
       )}
 
       {/* Top Action Bar */}
-      <div className="flex items-center justify-between text-xs text-slate-500 gap-2">
+      <div className="flex items-center justify-between text-xs text-ink-muted gap-2 flex-wrap">
         <Link
           href="/listings"
-          className="flex items-center gap-1.5 font-semibold text-slate-700 hover:text-blue-600 truncate"
+          className="inline-flex items-center gap-1.5 min-h-[40px] font-semibold text-ink-secondary hover:text-primary-700 truncate rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600"
         >
-          <ArrowLeft className="w-4 h-4 shrink-0" />
+          <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span className="hidden sm:inline">Quay lại danh sách phòng</span>
           <span className="sm:hidden">Quay lại</span>
         </Link>
 
         <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={handleShare}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 font-medium text-slate-700"
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-3 rounded-xl border border-stone-300 bg-surface hover:bg-subtle font-semibold text-ink-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600"
             title="Chia sẻ tin"
           >
-            <Share2 className="w-3.5 h-3.5" />
+            <Share2 className="w-4 h-4 text-ink-muted" aria-hidden="true" />
             <span>Chia sẻ</span>
           </button>
           <button
+            type="button"
             onClick={handleAddToCompare}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 font-medium text-slate-700"
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-3 rounded-xl border border-stone-300 bg-surface hover:bg-subtle font-semibold text-ink-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600"
           >
-            <Scale className="w-3.5 h-3.5 text-blue-600" />
+            <Scale className="w-4 h-4 text-primary-700" aria-hidden="true" />
             <span>So sánh</span>
           </button>
           <button
+            type="button"
+            aria-pressed={isFav}
             onClick={handleToggleFav}
             className={cn(
-              "flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-medium transition-colors",
+              "inline-flex items-center gap-1.5 min-h-[40px] px-3 rounded-xl border font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600",
               isFav
-                ? "bg-rose-50 border-rose-200 text-rose-600 font-bold"
-                : "border-slate-200 hover:bg-slate-50 text-slate-700"
+                ? "bg-rose-50 border-rose-200 text-rose-700"
+                : "border-stone-300 bg-surface hover:bg-subtle text-ink-primary"
             )}
           >
-            <Heart className={cn("w-3.5 h-3.5", isFav && "fill-current")} />
+            <Heart className={cn("w-4 h-4", isFav && "fill-current")} aria-hidden="true" />
             <span>{isFav ? "Đã lưu tin" : "Lưu tin"}</span>
           </button>
         </div>
       </div>
 
-      {/* Main Grid: Gallery & Details + Sticky Widget */}
+      {/* Main Grid: Gallery & Details (8 Cols) + Sticky Sidebar (4 Cols) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Left 8 Cols: Images, Specs, POIs, Reviews */}
+        {/* Left 8 Cols: Images, Specs, Map, POIs, Reviews */}
         <div className="lg:col-span-8 space-y-8">
           {/* Gallery */}
           <div className="space-y-3">
-            <div className="aspect-[16/10] rounded-3xl overflow-hidden bg-slate-100 relative shadow-md">
+            <div className="aspect-[16/10] rounded-2xl overflow-hidden bg-stone-950 relative shadow-card">
               {activeMedia ? (
-                <ListingMedia key={activeMedia.imageUrl} media={activeMedia} alt={listing.title}
-                  className="w-full h-full object-contain bg-slate-950" />
+                <ListingMedia
+                  key={activeMedia.imageUrl}
+                  media={activeMedia}
+                  alt={listing.title}
+                  className="w-full h-full object-contain bg-stone-950"
+                />
               ) : (
-                <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 gap-2">
-                  <Building2 className="w-12 h-12 opacity-40" />
+                <div className="w-full h-full flex flex-col items-center justify-center bg-subtle text-ink-muted gap-2">
+                  <Building2 className="w-12 h-12 opacity-50" aria-hidden="true" />
                   <span className="text-xs font-medium">Chưa có hình ảnh cho tin đăng này</span>
                 </div>
               )}
-              <div className="absolute top-4 left-4 flex gap-2">
-                <span className="px-3 py-1 rounded-full text-xs font-bold bg-slate-900/85 text-white backdrop-blur-md">
+
+              {/* Max 2 badges at top-left per pages/listings.md */}
+              <div className="absolute top-3.5 left-3.5 flex flex-wrap gap-2">
+                <span className="px-3 py-1 rounded-full text-xs font-semibold bg-stone-900/85 text-white">
                   {listing.roomType}
                 </span>
                 {listing.isVerifiedLandlord && (
-                  <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-600 text-white flex items-center gap-1 shadow-md">
-                    <ShieldCheck className="w-3.5 h-3.5" />
+                  <span className="px-3 py-1 rounded-full text-xs font-semibold bg-primary-600 text-white inline-flex items-center gap-1 shadow-card">
+                    <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Đã kiểm duyệt thực địa</span>
                   </span>
                 )}
               </div>
+
+              {galleryMedia.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Ảnh trước"
+                    onClick={() =>
+                      setActiveImageIndex((idx) => (idx - 1 + galleryMedia.length) % galleryMedia.length)
+                    }
+                    className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-stone-900/70 hover:bg-stone-900 text-white inline-flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  >
+                    <ChevronLeft className="w-5 h-5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Ảnh tiếp theo"
+                    onClick={() => setActiveImageIndex((idx) => (idx + 1) % galleryMedia.length)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-stone-900/70 hover:bg-stone-900 text-white inline-flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  >
+                    <ChevronRight className="w-5 h-5" aria-hidden="true" />
+                  </button>
+                  <span className="absolute bottom-3.5 right-3.5 px-3 py-1 rounded-full bg-stone-900/80 text-white text-xs font-semibold tabular-nums">
+                    {activeImageIndex + 1} / {galleryMedia.length}
+                  </span>
+                </>
+              )}
             </div>
 
-            {/* Thumbnail selector */}
+            {/* Thumbnail selector (border/opacity only, zero scale-105 layout shift) */}
             {galleryMedia.length > 1 && (
-              <div className="flex gap-3 overflow-x-auto pb-1">
+              <div className="flex gap-2.5 overflow-x-auto pb-1 no-scrollbar">
                 {galleryMedia.map((media, idx) => (
                   <button
                     key={idx}
+                    type="button"
                     onClick={() => setActiveImageIndex(idx)}
                     aria-label={`${media.mediaType === "VIDEO" ? "Xem video" : "Xem ảnh"} ${idx + 1}`}
+                    aria-pressed={activeImageIndex === idx}
                     className={cn(
-                      "w-24 h-16 rounded-2xl overflow-hidden shrink-0 border-2 transition-all",
+                      "w-24 h-16 rounded-xl overflow-hidden shrink-0 border-2 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600",
                       activeImageIndex === idx
-                        ? "border-blue-600 shadow-md scale-105"
-                        : "border-transparent opacity-70 hover:opacity-100"
+                        ? "border-primary-600 ring-2 ring-primary-600/25 opacity-100"
+                        : "border-stone-200 opacity-75 hover:opacity-100"
                     )}
                   >
-                    <ListingMedia media={media} thumbnail alt={`Media ${idx + 1}`} className="w-full h-full object-cover" />
+                    <ListingMedia
+                      media={media}
+                      thumbnail
+                      alt={`Media ${idx + 1}`}
+                      className="w-full h-full object-cover"
+                    />
                   </button>
                 ))}
               </div>
@@ -679,36 +783,40 @@ export default function ListingDetailPage() {
           </div>
 
           {/* Core Info Card */}
-          <div className="bg-white p-4 sm:p-8 rounded-3xl border border-slate-200/90 shadow-xs space-y-6">
+          <div className="bg-surface p-5 sm:p-8 rounded-2xl border border-stone-200 shadow-card space-y-6">
             {/* Promo banner */}
             {listing.discountTag && (
-              <div className="flex items-center gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
-                <Flame className="w-4 h-4 text-amber-600 shrink-0" />
+              <div className="flex items-center gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold">
+                <Flame className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
                 <span>{listing.discountTag}</span>
               </div>
             )}
 
             <div>
-              <h1 className="text-xl sm:text-2xl font-black text-slate-900 leading-snug">
+              <h1 className="font-heading text-xl sm:text-2xl lg:text-3xl font-bold text-ink-primary leading-snug tracking-tight">
                 {listing.title}
               </h1>
 
-              <div className="flex items-center gap-2 text-xs text-slate-500 mt-2">
-                <MapPin className="w-4 h-4 text-rose-500 shrink-0" />
+              <div className="flex items-center gap-2 text-xs sm:text-sm text-ink-muted mt-2.5">
+                <MapPin className="w-4 h-4 text-primary-700 shrink-0" aria-hidden="true" />
                 <span>{listing.address}</span>
               </div>
 
               {/* Rating & Review Summary */}
               {listing.rating && (
-                <div className="flex items-center gap-3 mt-3 text-xs">
-                  <div className="flex items-center gap-1 bg-amber-50 px-2 py-0.5 rounded-lg border border-amber-200/60 font-bold text-amber-700">
-                    <Star className="w-3.5 h-3.5 fill-current" />
+                <div className="flex flex-wrap items-center gap-3 mt-3 text-xs">
+                  <div className="flex items-center gap-1 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200 font-semibold text-amber-800 tabular-nums">
+                    <Star className="w-3.5 h-3.5 fill-current text-amber-600" aria-hidden="true" />
                     <span>{listing.rating} / 5.0</span>
                   </div>
-                  <span className="text-slate-500">{listing.reviewCount} lượt đánh giá thực tế</span>
-                  <span className="text-slate-300">•</span>
-                  <span className="text-emerald-600 font-semibold flex items-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span className="text-ink-muted tabular-nums">
+                    {listing.reviewCount} lượt đánh giá thực tế
+                  </span>
+                  <span aria-hidden="true" className="text-stone-300">
+                    ·
+                  </span>
+                  <span className="text-emerald-700 font-semibold flex items-center gap-1">
+                    <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                     <span>Phòng còn trống có thể vào ở ngay</span>
                   </span>
                 </div>
@@ -716,29 +824,29 @@ export default function ListingDetailPage() {
             </div>
 
             {/* Key Specs Bar */}
-            <div className="grid grid-cols-3 gap-2 sm:gap-4 p-3 sm:p-4 rounded-2xl bg-slate-50 border border-slate-200/70 text-center">
+            <div className="grid grid-cols-3 gap-2.5 sm:gap-4 p-3.5 sm:p-4 rounded-xl bg-subtle border border-stone-200 text-center">
               <div>
-                <span className="block text-[10px] sm:text-[11px] font-bold text-slate-400 uppercase">Giá thuê niêm yết</span>
-                <span className="text-base sm:text-2xl font-black text-blue-600">
+                <span className="block text-xs font-semibold text-ink-muted">Giá thuê niêm yết</span>
+                <span className="font-heading text-base sm:text-2xl font-bold text-primary-700 tabular-nums block mt-0.5">
                   {(listing.price / 1000000).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} tr
                 </span>
-                <span className="text-[10px] text-slate-500 block">/tháng</span>
+                <span className="text-xs text-ink-muted block">/tháng</span>
               </div>
               <div>
-                <span className="block text-[10px] sm:text-[11px] font-bold text-slate-400 uppercase">Diện tích sử dụng</span>
-                <span className="text-base sm:text-2xl font-black text-slate-800">
+                <span className="block text-xs font-semibold text-ink-muted">Diện tích sử dụng</span>
+                <span className="font-heading text-base sm:text-2xl font-bold text-ink-primary tabular-nums block mt-0.5">
                   {listing.area != null ? listing.area : "--"}
                 </span>
-                <span className="text-[10px] text-slate-500 block">m² sàn</span>
+                <span className="text-xs text-ink-muted block">m² sàn</span>
               </div>
               <div>
-                <span className="block text-[10px] sm:text-[11px] font-bold text-slate-400 uppercase">Tiền đặt cọc</span>
-                <span className="text-base sm:text-2xl font-black text-slate-800">
+                <span className="block text-xs font-semibold text-ink-muted">Tiền đặt cọc</span>
+                <span className="font-heading text-base sm:text-2xl font-bold text-ink-primary tabular-nums block mt-0.5">
                   {listing.deposit > 0
                     ? `${(listing.deposit / 1000000).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} tr`
                     : "0 đ"}
                 </span>
-                <span className="text-[10px] text-slate-500 block">
+                <span className="text-xs text-ink-muted block">
                   {listing.deposit > 0 ? "Theo tin đăng" : "Không yêu cầu cọc"}
                 </span>
               </div>
@@ -746,65 +854,60 @@ export default function ListingDetailPage() {
 
             {/* Detailed Description */}
             <div className="space-y-2 pt-2">
-              <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
+              <h2 className="font-heading text-sm font-bold text-ink-primary uppercase tracking-wider">
                 Mô tả chi tiết phòng trọ
-              </h3>
-              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed whitespace-pre-line">
+              </h2>
+              <p className="text-sm text-ink-secondary leading-relaxed whitespace-pre-line">
                 {listing.description}
               </p>
             </div>
 
             {/* Room & Property Specifications from Backend API */}
             {rawDetail && (
-              <div className="space-y-3 pt-4 border-t border-slate-100">
-                <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
-                  Thông số kỹ thuật phòng & Tòa nhà
-                </h3>
+              <div className="space-y-3 pt-4 border-t border-stone-200">
+                <h2 className="font-heading text-sm font-bold text-ink-primary uppercase tracking-wider">
+                  Thông số kỹ thuật phòng &amp; Tòa nhà
+                </h2>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase block">
-                      Tòa nhà / Khu trọ
-                    </span>
-                    <span className="font-bold text-slate-800 block mt-0.5 truncate" title={rawDetail.property?.name || listing.title}>
+                  <div className="p-3.5 rounded-xl bg-subtle border border-stone-200">
+                    <span className="text-xs font-medium text-ink-muted block">Tòa nhà / Khu trọ</span>
+                    <span
+                      className="font-semibold text-sm text-ink-primary block mt-1 truncate"
+                      title={rawDetail.property?.name || listing.title}
+                    >
                       {rawDetail.property?.name || listing.title}
                     </span>
                   </div>
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase block">
-                      Số phòng & Tầng
-                    </span>
-                    <span className="font-bold text-slate-800 block mt-0.5">
+                  <div className="p-3.5 rounded-xl bg-subtle border border-stone-200">
+                    <span className="text-xs font-medium text-ink-muted block">Số phòng &amp; Tầng</span>
+                    <span className="font-semibold text-sm text-ink-primary block mt-1 tabular-nums">
                       {rawDetail.room
-                        ? `P.${rawDetail.room.roomNumber} • Tầng ${rawDetail.room.floor}`
+                        ? `P.${rawDetail.room.roomNumber} · Tầng ${rawDetail.room.floor}`
                         : `Phòng #${rawDetail.roomId || listing.id}`}
                     </span>
                   </div>
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase block">
-                      Số người ở tối đa
-                    </span>
-                    <span className="font-bold text-slate-800 block mt-0.5">
+                  <div className="p-3.5 rounded-xl bg-subtle border border-stone-200">
+                    <span className="text-xs font-medium text-ink-muted block">Số người ở tối đa</span>
+                    <span className="font-semibold text-sm text-ink-primary block mt-1 tabular-nums">
                       {rawDetail.room
                         ? `Tối đa ${rawDetail.room.maxOccupants} người`
                         : "Chưa cập nhật"}
                     </span>
                   </div>
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase block">
-                      Hợp đồng tối thiểu
-                    </span>
-                    <span className="font-bold text-blue-600 block mt-0.5">
+                  <div className="p-3.5 rounded-xl bg-subtle border border-stone-200">
+                    <span className="text-xs font-medium text-ink-muted block">Hợp đồng tối thiểu</span>
+                    <span className="font-semibold text-sm text-primary-700 block mt-1 tabular-nums">
                       {rawDetail.minLeaseMonths > 0 ? `${rawDetail.minLeaseMonths} tháng` : "Linh hoạt"}
                     </span>
                   </div>
                 </div>
 
                 {rawDetail.houseRules && (
-                  <div className="p-3.5 rounded-xl bg-amber-50/60 border border-amber-200/80 text-xs space-y-1">
-                    <span className="font-bold text-amber-900 uppercase text-[11px] block">
-                      Nội quy phòng & Tòa nhà (House Rules):
+                  <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs space-y-1">
+                    <span className="font-bold text-amber-900 uppercase block">
+                      Nội quy phòng &amp; Tòa nhà (House Rules):
                     </span>
-                    <p className="text-slate-700 leading-relaxed whitespace-pre-line">
+                    <p className="text-ink-secondary leading-relaxed whitespace-pre-line">
                       {rawDetail.houseRules}
                     </p>
                   </div>
@@ -813,36 +916,36 @@ export default function ListingDetailPage() {
             )}
 
             {/* Amenities Grid */}
-            <div className="space-y-3 pt-4 border-t border-slate-100">
-              <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
-                Tiện ích & Dịch vụ đi kèm
-              </h3>
+            <div className="space-y-3 pt-4 border-t border-stone-200">
+              <h2 className="font-heading text-sm font-bold text-ink-primary uppercase tracking-wider">
+                Tiện ích &amp; Dịch vụ đi kèm
+              </h2>
               {listing.amenities.length > 0 ? (
-                <div className="grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
                   {listing.amenities.map((item) => (
                     <div
                       key={item}
-                      className="flex items-center gap-2 p-3 rounded-xl bg-blue-50/60 border border-blue-100/70 text-xs text-slate-700 font-medium"
+                      className="flex items-center gap-2 p-3 rounded-xl bg-primary-50/60 border border-primary-100 text-xs text-ink-primary font-medium"
                     >
-                      <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
+                      <CheckCircle2 className="w-4 h-4 text-primary-700 shrink-0" aria-hidden="true" />
                       <span>{item}</span>
                     </div>
                   ))}
                 </div>
               ) : (
-                <p className="text-xs text-slate-500">Chưa có thông tin tiện ích.</p>
+                <p className="text-xs text-ink-muted">Chưa có thông tin tiện ích.</p>
               )}
             </div>
 
-            {/* Map Location Section */}
+            {/* Lazy-Loaded Map Location Section */}
             {hasValidCoordinates && (
-              <div className="space-y-3 pt-4 border-t border-slate-100">
+              <div className="space-y-3 pt-4 border-t border-stone-200">
                 <div className="flex items-center justify-between flex-wrap gap-2">
-                  <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
-                    <MapPin className="w-4 h-4 text-blue-600" />
-                    <span>Vị trí phòng trọ trên bản đồ & Chỉ đường</span>
-                  </h3>
-                  <span className="text-xs text-slate-500 font-medium">
+                  <h2 className="font-heading text-sm font-bold text-ink-primary uppercase tracking-wider flex items-center gap-2">
+                    <MapPin className="w-4 h-4 text-primary-700" aria-hidden="true" />
+                    <span>Vị trí phòng trọ trên bản đồ &amp; Chỉ đường</span>
+                  </h2>
+                  <span className="text-xs text-ink-muted font-medium">
                     {rawDetail?.property?.addressDetail || listing.address}
                   </span>
                 </div>
@@ -850,43 +953,44 @@ export default function ListingDetailPage() {
                   latitude={listing.latitude}
                   longitude={listing.longitude}
                   title={rawDetail?.property?.name || listing.title}
-                  address={
-                    rawDetail?.property
-                      ? [rawDetail.property.addressDetail, rawDetail.property.wardName, rawDetail.property.provinceName]
-                          .map((p) => p?.trim())
-                          .filter((p, idx, arr): p is string => Boolean(p) && arr.findIndex((x) => x?.toLowerCase() === p?.toLowerCase()) === idx)
-                          .join(", ")
-                      : listing.address
-                  }
+                  address={resolvedMapAddress}
                   height={320}
                   heightClassName="h-[280px] sm:h-[340px]"
                 />
               </div>
             )}
 
-            {/* Nearby POIs (Section 3.2: Tiện ích tra cứu liên quan) */}
+            {/* Nearby POIs */}
             {listing.nearbyPOIs && listing.nearbyPOIs.length > 0 && (
-              <div className="space-y-3 pt-4 border-t border-slate-100">
-                <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
-                  <MapPin className="w-4 h-4 text-blue-600" />
+              <div className="space-y-3 pt-4 border-t border-stone-200">
+                <h2 className="font-heading text-sm font-bold text-ink-primary uppercase tracking-wider flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-primary-700" aria-hidden="true" />
                   <span>Tiện ích xung quanh trong bán kính 1km</span>
-                </h3>
+                </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   {listing.nearbyPOIs.map((poi, idx) => (
                     <div
                       key={idx}
-                      className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200/70"
+                      className="flex items-center justify-between gap-2 p-3 rounded-xl bg-subtle border border-stone-200"
                     >
-                      <div className="flex items-center gap-2.5">
-                        {poi.type === "school" && <GraduationCap className="w-4 h-4 text-indigo-600" />}
-                        {poi.type === "transit" && <Bus className="w-4 h-4 text-emerald-600" />}
-                        {poi.type === "market" && <ShoppingBag className="w-4 h-4 text-amber-600" />}
-                        {poi.type === "hospital" && <Building2 className="w-4 h-4 text-rose-600" />}
-                        <span className="font-semibold text-slate-800">{poi.name}</span>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {poi.type === "school" && (
+                          <GraduationCap className="w-4 h-4 text-primary-700 shrink-0" aria-hidden="true" />
+                        )}
+                        {poi.type === "transit" && (
+                          <Bus className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
+                        )}
+                        {poi.type === "market" && (
+                          <ShoppingBag className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
+                        )}
+                        {poi.type === "hospital" && (
+                          <Building2 className="w-4 h-4 text-rose-700 shrink-0" aria-hidden="true" />
+                        )}
+                        <span className="font-semibold text-ink-primary truncate">{poi.name}</span>
                       </div>
-                      <span className="text-[11px] font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md">
+                      <Badge variant="primary" className="tabular-nums shrink-0">
                         {poi.distance}
-                      </span>
+                      </Badge>
                     </div>
                   ))}
                 </div>
@@ -894,48 +998,48 @@ export default function ListingDetailPage() {
             )}
 
             {/* Transparent Utility Breakdown */}
-            <div className="space-y-3 pt-4 border-t border-slate-100">
-              <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
-                Bảng biểu phí điện nước & Phí dịch vụ
-              </h3>
+            <div className="space-y-3 pt-4 border-t border-stone-200">
+              <h2 className="font-heading text-sm font-bold text-ink-primary uppercase tracking-wider">
+                Bảng biểu phí điện nước &amp; Phí dịch vụ
+              </h2>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="p-3.5 rounded-2xl border border-amber-200 bg-amber-50/60 flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
-                    <Zap className="w-5 h-5" />
+                <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/70 flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-amber-600 text-white flex items-center justify-center shrink-0">
+                    <Zap className="w-5 h-5" aria-hidden="true" />
                   </div>
                   <div>
-                    <span className="text-[10px] font-bold text-amber-900 uppercase block">Giá điện</span>
-                    <span className="text-xs font-black text-amber-950">
+                    <span className="text-xs font-semibold text-amber-900 block">Giá điện</span>
+                    <span className="text-sm font-bold text-amber-950 tabular-nums">
                       {listing.electricityPrice != null
-                        ? `${listing.electricityPrice.toLocaleString()} đ/kWh`
+                        ? `${listing.electricityPrice.toLocaleString("vi-VN")} đ/kWh`
                         : "Chưa cập nhật"}
                     </span>
                   </div>
                 </div>
 
-                <div className="p-3.5 rounded-2xl border border-sky-200 bg-sky-50/60 flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-sky-500 text-white flex items-center justify-center shrink-0">
-                    <Droplet className="w-5 h-5" />
+                <div className="p-3.5 rounded-xl border border-sky-200 bg-sky-50/70 flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0">
+                    <Droplet className="w-5 h-5" aria-hidden="true" />
                   </div>
                   <div>
-                    <span className="text-[10px] font-bold text-sky-900 uppercase block">Giá nước</span>
-                    <span className="text-xs font-black text-sky-950">
+                    <span className="text-xs font-semibold text-sky-900 block">Giá nước</span>
+                    <span className="text-sm font-bold text-sky-950 tabular-nums">
                       {listing.waterPrice != null
-                        ? `${listing.waterPrice.toLocaleString()} đ/m³`
+                        ? `${listing.waterPrice.toLocaleString("vi-VN")} đ/m³`
                         : "Chưa cập nhật"}
                     </span>
                   </div>
                 </div>
 
-                <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50 flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-slate-700 text-white flex items-center justify-center shrink-0">
-                    <ShieldCheck className="w-5 h-5" />
+                <div className="p-3.5 rounded-xl border border-stone-200 bg-subtle flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-ink-primary text-white flex items-center justify-center shrink-0">
+                    <ShieldCheck className="w-5 h-5" aria-hidden="true" />
                   </div>
                   <div>
-                    <span className="text-[10px] font-bold text-slate-700 uppercase block">Phí dịch vụ</span>
-                    <span className="text-xs font-black text-slate-900">
+                    <span className="text-xs font-semibold text-ink-secondary block">Phí dịch vụ</span>
+                    <span className="text-sm font-bold text-ink-primary tabular-nums">
                       {listing.serviceFee != null
-                        ? `${listing.serviceFee.toLocaleString()} đ/tháng`
+                        ? `${listing.serviceFee.toLocaleString("vi-VN")} đ/tháng`
                         : "Chưa cập nhật"}
                     </span>
                   </div>
@@ -945,13 +1049,13 @@ export default function ListingDetailPage() {
 
             {/* Real Reviews Section */}
             {listing.reviews && listing.reviews.length > 0 && (
-              <div className="space-y-4 pt-4 border-t border-slate-100">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
+              <div className="space-y-4 pt-4 border-t border-stone-200">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-heading text-sm font-bold text-ink-primary uppercase tracking-wider tabular-nums">
                     Đánh giá từ khách thuê thực tế ({listing.reviews.length})
-                  </h3>
-                  <div className="flex items-center gap-1 text-amber-500 text-xs font-bold">
-                    <Star className="w-4 h-4 fill-current" />
+                  </h2>
+                  <div className="flex items-center gap-1 text-amber-600 text-xs font-bold tabular-nums">
+                    <Star className="w-4 h-4 fill-current" aria-hidden="true" />
                     <span>{listing.rating} / 5.0</span>
                   </div>
                 </div>
@@ -960,26 +1064,33 @@ export default function ListingDetailPage() {
                   {listing.reviews.map((rev) => (
                     <div
                       key={rev.id}
-                      className="p-4 rounded-2xl bg-slate-50/70 border border-slate-200/80 space-y-2 text-xs"
+                      className="p-4 rounded-xl bg-subtle border border-stone-200 space-y-2 text-xs"
                     >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <div className="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <div
+                            className="w-8 h-8 rounded-full bg-primary-600 text-white flex items-center justify-center font-bold text-xs shrink-0"
+                            aria-hidden="true"
+                          >
                             {rev.author.charAt(0)}
                           </div>
                           <div>
-                            <span className="font-bold text-slate-900 block">{rev.author}</span>
-                            <span className="text-[10px] text-slate-500">{rev.role}</span>
+                            <span className="font-semibold text-sm text-ink-primary block">
+                              {rev.author}
+                            </span>
+                            <span className="text-xs text-ink-muted">{rev.role}</span>
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-1 text-amber-500">
+                        <div className="flex items-center gap-0.5 text-amber-500" aria-label="Đánh giá 5 sao">
                           {[1, 2, 3, 4, 5].map((i) => (
-                            <Star key={i} className="w-3 h-3 fill-current" />
+                            <Star key={i} className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
                           ))}
                         </div>
                       </div>
-                      <p className="text-slate-600 leading-relaxed italic">{rev.content}</p>
+                      <p className="text-ink-secondary text-xs sm:text-sm leading-relaxed italic">
+                        {rev.content}
+                      </p>
                     </div>
                   ))}
                 </div>
@@ -989,345 +1100,74 @@ export default function ListingDetailPage() {
         </div>
 
         {/* Right 4 Cols: Sticky Commercial Contact & Estimated Cost Widget */}
-        <div className="lg:col-span-4 space-y-6 sticky top-20">
-          {/* Contact Box */}
-          <div className="bg-white p-6 rounded-3xl border border-slate-200/90 shadow-xl space-y-5">
-            <div className="space-y-3">
-              {!isLandlord ? (
-                <button
-                  onClick={openBooking}
-                  disabled={listing.status !== "Còn trống"}
-                  className="w-full py-3.5 px-4 rounded-2xl font-bold text-sm text-white bg-blue-600 hover:bg-blue-700 shadow-lg shadow-blue-500/30 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
-                >
-                  <Calendar className="w-4 h-4" />
-                  <span>Đặt Lịch Xem Phòng Miễn Phí</span>
-                </button>
-              ) : (
-                <div className="w-full py-3 px-3.5 rounded-2xl text-xs font-semibold text-slate-600 bg-slate-50 border border-slate-200/80 text-center flex items-center justify-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-slate-400" />
-                  <span>Tài khoản Chủ nhà không đặt lịch xem phòng</span>
-                </div>
-              )}
-
-              <Link
-                href={`/messages?listingId=${parseListingNumericId(listing.id)}`}
-                className="w-full py-2.5 px-3 rounded-xl font-bold text-xs text-slate-800 bg-slate-100 hover:bg-slate-200 transition-all flex items-center justify-center gap-1.5"
-              >
-                <MessageSquare className="w-3.5 h-3.5 text-blue-600" />
-                <span>Chat với chủ trọ</span>
-              </Link>
-
-              {!isPreview && !isAdmin && (
-                <button
-                  type="button"
-                  onClick={() => setIsReportOpen(true)}
-                  className="w-full py-2 px-3 rounded-xl font-semibold text-[11px] text-rose-600 hover:bg-rose-50 border border-rose-200/80 transition-all flex items-center justify-center gap-1.5"
-                >
-                  <Flag className="w-3.5 h-3.5" />
-                  <span>Báo cáo tin đăng / chủ nhà vi phạm</span>
-                </button>
-              )}
-            </div>
-
-            {/* First Month Budget Estimator Widget */}
-            <div className="pt-4 border-t border-slate-100 space-y-3">
-              <div className="flex items-center gap-2 text-slate-900 font-bold text-xs uppercase tracking-wider">
-                <Calculator className="w-4 h-4 text-blue-600" />
-                <span>Dự tính chi phí tháng đầu vào ở</span>
-              </div>
-
-              <div className="p-3.5 bg-blue-50/50 rounded-2xl border border-blue-100 space-y-2 text-xs">
-                <div className="flex justify-between text-slate-600">
-                  <span>Tiền thuê tháng đầu:</span>
-                  <span className="font-semibold text-slate-900">{listing.price.toLocaleString()} đ</span>
-                </div>
-                <div className="flex justify-between text-slate-600">
-                  <span>Tiền cọc giữ chỗ:</span>
-                  <span className="font-semibold text-slate-900">{listing.deposit.toLocaleString()} đ</span>
-                </div>
-                {listing.electricityPrice != null && (
-                  <div className="flex justify-between text-slate-600">
-                    <span>Dự kiến điện ({estElecUsage} kWh):</span>
-                    <span className="font-semibold text-slate-900">{estElecCost.toLocaleString()} đ</span>
-                  </div>
-                )}
-                {listing.waterPrice != null && (
-                  <div className="flex justify-between text-slate-600">
-                    <span>Dự kiến nước ({estWaterUsage} m³):</span>
-                    <span className="font-semibold text-slate-900">{estWaterCost.toLocaleString()} đ</span>
-                  </div>
-                )}
-                {listing.serviceFee != null && (
-                  <div className="flex justify-between text-slate-600">
-                    <span>Phí dịch vụ:</span>
-                    <span className="font-semibold text-slate-900">{estServiceFee.toLocaleString()} đ</span>
-                  </div>
-                )}
-
-                <div className="pt-2 border-t border-blue-200/80 flex justify-between font-black text-sm text-blue-900">
-                  <span>Tổng ước tính ban đầu:</span>
-                  <span className="text-blue-700">{firstMonthTotal.toLocaleString()} VNĐ</span>
-                </div>
-              </div>
-
-              <p className="text-[10px] text-slate-400 italic text-center">
-                * Tính theo các biểu phí đã công bố từ hệ thống cho tin đăng này.
-              </p>
-            </div>
-          </div>
-        </div>
+        <ListingDetailSidebar
+          listing={listing}
+          numericListingId={numericListingId}
+          isLandlord={isLandlord}
+          isPreview={isPreview}
+          estElecUsage={estElecUsage}
+          estWaterUsage={estWaterUsage}
+          estElecCost={estElecCost}
+          estWaterCost={estWaterCost}
+          estServiceFee={estServiceFee}
+          firstMonthTotal={firstMonthTotal}
+          onOpenBooking={openBooking}
+          onOpenReport={() => {
+            setReportError(null);
+            setIsReportOpen(true);
+          }}
+        />
       </div>
 
       {/* Booking Modal */}
-      <Modal
-        isOpen={isBookingOpen && !authLoading && !!user && role === "Tenant"}
+      <ListingBookingModal
+        isOpen={isBookingOpen && !authLoading && Boolean(user) && role === "Tenant"}
         onClose={() => setIsBookingOpen(false)}
-        title="Đặt Lịch Hẹn Xem Phòng Trực Tiếp (Miễn Phí)"
-        description="Điền thông tin và thời gian mong muốn, chủ nhà sẽ liên hệ xác nhận trong vòng 15 phút."
-        maxWidth="md"
-      >
-        <form onSubmit={handleBookViewing} className="space-y-4">
-          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
-            <span className="font-bold text-slate-900 block line-clamp-1">{listing.title}</span>
-            <span className="text-slate-500 block">{listing.address}</span>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-              Họ tên người xem
-            </label>
-            <input
-              type="text"
-              required
-              value={tenantName}
-              onChange={(e) => setTenantName(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-              Số điện thoại liên hệ
-            </label>
-            <input
-              type="tel"
-              required
-              value={tenantPhone}
-              onChange={(e) => setTenantPhone(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                Ngày muốn xem
-              </label>
-              <input
-                type="date"
-                required
-                value={bookingDate}
-                onChange={(e) => setBookingDate(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                Giờ xem
-              </label>
-              <input
-                type="time"
-                required
-                value={bookingTime}
-                onChange={(e) => setBookingTime(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                Thời lượng xem
-              </label>
-              <select
-                value={durationMinutes}
-                onChange={(e) => setDurationMinutes(Number(e.target.value))}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white"
-              >
-                <option value={30}>30 phút (Tiêu chuẩn)</option>
-                <option value={45}>45 phút</option>
-                <option value={60}>60 phút (Xem kỹ)</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                Hình thức xem phòng
-              </label>
-              <select
-                value={isVirtualViewing ? "virtual" : "inperson"}
-                onChange={(e) => setIsVirtualViewing(e.target.value === "virtual")}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white"
-              >
-                <option value="inperson">Xem trực tiếp tại phòng</option>
-                <option value="virtual">Xem online (Video Call)</option>
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-              Ghi chú thêm cho chủ nhà
-            </label>
-            <textarea
-              rows={2}
-              placeholder="Ví dụ: Cháu đi xe máy, có cần mang CMND/CCCD khi đến xem không ạ..."
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
-            />
-          </div>
-
-          <div className="flex gap-3 pt-2">
-            <button
-              type="button"
-              onClick={() => setIsBookingOpen(false)}
-              className="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
-            >
-              Hủy
-            </button>
-            <button
-              type="submit"
-              disabled={bookingLoading}
-              className="flex-1 py-2.5 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 shadow-md shadow-blue-500/20 disabled:opacity-50"
-            >
-              {bookingLoading ? "Đang gửi yêu cầu..." : "Xác nhận gửi lịch hẹn"}
-            </button>
-          </div>
-        </form>
-      </Modal>
+        listingTitle={listing.title}
+        listingAddress={listing.address}
+        tenantName={tenantName}
+        onTenantNameChange={setTenantName}
+        tenantPhone={tenantPhone}
+        onTenantPhoneChange={setTenantPhone}
+        bookingDate={bookingDate}
+        onBookingDateChange={setBookingDate}
+        bookingTime={bookingTime}
+        onBookingTimeChange={setBookingTime}
+        durationMinutes={durationMinutes}
+        onDurationChange={setDurationMinutes}
+        isVirtualViewing={isVirtualViewing}
+        onVirtualChange={setIsVirtualViewing}
+        note={note}
+        onNoteChange={setNote}
+        submitting={bookingLoading}
+        errorMsg={bookingError}
+        onSubmit={handleBookViewing}
+      />
 
       {/* Violation Report Modal */}
-      <Modal
+      <ListingReportModal
         isOpen={isReportOpen}
         onClose={() => setIsReportOpen(false)}
-        title="Báo Cáo Vi Phạm"
-        description="Phản ánh tin đăng sai sự thật, lừa đảo hoặc hành vi vi phạm của chủ nhà để quản trị viên xử lý."
-        maxWidth="md"
-      >
-        <form onSubmit={handleSubmitReport} className="space-y-4">
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-              Đối tượng báo cáo
-            </label>
-            <select
-              value={reportTargetType}
-              onChange={(e) => setReportTargetType(e.target.value as "LISTING" | "LANDLORD")}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white"
-            >
-              <option value="LISTING">Tin đăng này</option>
-              <option value="LANDLORD">Chủ nhà của tin đăng</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-              Lý do vi phạm (bắt buộc)
-            </label>
-            <input
-              type="text"
-              required
-              minLength={3}
-              maxLength={255}
-              placeholder="VD: Tin đăng giả mạo giá / Yêu cầu đặt cọc trước khi xem..."
-              value={reportReason}
-              onChange={(e) => setReportReason(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-              Mô tả chi tiết
-            </label>
-            <textarea
-              rows={3}
-              maxLength={2000}
-              placeholder="Mô tả cụ thể sự việc bạn gặp phải..."
-              value={reportDescription}
-              onChange={(e) => setReportDescription(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-              Link ảnh / bằng chứng (nếu có)
-            </label>
-            <input
-              type="url"
-              maxLength={500}
-              placeholder="https://..."
-              value={reportEvidenceUrl}
-              onChange={(e) => setReportEvidenceUrl(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
-            />
-          </div>
-
-          <div className="flex gap-3 pt-2">
-            <button
-              type="button"
-              onClick={() => setIsReportOpen(false)}
-              className="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
-            >
-              Hủy
-            </button>
-            <button
-              type="submit"
-              disabled={reportLoading}
-              className="flex-1 py-2.5 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 disabled:opacity-50"
-            >
-              {reportLoading ? "Đang gửi..." : "Gửi báo cáo"}
-            </button>
-          </div>
-        </form>
-      </Modal>
+        targetType={reportTargetType}
+        onTargetTypeChange={setReportTargetType}
+        reason={reportReason}
+        onReasonChange={setReportReason}
+        description={reportDescription}
+        onDescriptionChange={setReportDescription}
+        evidenceUrl={reportEvidenceUrl}
+        onEvidenceUrlChange={setReportEvidenceUrl}
+        submitting={reportLoading}
+        errorMsg={reportError}
+        onSubmit={handleSubmitReport}
+      />
 
       {/* Mobile Fixed Bottom CTA Bar */}
-      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-lg border-t border-slate-200/90 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] px-4 py-2.5 flex items-center justify-between gap-3 safe-bottom">
-        <div>
-          <span className="text-[10px] font-bold text-slate-400 uppercase block">Giá thuê</span>
-          <div className="flex items-baseline gap-1">
-            <span className="text-base sm:text-lg font-black text-blue-600">
-              {(listing.price / 1000000).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} tr
-            </span>
-            <span className="text-[10px] text-slate-500 font-medium">/tháng</span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Link
-            href={`/messages?listingId=${parseListingNumericId(listing.id)}`}
-            className="p-2.5 rounded-xl font-bold text-xs text-slate-700 bg-slate-100 hover:bg-slate-200 transition-all flex items-center justify-center shrink-0"
-            title="Chat với chủ trọ"
-          >
-            <MessageSquare className="w-4 h-4 text-blue-600" />
-          </Link>
-
-          {!isLandlord ? (
-            <button
-              onClick={openBooking}
-              disabled={listing.status !== "Còn trống"}
-              className="py-2.5 px-4 rounded-xl font-bold text-xs text-white bg-blue-600 hover:bg-blue-700 shadow-md shadow-blue-500/25 transition-all flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
-            >
-              <Calendar className="w-3.5 h-3.5" />
-              <span>Đặt lịch xem</span>
-            </button>
-          ) : (
-            <span className="text-[11px] text-slate-500 font-medium px-2">Kênh chủ nhà</span>
-          )}
-        </div>
-      </div>
+      <ListingMobileCtaBar
+        listing={listing}
+        numericListingId={numericListingId}
+        isLandlord={isLandlord}
+        onOpenBooking={openBooking}
+      />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { Suspense } from "react";
-import { RefreshCw } from "lucide-react";
+import { LoadingSpinner } from "@/components/FeedbackStates";
 import { useLandlordAnalytics } from "@/features/billing/useLandlordAnalytics";
 import { LandlordAnalyticsShell } from "@/features/billing/LandlordAnalyticsShell";
 import { DashboardOverviewSection } from "@/features/billing/DashboardOverviewSection";
@@ -13,9 +13,8 @@ function LandlordDashboardContent() {
 
   return (
     <LandlordAnalyticsShell
-      activeSection="dashboard"
-      title="Dashboard Tổng Quan Chủ Nhà"
-      subtitle="Theo dõi số căn trống, căn đang thuê, tin đang hiển thị, phễu khách quan tâm và lịch xem phòng trong ngày."
+      title="Tổng quan cho thuê"
+      subtitle="Phòng trống, lượt quan tâm và lịch xem phòng"
       redirectPath="/landlord/dashboard"
       user={analytics.user}
       role={analytics.role}
@@ -29,7 +28,6 @@ function LandlordDashboardContent() {
       error={analytics.error}
       data={analytics.data}
       onRefresh={analytics.refresh}
-      filterQuery={filterQuery}
     >
       {(data) => (
         <div className="space-y-6">
@@ -49,9 +47,8 @@ export default function LandlordDashboardPage() {
   return (
     <Suspense
       fallback={
-        <div className="max-w-7xl mx-auto px-4 py-20 text-center space-y-3">
-          <RefreshCw className="w-8 h-8 text-blue-600 animate-spin mx-auto" />
-          <p className="text-xs text-slate-500 font-medium">Đang tải Dashboard Chủ nhà...</p>
+        <div className="max-w-7xl mx-auto px-4 py-20">
+          <LoadingSpinner label="Đang tải Dashboard Chủ nhà..." />
         </div>
       }
     >

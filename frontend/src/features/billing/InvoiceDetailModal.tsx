@@ -2,6 +2,17 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { Modal } from "@/components/Modal";
+import { Badge } from "@/components/Badge";
+import { Button } from "@/components/Button";
+import { ErrorState, LoadingSpinner } from "@/components/FeedbackStates";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/Table";
 import { useToast } from "@/components/Toast";
 import { billingApi } from "@/lib/billing-api";
 import { BillingInvoiceDetailDto } from "@/types";
@@ -20,7 +31,6 @@ import {
 } from "@/features/billing/billing-helpers";
 import { cn } from "@/lib/utils";
 import {
-  AlertTriangle,
   Calendar,
   CheckCircle2,
   Clock,
@@ -28,9 +38,7 @@ import {
   ExternalLink,
   FileText,
   History,
-  Loader2,
   Receipt,
-  RefreshCw,
   Zap,
   Droplet,
 } from "lucide-react";
@@ -132,54 +140,35 @@ export function InvoiceDetailModal({
       maxWidth="2xl"
     >
       {loading ? (
-        <div className="py-12 flex flex-col items-center justify-center gap-3 text-slate-500">
-          <Loader2 className="w-7 h-7 animate-spin text-blue-600" />
-          <span className="text-xs font-medium">Đang tải chi tiết hóa đơn...</span>
-        </div>
+        <LoadingSpinner label="Đang tải chi tiết hóa đơn..." className="py-12" />
       ) : errorMsg ? (
-        <div className="p-6 rounded-2xl bg-rose-50 border border-rose-200 text-center space-y-3">
-          <AlertTriangle className="w-8 h-8 text-rose-500 mx-auto" />
-          <p className="text-xs font-semibold text-rose-800">{errorMsg}</p>
-          <button
-            type="button"
-            onClick={loadDetail}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-rose-200 text-xs font-bold text-rose-700 hover:bg-rose-100 transition-colors"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Thử lại</span>
-          </button>
-        </div>
+        <ErrorState message={errorMsg} onRetry={loadDetail} />
       ) : detail && statusMeta ? (
         <div className="space-y-6">
           {/* Header Metadata */}
-          <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-slate-50 border border-slate-200/80">
+          <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-subtle border border-stone-200">
             <div className="space-y-1">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded-md bg-white border border-slate-200 text-slate-800">
+                <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded-md bg-surface border border-stone-200 text-ink-primary">
                   {detail.invoiceCode}
                 </span>
-                <span
-                  className={cn(
-                    "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border",
-                    statusMeta.badgeClass
-                  )}
-                >
+                <Badge variant={statusMeta.badgeVariant}>
                   <span className={cn("w-1.5 h-1.5 rounded-full", statusMeta.dotClass)} />
                   {statusMeta.label}
-                </span>
+                </Badge>
               </div>
-              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 pt-1">
+              <div className="flex flex-wrap items-center gap-3 text-xs text-ink-secondary pt-1">
                 <span className="inline-flex items-center gap-1">
-                  <FileText className="w-3.5 h-3.5 text-slate-400" />
+                  <FileText className="w-3.5 h-3.5 text-ink-muted" />
                   <span>Hợp đồng: </span>
-                  <strong className="text-slate-900">
+                  <strong className="text-ink-primary">
                     {detail.contractCode || contractInfo?.contractCode || `#${detail.contractId}`}
                   </strong>
                 </span>
                 <span className="inline-flex items-center gap-1">
-                  <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                  <Calendar className="w-3.5 h-3.5 text-ink-muted" />
                   <span>Hạn thanh toán: </span>
-                  <strong className={detail.status === "OVERDUE" ? "text-rose-600" : "text-slate-900"}>
+                  <strong className={detail.status === "OVERDUE" ? "text-rose-700" : "text-ink-primary"}>
                     {formatDate(detail.dueDate)}
                   </strong>
                 </span>
@@ -188,7 +177,7 @@ export function InvoiceDetailModal({
 
             {detail.paidAt && (
               <div className="text-right text-xs">
-                <span className="text-slate-400 block">Thanh toán lúc</span>
+                <span className="text-ink-muted block">Thanh toán lúc</span>
                 <span className="font-bold text-emerald-700 inline-flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   {formatDateTime(detail.paidAt)}
@@ -198,10 +187,10 @@ export function InvoiceDetailModal({
           </div>
 
           {detail.status === "CANCELLED" && detail.cancelReason && (
-            <div className="p-3.5 rounded-xl bg-slate-100 border border-slate-200 text-xs text-slate-700">
+            <div className="p-3.5 rounded-xl bg-subtle border border-stone-200 text-xs text-ink-secondary">
               <strong className="font-bold">Lý do hủy hóa đơn:</strong> {detail.cancelReason}
               {detail.cancelledAt && (
-                <span className="block text-[11px] text-slate-500 mt-0.5">
+                <span className="block text-xs text-ink-muted mt-0.5">
                   Thời điểm hủy: {formatDateTime(detail.cancelledAt)}
                 </span>
               )}
@@ -210,66 +199,66 @@ export function InvoiceDetailModal({
 
           {/* Breakdown & Payment Summary */}
           <div className="space-y-3">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-              <Receipt className="w-3.5 h-3.5 text-blue-600" />
+            <h4 className="text-xs font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
+              <Receipt className="w-3.5 h-3.5 text-primary-600" />
               <span>Chi tiết các khoản trong kỳ</span>
             </h4>
 
-            <div className="rounded-2xl border border-slate-200 overflow-hidden">
-              <div className="divide-y divide-slate-100 text-xs bg-white">
+            <div className="rounded-2xl border border-stone-200 overflow-hidden">
+              <div className="divide-y divide-stone-100 text-xs bg-surface">
                 <div className="flex items-center justify-between px-4 py-2.5">
-                  <span className="text-slate-600">Tiền thuê phòng</span>
-                  <span className="font-semibold text-slate-900">{formatVnd(detail.rentAmount)}</span>
+                  <span className="text-ink-secondary">Tiền thuê phòng</span>
+                  <span className="font-semibold text-ink-primary tabular-nums">{formatVnd(detail.rentAmount)}</span>
                 </div>
                 <div className="flex items-center justify-between px-4 py-2.5">
                   <div>
-                    <span className="text-slate-600">Tiền điện</span>
+                    <span className="text-ink-secondary">Tiền điện</span>
                     {reading && (
-                      <span className="block text-[11px] text-slate-400">
+                      <span className="block text-xs text-ink-muted">
                         Chỉ số: {reading.electricityOld} → {reading.electricityNew} ({reading.electricityUsage} kWh × {formatVnd(reading.electricityUnitPrice)}/kWh)
                       </span>
                     )}
                   </div>
-                  <span className="font-semibold text-slate-900">{formatVnd(detail.electricityAmount)}</span>
+                  <span className="font-semibold text-ink-primary tabular-nums">{formatVnd(detail.electricityAmount)}</span>
                 </div>
                 <div className="flex items-center justify-between px-4 py-2.5">
                   <div>
-                    <span className="text-slate-600">Tiền nước</span>
+                    <span className="text-ink-secondary">Tiền nước</span>
                     {reading && (
-                      <span className="block text-[11px] text-slate-400">
+                      <span className="block text-xs text-ink-muted">
                         Chỉ số: {reading.waterOld} → {reading.waterNew} ({reading.waterUsage} m³ × {formatVnd(reading.waterUnitPrice)}/m³)
                       </span>
                     )}
                   </div>
-                  <span className="font-semibold text-slate-900">{formatVnd(detail.waterAmount)}</span>
+                  <span className="font-semibold text-ink-primary tabular-nums">{formatVnd(detail.waterAmount)}</span>
                 </div>
                 <div className="flex items-center justify-between px-4 py-2.5">
-                  <span className="text-slate-600">Phí dịch vụ khác</span>
-                  <span className="font-semibold text-slate-900">{formatVnd(detail.serviceAmount)}</span>
+                  <span className="text-ink-secondary">Phí dịch vụ khác</span>
+                  <span className="font-semibold text-ink-primary tabular-nums">{formatVnd(detail.serviceAmount)}</span>
                 </div>
                 {detail.discountAmount > 0 && (
                   <div className="flex items-center justify-between px-4 py-2.5 bg-emerald-50/40">
                     <span className="text-emerald-700 font-medium">Giảm trừ / Khấu trừ</span>
-                    <span className="font-bold text-emerald-700">-{formatVnd(detail.discountAmount)}</span>
+                    <span className="font-bold text-emerald-700 tabular-nums">-{formatVnd(detail.discountAmount)}</span>
                   </div>
                 )}
               </div>
 
-              <div className="grid grid-cols-1 xs:grid-cols-3 gap-2.5 sm:gap-2 bg-slate-50 border-t border-slate-200 px-4 py-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-2 bg-subtle border-t border-stone-200 px-4 py-3 text-xs">
                 <div>
-                  <span className="text-slate-400 block text-[11px]">Tổng phải trả</span>
-                  <span className="font-black text-slate-900 text-sm">{formatVnd(detail.totalAmount)}</span>
+                  <span className="text-ink-muted block text-xs">Tổng phải trả</span>
+                  <span className="font-black text-ink-primary text-sm tabular-nums">{formatVnd(detail.totalAmount)}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[11px]">Đã thanh toán</span>
-                  <span className="font-black text-emerald-600 text-sm">{formatVnd(detail.paidAmount)}</span>
+                  <span className="text-ink-muted block text-xs">Đã thanh toán</span>
+                  <span className="font-black text-emerald-700 text-sm tabular-nums">{formatVnd(detail.paidAmount)}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[11px]">Còn nợ</span>
+                  <span className="text-ink-muted block text-xs">Còn nợ</span>
                   <span
                     className={cn(
-                      "font-black text-sm",
-                      remainingDebt > 0 ? "text-rose-600" : "text-slate-700"
+                      "font-black text-sm tabular-nums",
+                      remainingDebt > 0 ? "text-rose-700" : "text-ink-secondary"
                     )}
                   >
                     {formatVnd(remainingDebt)}
@@ -282,90 +271,90 @@ export function InvoiceDetailModal({
           {/* Utility Meter Reading Breakdown Table (if available) */}
           {reading && (
             <div className="space-y-2.5">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                <Zap className="w-3.5 h-3.5 text-amber-500" />
+              <h4 className="text-xs font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
+                <Zap className="w-3.5 h-3.5 text-amber-600" />
                 <span>Bảng chỉ số tiêu thụ điện nước trong kỳ (Chốt ngày {formatDate(reading.readingDate)})</span>
               </h4>
               {/* Mobile Summary Cards (< sm) */}
               <div className="sm:hidden space-y-2">
                 <div className="p-3 rounded-xl border border-amber-200/70 bg-amber-50/40 text-xs space-y-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-slate-800 inline-flex items-center gap-1.5">
-                      <Zap className="w-3.5 h-3.5 text-amber-500" />
+                    <span className="font-bold text-ink-primary inline-flex items-center gap-1.5">
+                      <Zap className="w-3.5 h-3.5 text-amber-600" />
                       Điện sinh hoạt ({reading.electricityUsage} kWh)
                     </span>
-                    <span className="font-bold text-slate-900">{formatVnd(reading.electricityCost)}</span>
+                    <span className="font-bold text-ink-primary tabular-nums">{formatVnd(reading.electricityCost)}</span>
                   </div>
-                  <div className="text-[11px] text-slate-600 font-mono">
+                  <div className="text-xs text-ink-secondary font-mono">
                     {reading.electricityOld} → {reading.electricityNew} · {formatVnd(reading.electricityUnitPrice)}/kWh
                   </div>
                 </div>
-                <div className="p-3 rounded-xl border border-sky-200/70 bg-sky-50/40 text-xs space-y-1">
+                <div className="p-3 rounded-xl border border-blue-200/70 bg-blue-50/40 text-xs space-y-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-slate-800 inline-flex items-center gap-1.5">
-                      <Droplet className="w-3.5 h-3.5 text-sky-500" />
+                    <span className="font-bold text-ink-primary inline-flex items-center gap-1.5">
+                      <Droplet className="w-3.5 h-3.5 text-blue-600" />
                       Nước sinh hoạt ({reading.waterUsage} m³)
                     </span>
-                    <span className="font-bold text-slate-900">{formatVnd(reading.waterCost)}</span>
+                    <span className="font-bold text-ink-primary tabular-nums">{formatVnd(reading.waterCost)}</span>
                   </div>
-                  <div className="text-[11px] text-slate-600 font-mono">
+                  <div className="text-xs text-ink-secondary font-mono">
                     {reading.waterOld} → {reading.waterNew} · {formatVnd(reading.waterUnitPrice)}/m³
                   </div>
                 </div>
               </div>
 
               {/* Desktop Table (>= sm) */}
-              <div className="hidden sm:block overflow-x-auto rounded-2xl border border-slate-200">
-                <table className="w-full text-left text-xs bg-white">
-                  <thead>
-                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold">
-                      <th className="py-2 px-3">Khoản mục</th>
-                      <th className="py-2 px-3 text-right">Chỉ số đầu</th>
-                      <th className="py-2 px-3 text-right">Chỉ số cuối</th>
-                      <th className="py-2 px-3 text-right">Tiêu thụ</th>
-                      <th className="py-2 px-3 text-right">Đơn giá</th>
-                      <th className="py-2 px-3 text-right">Thành tiền</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    <tr>
-                      <td className="py-2.5 px-3 font-bold text-slate-800 flex items-center gap-1.5">
-                        <Zap className="w-3.5 h-3.5 text-amber-500" />
+              <div className="hidden sm:block">
+                <Table className="text-xs">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="px-3 py-2">Khoản mục</TableHead>
+                      <TableHead numeric className="px-3 py-2">Chỉ số đầu</TableHead>
+                      <TableHead numeric className="px-3 py-2">Chỉ số cuối</TableHead>
+                      <TableHead numeric className="px-3 py-2">Tiêu thụ</TableHead>
+                      <TableHead numeric className="px-3 py-2">Đơn giá</TableHead>
+                      <TableHead numeric className="px-3 py-2">Thành tiền</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    <TableRow>
+                      <TableCell className="px-3 py-2.5 text-xs font-bold text-ink-primary flex items-center gap-1.5">
+                        <Zap className="w-3.5 h-3.5 text-amber-600" />
                         <span>Điện sinh hoạt (kWh)</span>
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono">{reading.electricityOld}</td>
-                      <td className="py-2.5 px-3 text-right font-mono font-bold">{reading.electricityNew}</td>
-                      <td className="py-2.5 px-3 text-right font-bold text-amber-700">{reading.electricityUsage} kWh</td>
-                      <td className="py-2.5 px-3 text-right">{formatVnd(reading.electricityUnitPrice)}</td>
-                      <td className="py-2.5 px-3 text-right font-bold text-slate-900">{formatVnd(reading.electricityCost)}</td>
-                    </tr>
-                    <tr>
-                      <td className="py-2.5 px-3 font-bold text-slate-800 flex items-center gap-1.5">
-                        <Droplet className="w-3.5 h-3.5 text-sky-500" />
+                      </TableCell>
+                      <TableCell numeric className="px-3 py-2.5 text-xs font-mono font-normal">{reading.electricityOld}</TableCell>
+                      <TableCell numeric className="px-3 py-2.5 text-xs font-mono font-bold">{reading.electricityNew}</TableCell>
+                      <TableCell numeric className="px-3 py-2.5 text-xs font-bold text-amber-700">{reading.electricityUsage} kWh</TableCell>
+                      <TableCell numeric className="px-3 py-2.5 text-xs font-normal">{formatVnd(reading.electricityUnitPrice)}</TableCell>
+                      <TableCell numeric className="px-3 py-2.5 text-xs font-bold text-ink-primary">{formatVnd(reading.electricityCost)}</TableCell>
+                    </TableRow>
+                    <TableRow>
+                      <TableCell className="px-3 py-2.5 text-xs font-bold text-ink-primary flex items-center gap-1.5">
+                        <Droplet className="w-3.5 h-3.5 text-blue-600" />
                         <span>Nước sinh hoạt (m³)</span>
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono">{reading.waterOld}</td>
-                      <td className="py-2.5 px-3 text-right font-mono font-bold">{reading.waterNew}</td>
-                      <td className="py-2.5 px-3 text-right font-bold text-sky-700">{reading.waterUsage} m³</td>
-                      <td className="py-2.5 px-3 text-right">{formatVnd(reading.waterUnitPrice)}</td>
-                      <td className="py-2.5 px-3 text-right font-bold text-slate-900">{formatVnd(reading.waterCost)}</td>
-                    </tr>
-                  </tbody>
-                </table>
+                      </TableCell>
+                      <TableCell numeric className="px-3 py-2.5 text-xs font-mono font-normal">{reading.waterOld}</TableCell>
+                      <TableCell numeric className="px-3 py-2.5 text-xs font-mono font-bold">{reading.waterNew}</TableCell>
+                      <TableCell numeric className="px-3 py-2.5 text-xs font-bold text-blue-700">{reading.waterUsage} m³</TableCell>
+                      <TableCell numeric className="px-3 py-2.5 text-xs font-normal">{formatVnd(reading.waterUnitPrice)}</TableCell>
+                      <TableCell numeric className="px-3 py-2.5 text-xs font-bold text-ink-primary">{formatVnd(reading.waterCost)}</TableCell>
+                    </TableRow>
+                  </TableBody>
+                </Table>
               </div>
             </div>
           )}
 
           {/* Payment CTA */}
           {payable && (
-            <div className="p-4 rounded-2xl bg-blue-50/70 border border-blue-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="p-4 rounded-2xl bg-primary-50/70 border border-primary-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="space-y-1">
-                <p className="text-xs font-bold text-blue-950">
+                <p className="text-xs font-bold text-primary-900">
                   {activePending
                     ? "Bạn đang có phiên thanh toán VNPay chờ hoàn tất"
                     : "Thanh toán hóa đơn trực tuyến qua cổng VNPay"}
                 </p>
-                <p className="text-[11px] text-blue-700">
+                <p className="text-xs text-primary-700">
                   {activePending ? (
                     <>
                       Mã giao dịch <span className="font-mono font-bold">{activePending.paymentCode}</span> còn hiệu lực đến{" "}
@@ -377,47 +366,34 @@ export function InvoiceDetailModal({
                 </p>
               </div>
 
-              <button
-                type="button"
-                disabled={paying}
+              <Button
+                variant="primary"
+                size="md"
+                loading={paying}
                 onClick={handlePayNow}
-                className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-bold shadow-sm shadow-blue-500/25 transition-all inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+                leftIcon={<CreditCard className="w-4 h-4" />}
+                className="shrink-0"
               >
-                {paying ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <CreditCard className="w-4 h-4" />
-                )}
-                <span>
-                  {paying
-                    ? "Đang chuyển hướng..."
-                    : activePending
-                    ? "Tiếp tục thanh toán VNPay"
-                    : "Thanh toán qua VNPay"}
-                </span>
-              </button>
+                {paying
+                  ? "Đang chuyển hướng..."
+                  : activePending
+                  ? "Tiếp tục thanh toán VNPay"
+                  : "Thanh toán qua VNPay"}
+              </Button>
             </div>
           )}
 
           {/* Payment History */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                <History className="w-3.5 h-3.5 text-blue-600" />
+              <h4 className="text-xs font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
+                <History className="w-3.5 h-3.5 text-primary-600" />
                 <span>Lịch sử giao dịch thanh toán ({detail.payments.length})</span>
               </h4>
-              <button
-                type="button"
-                onClick={loadDetail}
-                className="text-[11px] font-bold text-blue-600 hover:text-blue-700 inline-flex items-center gap-1"
-              >
-                <RefreshCw className="w-3 h-3" />
-                <span>Cập nhật</span>
-              </button>
             </div>
 
             {detail.payments.length === 0 ? (
-              <div className="p-6 text-center rounded-2xl bg-slate-50 border border-slate-100 text-xs text-slate-500">
+              <div className="p-6 text-center rounded-2xl bg-subtle border border-stone-200 text-xs text-ink-muted">
                 Chưa có giao dịch thanh toán nào cho hóa đơn này.
               </div>
             ) : (
@@ -432,29 +408,24 @@ export function InvoiceDetailModal({
                   return (
                     <div
                       key={payment.id}
-                      className="p-3.5 rounded-xl border border-slate-200/80 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      className="p-3.5 rounded-xl border border-stone-200 bg-surface flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
                       <div className="space-y-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-mono text-xs font-bold text-slate-900 break-all">
+                          <span className="font-mono text-xs font-bold text-ink-primary break-all">
                             {payment.paymentCode}
                           </span>
-                          <span
-                            className={cn(
-                              "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border",
-                              pMeta.badgeClass
-                            )}
-                          >
+                          <Badge variant={pMeta.badgeVariant}>
                             <span className={cn("w-1.5 h-1.5 rounded-full", pMeta.dotClass)} />
                             {pMeta.label}
-                          </span>
-                          <span className="text-[11px] font-semibold text-slate-500">
+                          </Badge>
+                          <span className="text-xs font-semibold text-ink-muted">
                             • {getPaymentMethodLabel(payment.paymentMethod)}
                             {payment.bankCode ? ` (${payment.bankCode})` : ""}
                           </span>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted">
                           <span className="inline-flex items-center gap-1">
                             <Clock className="w-3 h-3" />
                             Tạo lúc: {formatDateTime(payment.createdAt)}
@@ -473,13 +444,13 @@ export function InvoiceDetailModal({
                       </div>
 
                       <div className="flex sm:flex-col items-center sm:items-end justify-between gap-1.5 shrink-0">
-                        <span className="font-black text-sm text-slate-900">
+                        <span className="font-black text-sm text-ink-primary tabular-nums">
                           {formatVnd(payment.amount)}
                         </span>
                         {canResume && payment.paymentUrl && (
                           <a
                             href={payment.paymentUrl}
-                            className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:text-blue-700"
+                            className="inline-flex items-center gap-1 text-xs font-bold text-primary-700 hover:text-primary-800"
                           >
                             <span>Mở lại VNPay</span>
                             <ExternalLink className="w-3 h-3" />

@@ -5,54 +5,18 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { RoleGuard } from "@/features/auth/RoleGuard";
 import { useAuth } from "@/features/auth/AuthContext";
-import { getStoredToken, parseListingNumericId, viewingsApi, listingsApi } from "@/lib/api-client";
-import { BackendViewingStatus, ViewingAppointmentDto, ListingSummaryDto } from "@/types";
 import { useToast } from "@/components/Toast";
-import { Modal } from "@/components/Modal";
+import { Button } from "@/components/Button";
+import { EmptyState, ErrorState, Skeleton } from "@/components/FeedbackStates";
+import { ViewingAppointmentCard } from "@/features/viewings/ViewingAppointmentCard";
 import {
-  Calendar,
-  Clock,
-  MapPin,
-  CheckCircle2,
-  XCircle,
-  ArrowRight,
-  Phone,
-  Video,
-  MessageSquare,
-  Plus,
-  RefreshCw,
-  User,
-  ExternalLink,
-  AlertCircle,
-  Search,
-} from "lucide-react";
+  BookViewingModal,
+  CancelViewingModal,
+} from "@/features/viewings/ViewingModals";
+import { getStoredToken, viewingsApi, listingsApi } from "@/lib/api-client";
+import { ViewingAppointmentDto, ListingSummaryDto } from "@/types";
 import { cn, NOTIFICATION_OPENED_EVENT } from "@/lib/utils";
-
-const STATUS_CONFIG: Record<
-  BackendViewingStatus,
-  { label: string; badgeClass: string; dotClass: string }
-> = {
-  PENDING: {
-    label: "Chờ chủ nhà xác nhận",
-    badgeClass: "bg-amber-50 text-amber-700 border-amber-200",
-    dotClass: "bg-amber-500",
-  },
-  CONFIRMED: {
-    label: "Đã xác nhận lịch hẹn",
-    badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
-    dotClass: "bg-emerald-500",
-  },
-  COMPLETED: {
-    label: "Đã hoàn thành xem phòng",
-    badgeClass: "bg-blue-50 text-blue-700 border-blue-200",
-    dotClass: "bg-blue-500",
-  },
-  CANCELLED: {
-    label: "Đã hủy lịch hẹn",
-    badgeClass: "bg-rose-50 text-rose-700 border-rose-200",
-    dotClass: "bg-rose-500",
-  },
-};
+import { Calendar, Plus, Search } from "lucide-react";
 
 function TenantViewingsPageContent() {
   const { user, role } = useAuth();
@@ -63,12 +27,14 @@ function TenantViewingsPageContent() {
   const [totalCount, setTotalCount] = useState(0);
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [actionLoadingId, setActionLoadingId] = useState<number | null>(null);
 
   // Book New Viewing Modal
   const [isBookModalOpen, setIsBookModalOpen] = useState(false);
   const [publicListings, setPublicListings] = useState<ListingSummaryDto[]>([]);
-  const [selectedListingId, setSelectedListingId] = useState<number>(1);
+  const [listingsLoading, setListingsLoading] = useState(true);
+  const [selectedListingId, setSelectedListingId] = useState<number>(0);
   const [bookingDate, setBookingDate] = useState(() => {
     const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
     return tomorrow.toISOString().split("T")[0];
@@ -78,11 +44,11 @@ function TenantViewingsPageContent() {
   const [isVirtualViewing, setIsVirtualViewing] = useState<boolean>(false);
   const [bookingNotes, setBookingNotes] = useState("");
   const [bookingSubmitting, setBookingSubmitting] = useState(false);
+  const [bookingError, setBookingError] = useState<string | null>(null);
 
   // Cancel Viewing Modal
   const [cancelTarget, setCancelTarget] = useState<ViewingAppointmentDto | null>(null);
   const [cancelReason, setCancelReason] = useState("");
-
 
   useEffect(() => {
     if (role === "Landlord") {
@@ -93,45 +59,60 @@ function TenantViewingsPageContent() {
   const refreshAppointments = useCallback(
     async (silent = false) => {
       if (!user) return;
-      if (!silent) setIsLoading(true);
+      if (!silent) {
+        setIsLoading(true);
+        setLoadError(null);
+      }
       try {
         const token = getStoredToken();
-        if (token) {
-          const res = await viewingsApi.getAppointments({
-            status: statusFilter,
-            roleView: "TENANT",
-            page: 1,
-            pageSize: 30,
-          });
-          if (res.isSuccess && res.data) {
-            setAppointments(res.data.items);
-            setTotalCount(res.data.totalCount);
-            return;
-          }
+        if (!token) {
           setAppointments([]);
           setTotalCount(0);
           return;
         }
-        setAppointments([]);
-        setTotalCount(0);
+
+        const res = await viewingsApi.getAppointments({
+          status: statusFilter,
+          roleView: "TENANT",
+          page: 1,
+          pageSize: 30,
+        });
+
+        if (res.isSuccess && res.data) {
+          setAppointments(res.data.items);
+          setTotalCount(res.data.totalCount);
+          setLoadError(null);
+        } else if (!silent) {
+          const msg = res.error?.message || "Không tải được danh sách lịch hẹn xem phòng.";
+          setLoadError(msg);
+          showToast(msg, "error");
+        }
       } finally {
         if (!silent) setIsLoading(false);
       }
     },
-    [user, statusFilter]
+    [user, statusFilter, showToast]
   );
 
   const loadAppointments = useCallback(() => refreshAppointments(false), [refreshAppointments]);
 
   useEffect(() => {
     loadAppointments();
-    listingsApi.getPublicListings(30).then((res) => {
-      if (res.isSuccess && res.data && res.data.length > 0) {
-        setPublicListings(res.data);
-        setSelectedListingId(res.data[0].id);
-      }
-    }).catch(() => null);
   }, [loadAppointments]);
+
+  useEffect(() => {
+    setListingsLoading(true);
+    listingsApi
+      .getPublicListings(30)
+      .then((res) => {
+        if (res.isSuccess && res.data && res.data.length > 0) {
+          setPublicListings(res.data);
+          setSelectedListingId(res.data[0].id);
+        }
+      })
+      .catch(() => null)
+      .finally(() => setListingsLoading(false));
+  }, []);
 
   useEffect(() => {
     const handleNotificationOpened = () => {
@@ -145,8 +126,14 @@ function TenantViewingsPageContent() {
 
   const handleBookAppointment = async (e: React.FormEvent) => {
     e.preventDefault();
+    setBookingError(null);
+
+    if (!selectedListingId) {
+      setBookingError("Vui lòng chọn phòng cần đặt lịch xem.");
+      return;
+    }
     if (!bookingDate || !bookingTime) {
-      showToast("Vui lòng chọn đầy đủ ngày và giờ hẹn xem phòng!", "error");
+      setBookingError("Vui lòng chọn đầy đủ ngày và giờ hẹn xem phòng!");
       return;
     }
 
@@ -154,40 +141,34 @@ function TenantViewingsPageContent() {
     try {
       const scheduledIso = new Date(`${bookingDate}T${bookingTime}:00`).toISOString();
       const token = getStoredToken();
-
-      if (token) {
-        const res = await viewingsApi.bookAppointment({
-          listingId: selectedListingId,
-          appointmentTime: scheduledIso,
-          durationMinutes,
-          notes: bookingNotes.trim() || undefined,
-          isVirtualViewing,
-        });
-
-        if (!res.isSuccess) {
-          showToast(
-            res.error?.message || "Đặt lịch xem phòng không thành công.",
-            "error"
-          );
-          return;
-        }
-
-        showToast(
-          "Đặt lịch xem phòng thành công! Đã gửi thông báo tới chủ nhà.",
-          "success"
-        );
-        setIsBookModalOpen(false);
-        setBookingNotes("");
-        await loadAppointments();
+      if (!token) {
+        showToast("Vui lòng đăng nhập để đặt lịch xem phòng.", "error");
         return;
       }
 
-      showToast("Vui lòng đăng nhập để đặt lịch xem phòng.", "error");
+      const res = await viewingsApi.bookAppointment({
+        listingId: selectedListingId,
+        appointmentTime: scheduledIso,
+        durationMinutes,
+        notes: bookingNotes.trim() || undefined,
+        isVirtualViewing,
+      });
+
+      if (!res.isSuccess) {
+        const msg = res.error?.message || "Đặt lịch xem phòng không thành công.";
+        setBookingError(msg);
+        showToast(msg, "error");
+        return;
+      }
+
+      showToast("Đặt lịch xem phòng thành công! Đã gửi thông báo tới chủ nhà.", "success");
+      setIsBookModalOpen(false);
+      setBookingNotes("");
+      await loadAppointments();
     } finally {
       setBookingSubmitting(false);
     }
   };
-
 
   const handleConfirmCancel = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -195,21 +176,22 @@ function TenantViewingsPageContent() {
     setActionLoadingId(cancelTarget.id);
     try {
       const token = getStoredToken();
-      if (token) {
-        const res = await viewingsApi.cancelAppointment(
-          cancelTarget.id,
-          cancelReason.trim() || undefined
-        );
-        if (res.isSuccess) {
-          showToast("Đã hủy lịch hẹn xem phòng thành công.", "info");
-          setCancelTarget(null);
-          setCancelReason("");
-          await loadAppointments();
-        } else {
-          showToast(res.error?.message || "Không thể hủy lịch hẹn.", "error");
-        }
-      } else {
+      if (!token) {
         showToast("Vui lòng đăng nhập lại để thực hiện thao tác.", "error");
+        return;
+      }
+
+      const res = await viewingsApi.cancelAppointment(
+        cancelTarget.id,
+        cancelReason.trim() || undefined
+      );
+      if (res.isSuccess) {
+        showToast("Đã hủy lịch hẹn xem phòng thành công.", "info");
+        setCancelTarget(null);
+        setCancelReason("");
+        await loadAppointments();
+      } else {
+        showToast(res.error?.message || "Không thể hủy lịch hẹn.", "error");
       }
     } finally {
       setActionLoadingId(null);
@@ -218,18 +200,20 @@ function TenantViewingsPageContent() {
 
   if (!user) {
     return (
-      <div className="max-w-md mx-auto px-4 py-20 text-center space-y-4">
-        <div className="w-16 h-16 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto shadow-xs">
-          <Calendar className="w-8 h-8" />
+      <div className="max-w-md mx-auto px-4 py-16 sm:py-20 text-center space-y-4">
+        <div className="w-16 h-16 rounded-2xl bg-primary-50 border border-primary-100 text-primary-700 flex items-center justify-center mx-auto shadow-card">
+          <Calendar className="w-8 h-8" aria-hidden="true" />
         </div>
-        <h2 className="text-xl font-black text-slate-900">Yêu Cầu Đăng Nhập</h2>
-        <p className="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
+        <h1 className="font-heading text-xl sm:text-2xl font-bold text-ink-primary">
+          Yêu Cầu Đăng Nhập
+        </h1>
+        <p className="text-sm text-ink-muted max-w-sm mx-auto leading-relaxed">
           Vui lòng đăng nhập để đặt và quản lý các lịch hẹn xem phòng trực tiếp hoặc qua Video Call.
         </p>
         <div className="pt-2">
           <Link
             href="/auth/login?redirect=/tenant/viewings"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 text-white font-bold text-xs hover:bg-blue-700 shadow-md shadow-blue-500/20 transition-all"
+            className="inline-flex items-center justify-center gap-2 px-5 min-h-[44px] rounded-xl bg-primary-600 text-white font-semibold text-sm hover:bg-primary-700 shadow-card transition-colors"
           >
             <span>Đăng nhập ngay</span>
           </Link>
@@ -240,18 +224,20 @@ function TenantViewingsPageContent() {
 
   if (role === "Landlord") {
     return (
-      <div className="max-w-md mx-auto px-4 py-20 text-center space-y-4">
-        <div className="w-16 h-16 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto shadow-xs">
-          <Calendar className="w-8 h-8" />
+      <div className="max-w-md mx-auto px-4 py-16 sm:py-20 text-center space-y-4">
+        <div className="w-16 h-16 rounded-2xl bg-primary-50 border border-primary-100 text-primary-700 flex items-center justify-center mx-auto shadow-card">
+          <Calendar className="w-8 h-8" aria-hidden="true" />
         </div>
-        <h2 className="text-xl font-black text-slate-900">Kênh Lịch Hẹn Dành Cho Chủ Nhà</h2>
-        <p className="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
-          Tài khoản của bạn mang vai trò <strong>Chủ nhà</strong>. Vui lòng chuyển sang trang Quản lý lịch xem phòng dành riêng cho Chủ nhà để theo dõi và duyệt lịch hẹn của khách thuê.
+        <h1 className="font-heading text-xl sm:text-2xl font-bold text-ink-primary">
+          Kênh Lịch Hẹn Dành Cho Chủ Nhà
+        </h1>
+        <p className="text-sm text-ink-muted max-w-sm mx-auto leading-relaxed">
+          Tài khoản của bạn mang vai trò <strong className="text-ink-primary">Chủ nhà</strong>. Vui lòng chuyển sang trang Quản lý lịch xem phòng dành riêng cho Chủ nhà để theo dõi và duyệt lịch hẹn của khách thuê.
         </p>
         <div className="pt-2">
           <Link
             href="/landlord/viewings"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 text-white font-bold text-xs hover:bg-blue-700 shadow-md shadow-blue-500/20 transition-all"
+            className="inline-flex items-center justify-center gap-2 px-5 min-h-[44px] rounded-xl bg-primary-600 text-white font-semibold text-sm hover:bg-primary-700 shadow-card transition-colors"
           >
             <span>Đến trang Quản lý lịch xem phòng chủ nhà</span>
           </Link>
@@ -260,483 +246,171 @@ function TenantViewingsPageContent() {
     );
   }
 
+  const filterTabs = [
+    { key: "ALL", label: "Tất cả lịch hẹn" },
+    { key: "PENDING", label: "Chờ xác nhận" },
+    { key: "CONFIRMED", label: "Đã xác nhận" },
+    { key: "COMPLETED", label: "Đã hoàn thành" },
+    { key: "CANCELLED", label: "Đã hủy" },
+  ];
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full flex-1 space-y-6">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-24 lg:pb-10 w-full flex-1 space-y-6">
       {/* Page Header */}
-      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 pb-5 border-b border-slate-200">
+      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 pb-5 border-b border-stone-200">
         <div>
-          <div className="flex items-center gap-2 text-blue-600 text-xs font-bold uppercase tracking-wider mb-1">
-            <Calendar className="w-4 h-4" />
+          <div className="flex items-center gap-2 text-primary-700 text-xs font-semibold uppercase tracking-wider mb-1">
+            <Calendar className="w-4 h-4" aria-hidden="true" />
             <span>Lịch hẹn xem phòng</span>
           </div>
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight">
+          <h1 className="font-heading text-2xl sm:text-3xl font-bold text-ink-primary tracking-tight tabular-nums">
             Quản Lý Lịch Hẹn Xem Phòng ({totalCount})
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-sm text-ink-muted mt-1 leading-relaxed">
             Đặt lịch xem trực tiếp hoặc qua Video Call, theo dõi xác nhận từ chủ nhà và liên hệ nhanh.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={loadAppointments}
-            className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:text-blue-600 hover:bg-slate-50 transition-colors"
-            title="Làm mới danh sách"
-          >
-            <RefreshCw className={cn("w-4 h-4", isLoading && "animate-spin")} />
-          </button>
+        <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
 
-          <button
-            type="button"
-            onClick={() => setIsBookModalOpen(true)}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md shadow-blue-500/20 transition-all"
+          <Button
+            variant="primary"
+            size="md"
+            onClick={() => {
+              setBookingError(null);
+              setIsBookModalOpen(true);
+            }}
+            leftIcon={<Plus className="w-4 h-4" aria-hidden="true" />}
+            className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[40px]"
           >
-            <Plus className="w-4 h-4" />
-            <span>Đặt lịch xem phòng mới</span>
-          </button>
+            Đặt lịch xem phòng mới
+          </Button>
         </div>
       </div>
 
       {/* Status Filter Bar */}
-      <div className="flex flex-wrap items-center gap-2">
-        {[
-          { key: "ALL", label: "Tất cả lịch hẹn" },
-          { key: "PENDING", label: "Chờ xác nhận" },
-          { key: "CONFIRMED", label: "Đã xác nhận" },
-          { key: "COMPLETED", label: "Đã hoàn thành" },
-          { key: "CANCELLED", label: "Đã hủy" },
-        ].map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            onClick={() => setStatusFilter(tab.key)}
-            className={cn(
-              "px-3.5 py-2 rounded-xl text-xs font-bold border transition-all",
-              statusFilter === tab.key
-                ? "bg-blue-600 text-white border-blue-600 shadow-xs"
-                : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-            )}
-          >
-            {tab.label}
-          </button>
-        ))}
+      <div
+        role="tablist"
+        aria-label="Lọc lịch hẹn theo trạng thái"
+        className="flex flex-wrap items-center gap-2"
+      >
+        {filterTabs.map((tab) => {
+          const isSelected = statusFilter === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={isSelected}
+              onClick={() => setStatusFilter(tab.key)}
+              className={cn(
+                "px-3.5 min-h-[40px] rounded-xl text-xs font-semibold border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600 focus-visible:ring-offset-2",
+                isSelected
+                  ? "bg-primary-600 text-white border-primary-600 shadow-card"
+                  : "bg-surface text-ink-secondary border-stone-200 hover:bg-subtle hover:text-ink-primary"
+              )}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
       </div>
 
       {/* Appointments List */}
       {isLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
           {[1, 2].map((skeleton) => (
             <div
               key={skeleton}
-              className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-4 animate-pulse"
+              className="bg-surface rounded-xl border border-stone-200 shadow-card p-5 space-y-4"
             >
-              <div className="h-6 bg-slate-100 rounded-lg w-1/3" />
-              <div className="h-5 bg-slate-100 rounded-lg w-3/4" />
-              <div className="h-20 bg-slate-100 rounded-xl w-full" />
-              <div className="h-8 bg-slate-100 rounded-lg w-1/2" />
+              <Skeleton className="h-5 w-1/3" rounded="sm" />
+              <Skeleton className="h-5 w-3/4" rounded="sm" />
+              <Skeleton className="h-20 w-full" rounded="lg" />
+              <Skeleton className="h-10 w-1/2" rounded="lg" />
             </div>
           ))}
         </div>
+      ) : loadError ? (
+        <ErrorState
+          title="Không tải được lịch hẹn xem phòng"
+          message={loadError}
+          onRetry={loadAppointments}
+        />
       ) : appointments.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-14 text-center space-y-4">
-          <div className="w-16 h-16 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto">
-            <Calendar className="w-8 h-8" />
-          </div>
-          <h2 className="text-lg font-bold text-slate-800">
-            Chưa có lịch hẹn xem phòng nào ở trạng thái này
-          </h2>
-          <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Khám phá danh sách phòng trên sàn tin để lựa chọn căn phòng ưng ý và đặt lịch hẹn trực tiếp với chủ trọ.
-          </p>
-          <div className="pt-2 flex items-center justify-center gap-3">
+        <EmptyState
+          icon={<Calendar className="w-6 h-6" aria-hidden="true" />}
+          title="Chưa có lịch hẹn xem phòng nào ở trạng thái này"
+          description="Khám phá danh sách phòng trên sàn tin để lựa chọn căn phòng ưng ý và đặt lịch hẹn trực tiếp với chủ trọ."
+          action={
             <Link
               href="/listings"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 text-white font-bold text-xs hover:bg-blue-700 shadow-md shadow-blue-500/20"
+              className="inline-flex items-center gap-2 px-5 min-h-[42px] rounded-xl bg-primary-600 text-white font-semibold text-sm hover:bg-primary-700 shadow-card transition-colors"
             >
-              <Search className="w-4 h-4" />
+              <Search className="w-4 h-4" aria-hidden="true" />
               <span>Tìm phòng để đặt lịch xem</span>
             </Link>
-          </div>
-        </div>
+          }
+        />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {appointments.map((item) => {
-            const statusMeta = STATUS_CONFIG[item.status] || STATUS_CONFIG.PENDING;
-            const dateObj = new Date(item.appointmentTime);
-            const dateStr = dateObj.toLocaleDateString("vi-VN", {
-              weekday: "long",
-              year: "numeric",
-              month: "long",
-              day: "numeric",
-            });
-            const timeStr = dateObj.toLocaleTimeString("vi-VN", {
-              hour: "2-digit",
-              minute: "2-digit",
-            });
-            const isBusy = actionLoadingId === item.id;
-
-            return (
-              <div
-                key={item.id}
-                className="bg-white rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-all p-4 sm:p-6 flex flex-col justify-between space-y-4"
-              >
-                <div className="space-y-3.5">
-                  {/* Top Row: Status Badge + ID & Created Date */}
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={cn(
-                          "inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border",
-                          statusMeta.badgeClass
-                        )}
-                      >
-                        <span className={cn("w-2 h-2 rounded-full", statusMeta.dotClass)} />
-                        <span>{statusMeta.label}</span>
-                      </span>
-
-                      {item.virtualViewing && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                          <Video className="w-3 h-3" />
-                          <span>Video Call</span>
-                        </span>
-                      )}
-                    </div>
-
-                    <span className="text-[11px] text-slate-400 font-medium">
-                      Mã #{item.id} • {new Date(item.createdAt).toLocaleDateString("vi-VN")}
-                    </span>
-                  </div>
-
-                  {/* Listing Title & Price */}
-                  <div>
-                    <Link href={`/listings/${item.listingId}`}>
-                      <h3 className="font-bold text-slate-900 text-base hover:text-blue-600 transition-colors line-clamp-1">
-                        {item.listingTitle}
-                      </h3>
-                    </Link>
-                    <div className="flex items-center justify-between gap-2 mt-1">
-                      <div className="flex items-center gap-1.5 text-xs text-slate-500 min-w-0">
-                        <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        <span className="truncate">
-                          {item.listingAddress || "TP. Hồ Chí Minh"}
-                        </span>
-                      </div>
-                      {item.listingPrice > 0 && (
-                        <span className="text-xs font-black text-blue-600 shrink-0">
-                          {item.listingPrice.toLocaleString("vi-VN")} đ/tháng
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Scheduled Time & Notes Box */}
-                  <div className="p-3.5 bg-blue-50/50 border border-blue-100 rounded-xl space-y-2 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-blue-950 font-bold">
-                      <div className="flex items-center gap-2">
-                        <Clock className="w-4 h-4 text-blue-600 shrink-0" />
-                        <span>
-                          {timeStr} — {dateStr}
-                        </span>
-                      </div>
-                      <span className="px-2 py-0.5 rounded-md bg-blue-100/80 text-blue-800 text-[11px]">
-                        {item.durationMinutes} phút
-                      </span>
-                    </div>
-
-                    {item.notes && (
-                      <p className="text-xs text-slate-600 bg-white/90 p-2.5 rounded-lg border border-slate-200/60">
-                        <span className="font-bold text-slate-800">Ghi chú:</span> {item.notes}
-                      </p>
-                    )}
-
-                    {item.virtualViewing && (
-                      <div className="p-2.5 rounded-lg bg-indigo-50/90 border border-indigo-200/80 flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <Video className="w-4 h-4 text-indigo-600 shrink-0" />
-                          <span className="text-[11px] font-semibold text-indigo-950 truncate">
-                            Phòng họp: {item.virtualViewing.roomUrl}
-                          </span>
-                        </div>
-                        <a
-                          href={item.virtualViewing.roomUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-indigo-600 text-white text-[11px] font-bold hover:bg-indigo-700 shrink-0"
-                        >
-                          <span>Vào phòng</span>
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Contact Info Row */}
-                  <div className="grid grid-cols-1 xs:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100 text-xs">
-                    <div>
-                      <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                        Chủ nhà phụ trách
-                      </span>
-                      <span className="font-bold text-slate-800 block truncate">
-                        {item.landlordName}
-                      </span>
-                      {item.landlordPhone && (
-                        <span className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1 mt-0.5">
-                          <Phone className="w-3 h-3" />
-                          {item.landlordPhone}
-                        </span>
-                      )}
-                    </div>
-                    <div>
-                      <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                        Người thuê đặt lịch
-                      </span>
-                      <span className="font-bold text-slate-800 block truncate">
-                        {item.tenantName}
-                      </span>
-                      {item.tenantPhone && (
-                        <span className="text-[11px] text-slate-600 font-medium flex items-center gap-1 mt-0.5">
-                          <User className="w-3 h-3" />
-                          {item.tenantPhone}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Cancellation Reason if Cancelled */}
-                  {item.status === "CANCELLED" && (
-                    <div className="p-3 rounded-xl bg-rose-50/70 border border-rose-200/80 text-xs text-rose-800 flex items-start gap-2">
-                      <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                      <div>
-                        <span className="font-bold">
-                          Đã hủy bởi {item.cancelledBy === "LANDLORD" ? "Chủ nhà" : "Người thuê"}:
-                        </span>{" "}
-                        <span>{item.cancelledReason || "Không có lý do cụ thể."}</span>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Action Footer */}
-                <div className="pt-3.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => router.push(`/messages?listingId=${item.listingId}`)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition-colors"
-                  >
-                    <MessageSquare className="w-3.5 h-3.5 text-blue-600" />
-                    <span>Nhắn tin trao đổi</span>
-                  </button>
-
-                  <div className="flex items-center gap-2">
-                    {/* Cancel Button for Tenant when PENDING or CONFIRMED */}
-                    {(item.status === "PENDING" || item.status === "CONFIRMED") && (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => {
-                          setCancelTarget(item);
-                          setCancelReason("");
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-bold transition-colors disabled:opacity-50"
-                      >
-                        <XCircle className="w-3.5 h-3.5" />
-                        <span>Hủy lịch hẹn</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+          {appointments.map((item) => (
+            <ViewingAppointmentCard
+              key={item.id}
+              item={item}
+              role="TENANT"
+              isBusy={actionLoadingId === item.id}
+              onMessage={(target) => router.push(`/messages?listingId=${target.listingId}`)}
+              onCancel={(target) => {
+                setCancelTarget(target);
+                setCancelReason("");
+              }}
+            />
+          ))}
         </div>
       )}
 
       {/* Modal: Đặt lịch xem phòng mới */}
-      <Modal
+      <BookViewingModal
         isOpen={isBookModalOpen}
         onClose={() => setIsBookModalOpen(false)}
-        title="Đặt Lịch Hẹn Xem Phòng Mới"
-        description="Chọn phòng trọ, ngày giờ và hình thức xem phòng (Trực tiếp hoặc Video Call)."
-        maxWidth="md"
-      >
-        <form onSubmit={handleBookAppointment} className="space-y-4">
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-              Chọn phòng muốn đặt lịch xem
-            </label>
-            <select
-              value={selectedListingId}
-              onChange={(e) => setSelectedListingId(Number(e.target.value))}
-              className="w-full px-3 py-2.5 text-xs rounded-xl border border-slate-200 bg-white font-semibold text-slate-800"
-            >
-              {publicListings.length > 0 ? (
-                publicListings.map((lst) => (
-                  <option key={lst.id} value={lst.id}>
-                    #{lst.id} — {lst.title} ({lst.price.toLocaleString("vi-VN")} đ/tháng)
-                  </option>
-                ))
-              ) : (
-                <>
-                  <option value={1}>
-                    Phòng #1 — Studio Ban Công Quận 7 (4.500.000 đ/tháng)
-                  </option>
-                  <option value={2}>
-                    Phòng #2 — Căn Hộ Dịch Vụ Gần ĐH Bách Khoa (5.200.000 đ/tháng)
-                  </option>
-                  <option value={3}>
-                    Phòng #3 — Phòng Trọ Cao Cấp Bình Thạnh (3.800.000 đ/tháng)
-                  </option>
-                </>
-              )}
-            </select>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                Ngày hẹn xem
-              </label>
-              <input
-                type="date"
-                required
-                value={bookingDate}
-                onChange={(e) => setBookingDate(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                Giờ hẹn xem
-              </label>
-              <input
-                type="time"
-                required
-                value={bookingTime}
-                onChange={(e) => setBookingTime(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                Thời lượng buổi xem
-              </label>
-              <select
-                value={durationMinutes}
-                onChange={(e) => setDurationMinutes(Number(e.target.value))}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white"
-              >
-                <option value={30}>30 phút (Tiêu chuẩn)</option>
-                <option value={45}>45 phút</option>
-                <option value={60}>60 phút (Xem chi tiết)</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                Hình thức xem
-              </label>
-              <select
-                value={isVirtualViewing ? "virtual" : "inperson"}
-                onChange={(e) => setIsVirtualViewing(e.target.value === "virtual")}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white"
-              >
-                <option value="inperson">Xem trực tiếp tại phòng</option>
-                <option value="virtual">Xem qua Video Call (Online)</option>
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-              Ghi chú gửi chủ nhà
-            </label>
-            <textarea
-              rows={3}
-              placeholder="Ví dụ: Mình muốn xem kỹ khu vực bếp, chỗ để xe máy và hỏi thêm về giờ giấc ra vào..."
-              value={bookingNotes}
-              onChange={(e) => setBookingNotes(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
-            />
-          </div>
-
-          <div className="flex gap-3 pt-2">
-            <button
-              type="button"
-              onClick={() => setIsBookModalOpen(false)}
-              className="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
-            >
-              Đóng
-            </button>
-            <button
-              type="submit"
-              disabled={bookingSubmitting}
-              className="flex-1 py-2.5 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 shadow-md shadow-blue-500/20 disabled:opacity-50"
-            >
-              {bookingSubmitting ? "Đang gửi yêu cầu..." : "Xác nhận đặt lịch"}
-            </button>
-          </div>
-        </form>
-      </Modal>
+        publicListings={publicListings}
+        listingsLoading={listingsLoading}
+        selectedListingId={selectedListingId}
+        onListingChange={setSelectedListingId}
+        bookingDate={bookingDate}
+        onDateChange={setBookingDate}
+        bookingTime={bookingTime}
+        onTimeChange={setBookingTime}
+        durationMinutes={durationMinutes}
+        onDurationChange={setDurationMinutes}
+        isVirtualViewing={isVirtualViewing}
+        onVirtualChange={setIsVirtualViewing}
+        bookingNotes={bookingNotes}
+        onNotesChange={setBookingNotes}
+        submitting={bookingSubmitting}
+        errorMsg={bookingError}
+        onSubmit={handleBookAppointment}
+      />
 
       {/* Modal: Xác nhận hủy lịch hẹn */}
-      <Modal
-        isOpen={Boolean(cancelTarget)}
+      <CancelViewingModal
+        target={cancelTarget}
+        role="TENANT"
+        reason={cancelReason}
+        onReasonChange={setCancelReason}
         onClose={() => setCancelTarget(null)}
-        title="Hủy Lịch Hẹn Xem Phòng"
-        description="Vui lòng nhập lý do hủy lịch để hệ thống thông báo lịch sự cho đối phương."
-        maxWidth="sm"
-      >
-        <form onSubmit={handleConfirmCancel} className="space-y-4">
-          {cancelTarget && (
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-              <span className="font-bold text-slate-900 block">
-                {cancelTarget.listingTitle}
-              </span>
-              <span className="text-slate-500">
-                Hẹn lúc:{" "}
-                {new Date(cancelTarget.appointmentTime).toLocaleString("vi-VN")}
-              </span>
-            </div>
-          )}
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-              Lý do hủy lịch hẹn
-            </label>
-            <textarea
-              rows={3}
-              placeholder="Ví dụ: Mình có lịch công tác đột xuất, xin phép hẹn lại vào cuối tuần..."
-              value={cancelReason}
-              onChange={(e) => setCancelReason(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
-            />
-          </div>
-
-          <div className="flex gap-3 pt-1">
-            <button
-              type="button"
-              onClick={() => setCancelTarget(null)}
-              className="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
-            >
-              Quay lại
-            </button>
-            <button
-              type="submit"
-              disabled={actionLoadingId !== null}
-              className="flex-1 py-2.5 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 shadow-md shadow-rose-500/20 disabled:opacity-50"
-            >
-              {actionLoadingId !== null ? "Đang hủy..." : "Xác nhận hủy lịch"}
-            </button>
-          </div>
-        </form>
-      </Modal>
+        onSubmit={handleConfirmCancel}
+        submitting={cancelTarget ? actionLoadingId === cancelTarget.id : false}
+      />
     </div>
   );
 }
 
 export default function TenantViewingsPage() {
-  return <RoleGuard role="Tenant"><TenantViewingsPageContent /></RoleGuard>;
+  return (
+    <RoleGuard role="Tenant">
+      <TenantViewingsPageContent />
+    </RoleGuard>
+  );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useMemo } from "react";
+import React, { useState, useRef, useEffect, useMemo, useId } from "react";
 import { Search, ChevronDown, Check, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -49,6 +49,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
   const [searchTerm, setSearchTerm] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listboxId = useId();
 
   // Tìm option đang được chọn
   const selectedOption = useMemo(
@@ -126,18 +127,29 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
 
       {/* Main Single Combobox Box */}
       <div
+        role="combobox"
+        aria-expanded={isOpen}
+        aria-controls={listboxId}
+        aria-haspopup="listbox"
+        tabIndex={disabled ? -1 : 0}
         onClick={handleOpen}
+        onKeyDown={(e) => {
+          if (!isOpen && (e.key === "Enter" || e.key === " " || e.key === "ArrowDown")) {
+            e.preventDefault();
+            handleOpen();
+          }
+        }}
         className={cn(
-          "w-full min-h-[40px] flex items-center justify-between gap-2 px-3 py-2 text-xs rounded-xl border bg-white transition-all cursor-pointer select-none",
+          "w-full min-h-[44px] sm:min-h-[40px] flex items-center justify-between gap-2 px-3 py-2 text-base sm:text-sm rounded-lg border bg-surface transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600/25 focus-visible:border-primary-600",
           isOpen
-            ? "border-blue-500 ring-2 ring-blue-500/20 shadow-xs"
-            : "border-slate-200 hover:border-slate-300",
-          disabled && "opacity-60 cursor-not-allowed bg-slate-50",
+            ? "border-primary-600 ring-2 ring-primary-600/20 shadow-card"
+            : "border-stone-300 hover:border-stone-400",
+          disabled && "opacity-60 cursor-not-allowed bg-subtle",
           loading && "cursor-wait"
         )}
       >
         <div className="flex items-center gap-2 flex-1 min-w-0">
-          <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <Search className="w-4 h-4 text-ink-muted shrink-0" aria-hidden="true" />
           {isOpen ? (
             <input
               ref={inputRef}
@@ -154,14 +166,14 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                 }
               }}
               placeholder={selectedOption ? selectedOption.label : searchPlaceholder}
-              className="w-full text-xs font-semibold text-slate-800 placeholder:text-slate-400 outline-none bg-transparent"
+              className="w-full text-base sm:text-sm font-medium text-ink-primary placeholder:text-ink-muted outline-none bg-transparent"
               onClick={(e) => e.stopPropagation()}
             />
           ) : (
             <span
               className={cn(
-                "truncate text-xs font-semibold",
-                selectedOption ? "text-slate-900" : "text-slate-400"
+                "truncate text-base sm:text-sm font-medium",
+                selectedOption ? "text-ink-primary" : "text-ink-muted"
               )}
             >
               {selectedOption ? selectedOption.label : placeholder}
@@ -174,59 +186,68 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
             <button
               type="button"
               onClick={handleClear}
-              className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
+              aria-label="Xóa từ khóa tìm kiếm"
+              className="p-1.5 rounded-md text-ink-muted hover:text-ink-primary hover:bg-subtle transition-colors cursor-pointer"
               title="Xóa tìm kiếm"
             >
-              <X className="w-3 h-3" />
+              <X className="w-3.5 h-3.5" />
             </button>
           )}
           <ChevronDown
             className={cn(
-              "w-4 h-4 text-slate-400 transition-transform duration-200",
-              isOpen && "rotate-180 text-blue-600"
+              "w-4 h-4 text-ink-muted transition-transform duration-200",
+              isOpen && "rotate-180 text-primary-600"
             )}
+            aria-hidden="true"
           />
         </div>
       </div>
 
       {/* Dropdown Options Popup */}
       {isOpen && (
-        <div className="absolute top-full left-0 right-0 mt-1.5 z-50 max-w-full bg-white border border-slate-200/90 rounded-xl shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-          <div className="max-h-52 sm:max-h-60 overflow-y-auto divide-y divide-slate-50 p-1">
+        <div
+          id={listboxId}
+          role="listbox"
+          className="absolute top-full left-0 right-0 mt-1.5 z-50 max-w-full bg-surface border border-stone-200 rounded-xl shadow-popover overflow-hidden animate-hm-fade-in"
+        >
+          <div className="max-h-56 sm:max-h-60 overflow-y-auto divide-y divide-stone-100 p-1">
             {loading ? (
-              <div className="px-3 py-3 text-center text-xs text-slate-400">
+              <div className="px-3 py-3 text-center text-xs text-ink-muted">
                 Đang tải dữ liệu phường/xã...
               </div>
             ) : filteredOptions.length > 0 ? (
               filteredOptions.map((opt) => {
                 const isSelected = opt.value === value;
                 return (
-                  <div
+                  <button
                     key={opt.value}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
                     onClick={() => handleSelect(opt.value)}
                     className={cn(
-                      "flex items-center justify-between px-3 py-2.5 text-xs rounded-lg cursor-pointer transition-colors",
+                      "w-full text-left flex items-center justify-between px-3 py-2.5 text-sm rounded-lg cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600",
                       isSelected
-                        ? "bg-blue-50/80 font-bold text-blue-600"
-                        : "text-slate-700 hover:bg-slate-50 font-medium"
+                        ? "bg-primary-50 font-semibold text-primary-700"
+                        : "text-ink-secondary hover:bg-subtle font-medium"
                     )}
                   >
                     <div className="flex-1 min-w-0 pr-2">
                       <div className="truncate">{opt.label}</div>
                       {opt.subLabel && (
-                        <div className="text-[10px] text-slate-400 font-normal">
+                        <div className="text-xs text-ink-muted font-normal mt-0.5">
                           {opt.subLabel}
                         </div>
                       )}
                     </div>
                     {isSelected && (
-                      <Check className="w-3.5 h-3.5 text-blue-600 shrink-0 ml-1.5" />
+                      <Check className="w-4 h-4 text-primary-600 shrink-0 ml-1.5" aria-hidden="true" />
                     )}
-                  </div>
+                  </button>
                 );
               })
             ) : (
-              <div className="px-3 py-4 text-center text-xs text-slate-400">
+              <div className="px-3 py-4 text-center text-xs text-ink-muted">
                 {emptyText}
               </div>
             )}

@@ -34,11 +34,11 @@ export default async function LegalPage({ params }: { params: Promise<{ slug: st
   const policy = Object.prototype.hasOwnProperty.call(policies, slug) ? policies[slug] : undefined;
   if (!policy) notFound();
   return (
-    <main className="max-w-3xl mx-auto px-4 py-12 space-y-6">
-      <h1 className="text-2xl font-bold">{policy.title}</h1>
+    <div className="max-w-3xl mx-auto px-4 py-12 space-y-6">
+      <h1 className="font-heading text-2xl sm:text-3xl font-bold text-ink-primary">{policy.title}</h1>
       <p className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-900">Bản dự thảo thông tin — đang chờ phê duyệt chính sách chính thức.</p>
-      {policy.paragraphs.map(text => <p key={text} className="leading-relaxed text-slate-700">{text}</p>)}
-      <Link href="/" className="inline-block font-bold text-blue-600">Về trang chủ</Link>
-    </main>
+      {policy.paragraphs.map(text => <p key={text} className="leading-relaxed text-ink-secondary">{text}</p>)}
+      <Link href="/" className="inline-block font-semibold text-primary-600 hover:text-primary-700 hover:underline">Về trang chủ</Link>
+    </div>
   );
 }

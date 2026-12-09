@@ -1,170 +1,106 @@
-# Hướng dẫn cấu hình và test Identity bằng Docker + Scalar
+# Hướng Dẫn Cấu Hình và Test Identity Bằng Docker + Swagger UI
 
-Cập nhật 31/10/2026. Tài liệu này dành cho môi trường test trên máy cá nhân: PostgreSQL/PostGIS trong container `homematch-auth-test-db`, backend trong container `homematch-auth-api`, Scalar tại `http://localhost:5000/scalar/v1`. Mọi lệnh PowerShell dưới đây dùng được với **Windows PowerShell 5.1**. Base path của các API là `/api/v1/identity`.
+> **Lưu ý về tên file:** Tên file vẫn giữ `..._SCALAR.md` để tương thích với các liên kết cũ, nhưng thực tế dự án hiện sử dụng **Native OpenAPI (`/openapi/v1.json`) + Swagger UI (`/swagger`)** qua `Swashbuckle.AspNetCore.SwaggerUI` (không còn dùng Scalar `/scalar/v1`).
 
-## 1. Hiểu cấu hình đang dùng
+Base path của cụm API xác thực & hồ sơ là `/api/v1/identity` (cộng với nhóm quản trị `/api/v1/admin/users`).
 
-| Thành phần | Giá trị test | Ý nghĩa |
+---
+
+## 1. Cấu Hình Môi Trường & Email (`EmailSettings`)
+
+Dự án dùng chung hệ thống Docker Compose ở thư mục gốc ([`compose.yaml`](../../compose.yaml)) gồm 4 container (`homematch-db`, `homematch-backend`, `homematch-frontend`, `homematch-nginx`).
+
+| Thành phần | Giá trị trong Compose | Ghi chú |
 |---|---|---|
-| Database Docker | `homematch-auth-test-db:5432` | Backend container dùng **tên container** để kết nối; cổng `55434` chỉ dành cho kết nối từ Windows |
-| Backend Docker | `127.0.0.1:5000` | Truy cập API/Scalar từ trình duyệt trên máy |
-| `.env` ở gốc repository | JWT, email/OTP và cấu hình test | `docker run --env-file .env` nạp biến vào container; file được `.gitignore` bỏ qua |
-| `ASPNETCORE_ENVIRONMENT=Development` | Scalar/OpenAPI hoạt động | API chỉ bật Scalar trong Development |
+| PostgreSQL + PostGIS | `db:5432` (host `127.0.0.1:5433` theo `.env.example`) | `Program.cs` tự chạy `MigrateAsync()` cho cả 8 `DbContext` + Seeders |
+| Backend API | `127.0.0.1:5000` | Bật `/swagger` và `/openapi/v1.json` ở mọi môi trường |
+| Frontend Next.js | `127.0.0.1:3000` | Đã có đủ màn hình `/auth/*`, `/verify-email`, `/reset-password`, `/settings` |
 
-Các tên biến email/OTP trong `.env`:
+Các biến môi trường chính liên quan tới `Identity` trong `.env` (hoặc `dotnet user-secrets` khi chạy local không qua Docker):
 
 ```dotenv
-Email__Enabled=true
-Email__Smtp__Username=<gmail_gui_otp>
-Email__Smtp__FromAddress=<cung_gmail_gui_otp>
-Email__Smtp__AppPassword=<gmail_app_password_16_ky_tu_khong_khoang_trang>
-Identity__EmailVerification__KeyId=v1
-Identity__EmailVerification__Keys__v1=<base64_key_ngau_nhien_toi_thieu_32_byte>
-Jwt__Secret=<base64_key_ngau_nhien_toi_thieu_32_byte_khac_key_otp>
+# JWT Authentication
+Jwt__Secret=<chuoi_ngau_nhien_toi_thieu_32_ky_tu>
+Jwt__Issuer=HomeMatch
+Jwt__Audience=HomeMatchApp
+
+# Gmail SMTP (để trống nếu chỉ test local dev log)
+EMAIL_SENDER_EMAIL=<gmail_gui_thu>
+EMAIL_APP_PASSWORD=<gmail_app_password_16_ky_tu>
+FRONTEND_URL=http://localhost:3000
 ```
 
-Không thay các placeholder trên bằng giá trị thật trong tài liệu này. Gmail gửi và FromAddress phải trùng nhau; App Password đúng 16 ký tự chữ/số sau khi bỏ dấu cách. Khóa OTP và JWT phải độc lập. Nếu thay khóa OTP cùng `KeyId` khi đang có mã chờ, mã cũ sẽ không còn xác thực được. Khi chạy `dotnet run` trên Windows, `.env` **không tự nạp**; cách Docker bên dưới có `--env-file .env` nên nạp trực tiếp.
+> `IdentityModuleExtensions.cs` đọc cấu hình từ section `EmailSettings` (`SmtpServer`, `SmtpPort`, `SenderName`, `SenderEmail`, `AppPassword`, `EnableSsl`, `FrontendUrl`), đồng thời tự động fallback sang `Email:Smtp:*` và các biến `EMAIL_SENDER_EMAIL`, `EMAIL_APP_PASSWORD`, `FRONTEND_URL`. Nếu SMTP lỗi khi gửi thư, `EmailSender` ghi log lỗi và không trả `503`.
 
-`.env` hiện chứa thông tin nhạy cảm và đã được chia sẻ một App Password trong chat. Sau khi test, thu hồi App Password đó, tạo mã mới rồi cập nhật `.env`; không đưa nội dung `.env`, mật khẩu, OTP, reset token hoặc access token vào ảnh/log công khai. Chỉ `.env` không đủ cho `docker compose up`: Compose hiện chưa chuyển tiếp các biến email/OTP vào backend, và dịch vụ database của Compose gắn script khởi tạo 44 bảng. Hướng dẫn này dùng container test riêng đã áp migration Identity.
+---
 
-## 2. Khởi động backend Docker
+## 2. Khởi Động Hệ Thống Để Kiểm Thử
 
-Mở PowerShell tại `D:\My Project\HomeMatch\HomeMatch`. Nếu backend Docker đã chạy và `http://localhost:5000/health` trả `Healthy`, chuyển thẳng sang mục 3.
+Tại thư mục gốc repository:
 
 ```powershell
-Set-Location -LiteralPath 'D:\My Project\HomeMatch\HomeMatch'
-docker start homematch-auth-test-db
-docker exec homematch-auth-test-db pg_isready -U homematch_test -d homematch_auth_test
+# Tạo .env từ mẫu (nếu chưa có)
+Copy-Item .env.example .env
+
+# Cách 1: Chạy toàn bộ hệ thống qua Docker Compose
+docker compose up -d --build
+
+# Cách 2: Chỉ chạy DB Docker và chạy API local để debug
+docker compose up -d db
+dotnet run --project backend/src/HomeMatch.Api
 ```
 
-Lần đầu, tạo mạng riêng và nối database vào đó. Nếu Docker báo mạng hoặc kết nối **đã tồn tại**, bỏ qua bước tương ứng.
+Kiểm tra API sẵn sàng:
+- Health Check: `http://localhost:5000/health` (`"status": "Healthy"`)
+- Swagger UI: `http://localhost:5000/swagger`
+- OpenAPI JSON: `http://localhost:5000/openapi/v1.json`
 
-```powershell
-docker network create homematch-auth-docker-net
-docker network connect homematch-auth-docker-net homematch-auth-test-db
-docker build -t homematch-auth-api:local ./backend
-```
+*(Lưu ý: Hệ thống không sử dụng `GET /auth/csrf`, header `X-CSRF-TOKEN`, hay cờ dòng lệnh `--initialize-identity`.)*
 
-Nhập mật khẩu của database **test** để tạo connection string trong phiên PowerShell (không in mật khẩu ra màn hình). Đây là mật khẩu bạn dùng lúc tạo `homematch-auth-test-db`:
+---
 
-```powershell
-$dbPassword = Read-Host 'Nhap mat khau database test' -AsSecureString
-$env:ConnectionStrings__DefaultConnection = 'Host=homematch-auth-test-db;Port=5432;Database=homematch_auth_test;Username=homematch_test;Password=' + ([Net.NetworkCredential]::new('', $dbPassword).Password)
-$dbPassword.Dispose()
-```
+## 3. Luồng Kiểm Thử Xác Thực Thực Tế Trên Swagger UI
 
-Tạo container API lần đầu:
+Tất cả API nghiệp vụ bọc dữ liệu trong `ApiResponse<T>` (`isSuccess`, `data`, `error`, `timestamp`).
 
-```powershell
-docker run -d --name homematch-auth-api `
-  --network homematch-auth-docker-net `
-  -p 127.0.0.1:5000:5000 `
-  --env-file .env `
-  -e ASPNETCORE_ENVIRONMENT=Development `
-  -e ASPNETCORE_URLS=http://+:5000 `
-  -e ConnectionStrings__DefaultConnection `
-  -e Cors__AllowedOrigins__0=http://localhost:5000 `
-  homematch-auth-api:local
-```
-
-Những lần sau có thể `docker start homematch-auth-api`, miễn là cấu hình container không thay đổi. Nếu sửa `.env`, phải **tạo lại container API** để nạp giá trị mới: dừng, xóa riêng container `homematch-auth-api`, rồi chạy lại lệnh `docker run` ở trên. Đừng xóa volume/database test. Nếu sửa code backend, build lại image trước khi tạo lại container.
-
-Kiểm tra:
-
-```powershell
-docker logs --tail 30 homematch-auth-api
-curl.exe http://localhost:5000/health
-```
-
-Kết quả health cần có `"status":"Healthy"`. Health chỉ xác nhận host API đang chạy; để xác nhận database và SMTP, hãy làm các request thực tế bên dưới. Mở `http://localhost:5000/scalar/v1` và dùng đúng **cổng 5000** suốt quá trình test. Tài khoản đã tạo trên database test ở cổng 5207 vẫn có thể dùng vì hai backend trỏ cùng database; token JWT/CSRF cần lấy mới từ backend Docker.
-
-Database test phải bắt đầu trống và dùng migration duy nhất `20261101031824_InitialCreate`. Chạy image backend một lần với `--initialize-identity` và cùng network/cấu hình kết nối trước khi khởi động API. Không áp migration này lên database đã nạp `HomeMatch_Database.sql`: script đó tạo schema Identity theo bản thiết kế khác với model BIGINT hiện tại.
-
-## 3. Quy tắc thao tác trên Scalar
-
-Trong trang Scalar, bấm vào dòng endpoint, nhập **Request Body → JSON (Raw)**, bấm **Send** và đọc **status + Body phản hồi**. Các tên trường JSON phân biệt chữ hoa/thường. Đối với login/refresh/logout, request cần cookie CSRF và header `X-CSRF-TOKEN`. Trong bảng Headers, **cột bên trái là tên**, cột bên phải là giá trị; đừng để tên là `Key`. Không đưa request token vào Body.
-
-Nếu endpoint không hiện sẵn ô Body, mở **Open API Client** hoặc tab **Raw** của Request Body để nhập JSON. `Content-Type` cần là `application/json`. Các route xác thực nhận `IdentityBody<T>` bằng model binding tùy biến để giữ quy tắc JSON nghiêm ngặt; Scalar có thể không suy luận đầy đủ schema body từ kiểu tham số này.
-
-## 4. Test đăng ký → OTP → đăng nhập
-
-Dùng email test bạn thực sự nhận được thư và **chưa có tài khoản**. Mật khẩu ví dụ chỉ dành cho tài khoản test; có thể tự chọn mật khẩu 8–128 ký tự Unicode, có chữ và số.
-
-### 4.1 Đăng ký
-
-`POST /api/v1/identity/auth/register`
-
+### 3.1. Đăng ký tài khoản (`POST /api/v1/identity/auth/register`)
 ```json
 {
-  "email": "email-moi-cua-ban@example.com",
+  "email": "user@example.com",
   "password": "HomeMatch2026!",
   "fullName": "Nguyễn Văn Test",
   "role": "Tenant"
 }
 ```
+- `role` nhận `Tenant` hoặc `Landlord` (không cho tự đăng ký `Admin`).
+- Thành công trả về **`202 Accepted`** kèm `{ "message": "..." }` và gửi email chứa link xác thực `FRONTEND_URL/verify-email?userId=...&token=...`.
 
-Thay email placeholder bằng mailbox nhận OTP của bạn. `Tenant` là người tìm/thuê trọ; thay bằng `Landlord` để test chủ nhà. Không thể tự đăng ký `Admin`. Kết quả đúng: HTTP 202 Accepted, `isSuccess: true`, `data.status: "Submitted"` và `data.challengeId`. Đây là yêu cầu đăng ký đang chờ xác thực OTP; API giữ cùng mã phản hồi cho email đã tồn tại để không tiết lộ tài khoản. Ghi lại `challengeId`, lấy OTP 6 số trong Inbox/Spam. `Submitted` không bảo đảm thư đã vào Inbox. Account đã tạo nhưng **chưa thể đăng nhập** trước khi xác minh.
+### 3.2. Xác thực email (`GET` / `POST /api/v1/identity/auth/confirm-email`)
+- `POST /api/v1/identity/auth/confirm-email` với body:
+  ```json
+  {
+    "userId": 123,
+    "token": "<token_tu_link_email>"
+  }
+  ```
+- Hoặc gọi trực tiếp `GET /api/v1/identity/auth/confirm-email?userId=123&token=...`.
+- Nếu cần gửi lại link kích hoạt: `POST /api/v1/identity/auth/resend-confirmation` với `{ "email": "user@example.com" }`.
 
-Nếu cần gửi lại cho account chưa xác minh, dùng `POST /api/v1/identity/auth/registration/send-otp`:
+### 3.3. Đăng nhập & Làm mới phiên
+- **Đăng nhập (`POST /api/v1/identity/auth/login`):**
+  ```json
+  {
+    "email": "user@example.com",
+    "password": "HomeMatch2026!",
+    "rememberMe": true
+  }
+  ```
+  - Trả về `accessToken` (JWT 15 phút), `expiresIn`, `expiresAt`, `sessionExpiresAt` và đặt HttpOnly Refresh Cookie (`REMEMBER_ME` hạn **30 ngày** dạng persistent cookie nếu `rememberMe = true`; `REFRESH` hạn **24 giờ** dạng session cookie nếu `false`).
+  - Nếu email chưa xác thực hoặc tài khoản bị khóa: trả `403 Forbidden` (`Identity.EmailNotVerified` / `Identity.AccountSuspended`).
+- **Làm mới token (`POST /api/v1/identity/auth/refresh`):** Nhận refresh token từ HttpOnly Cookie hoặc body `{ "refreshToken": "..." }`, thực hiện Token Rotation.
+- **Xem hồ sơ (`GET /api/v1/identity/me`):** Truyền Bearer token ở nút **Authorize** trên Swagger UI.
+- **Đăng xuất:** `POST /api/v1/identity/auth/logout` (thu hồi phiên hiện tại và xóa cookie) hoặc `POST /api/v1/identity/auth/logout-all` (yêu cầu Bearer token, thu hồi toàn bộ phiên của tài khoản).
 
-```json
-{"email":"email-chua-xac-minh@example.com","password":"mat-khau-da-dang-ky"}
-```
-
-Dùng `challengeId` **mới** từ phản hồi. Mã cũ có thể đã bị vô hiệu. Gửi lại quá sớm có thể trả 429 và header `Retry-After`.
-
-### 4.2 Xác thực OTP
-
-`POST /api/v1/identity/auth/registration/verify-otp`
-
-```json
-{"challengeId":"CHALLENGE_ID_TU_BUOC_DANG_KY","code":"123456"}
-```
-
-Thay `123456` bằng mã trong email, giữ cả số `0` ở đầu nếu có. Mã có hạn 5 phút, tối đa 5 lần nhập sai. Kết quả đúng: HTTP 200, `data.status: "Verified"`.
-
-### 4.3 Lấy CSRF rồi đăng nhập
-
-Trên **cùng trang Scalar cổng 5000**, gọi `GET /api/v1/identity/auth/csrf` và bấm **Send**. Phản hồi HTTP 200 có `data.requestToken`; trình duyệt cũng phải nhận cookie CSRF. Sao chép **chỉ chuỗi requestToken**, không sao chép toàn bộ JSON.
-
-Gọi `POST /api/v1/identity/auth/login`. Trong Headers, thêm một hàng:
-
-| Tên header (cột trái) | Giá trị (cột phải) |
-|---|---|
-| `X-CSRF-TOKEN` | Dán `data.requestToken` vừa lấy |
-
-Body:
-
-```json
-{"email":"email-da-xac-minh@example.com","password":"HomeMatch2026!"}
-```
-
-Kết quả đúng: HTTP 200, `isSuccess: true`, `data.accessToken`, `data.tokenType: "Bearer"`. Access token thường có hạn 900 giây. Nếu nhận `Identity.CsrfInvalid`, lấy CSRF mới cùng cổng 5000, kiểm tra tên header và cookie trong request. Nếu Scalar không giữ cookie, thực hiện cặp request bằng một browser session có `credentials: 'include'` hoặc một API client có cookie jar. Nếu nhận `Identity.EmailNotVerified`, kiểm tra đã verify OTP đúng account chưa.
-
-### 4.4 Kiểm tra tài khoản
-
-Gọi `GET /api/v1/identity/me`, thêm header `Authorization` với giá trị `Bearer <accessToken>`. Kết quả đúng: HTTP 200, email/role của tài khoản, `emailVerified: true`. Dùng token mới lấy từ backend Docker; token từ phiên chạy local trước đó có thể không hợp lệ nếu JWT key khác.
-
-## 5. Test quên mật khẩu → OTP → đặt mật khẩu mới
-
-Dùng account đã xác minh email ở mục 4.
-
-1. `POST /api/v1/identity/auth/forgot-password` với `{"email":"email-da-xac-minh@example.com"}`. Lấy `data.challengeId`, đọc OTP mới trong email. Phản hồi chung không tiết lộ email có account hay không.
-2. `POST /api/v1/identity/auth/forgot-password/verify-otp` với `{"challengeId":"CHALLENGE_ID_MOI","code":"OTP_6_SO"}`. Kết quả đúng có `data.status: "Verified"` và `data.resetToken`. Token reset chỉ có hạn 5 phút, dùng một lần.
-3. `POST /api/v1/identity/auth/reset-password` với `{"resetToken":"RESET_TOKEN_TU_BUOC_2","newPassword":"MatKhauMoi2026!"}`. Kết quả đúng có `data.status: "Reset"`.
-4. Lấy CSRF mới và đăng nhập bằng mật khẩu mới; mật khẩu cũ phải bị từ chối. Phiên và access token cũ bị thu hồi. Gửi lại cùng reset token phải thất bại.
-
-OTP đăng ký không dùng thay cho OTP quên mật khẩu. Đừng dán OTP/reset token/access token vào chat hoặc ảnh chụp.
-
-## 6. Mã lỗi thường gặp
-
-| Kết quả | Cách kiểm tra |
-|---|---|
-| `Identity.CsrfInvalid` | Lấy `GET /auth/csrf` mới trên cổng 5000; gửi cùng cookie và header `X-CSRF-TOKEN` đúng tên |
-| `Identity.EmailNotVerified` | Hoàn tất `registration/verify-otp` trước khi login |
-| `Identity.OtpInvalid` | Kiểm tra challengeId, mã 6 số, đúng mục đích, hạn 5 phút và chưa dùng |
-| HTTP 429 | Đọc `Retry-After`, chờ rồi mới yêu cầu/gửi lại |
-| HTTP 503 khi gửi OTP | Kiểm tra `docker logs homematch-auth-api`, cấu hình Gmail trong `.env` và kết nối SMTP; `health` không xác nhận gửi email |
-| API không khởi động | Xem `docker logs --tail 50 homematch-auth-api`; kiểm tra biến JWT, OTP key, Gmail và connection string trong container mà không in giá trị bí mật |
-
-Khi test xong: `docker stop homematch-auth-api`. Database test được giữ để lần sau tiếp tục. Không dùng `docker compose down -v` hoặc xóa volume khi còn cần dữ liệu test.
+### 3.4. Quên mật khẩu & Đặt lại mật khẩu
+1. `POST /api/v1/identity/auth/forgot-password` với `{ "email": "user@example.com" }` → gửi email chứa link `FRONTEND_URL/reset-password?userId=...&token=...`.
+2. `POST /api/v1/identity/auth/reset-password` với `{ "userId": 123, "token": "...", "newPassword": "..." }` → đổi mật khẩu và thu hồi toàn bộ phiên cũ.

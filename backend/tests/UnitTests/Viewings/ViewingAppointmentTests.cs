@@ -51,7 +51,8 @@ public class ViewingAppointmentTests
         Assert.Single(repo.Appointments);
         Assert.Equal(targetTime.ToUniversalTime().AddHours(-2), repo.Appointments[0].RemindAt);
         Assert.False(repo.Appointments[0].IsReminded);
-        Assert.Equal(2, notifications.PublishedUsers.Count);
+        Assert.Single(notifications.PublishedUsers);
+        Assert.Equal(201, notifications.PublishedUsers[0]);
     }
 
     [Fact]

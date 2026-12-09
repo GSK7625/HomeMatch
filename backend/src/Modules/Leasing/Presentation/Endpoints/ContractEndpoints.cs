@@ -26,9 +26,6 @@ using HomeMatch.Modules.Leasing.Presentation.Endpoints.Responses;
 using HomeMatch.Shared.Common;
 using HomeMatch.Shared.Contracts;
 using HomeMatch.Shared.Contracts.Identity;
-using HomeMatch.Shared.Contracts.Listings;
-using HomeMatch.Shared.Contracts.Messaging;
-using HomeMatch.Shared.Contracts.Viewings;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -41,62 +38,15 @@ public static class ContractEndpoints
     public static IEndpointRouteBuilder MapContractEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet("/tenants", async (
-            HttpContext httpContext,
             [FromServices] IIdentityUserReader userReader,
-            [FromServices] IListingDashboardReader listingReader,
-            [FromServices] IMessagingDashboardReader messagingReader,
-            [FromServices] IViewingDashboardReader viewingReader,
-            [FromServices] IContractRepository contractRepository,
             CancellationToken cancellationToken) =>
         {
-            if (!TryGetUserId(httpContext, out var userId))
-            {
-                return Results.Json(
-                    ApiResponse.Failure<IReadOnlyList<IdentityUserInfo>>(LeasingErrors.AuthenticationRequired),
-                    statusCode: StatusCodes.Status401Unauthorized);
-            }
-
-            var allTenants = await userReader.GetTenantsAsync(cancellationToken);
-            if (IsAdmin(httpContext))
-            {
-                return Results.Ok(ApiResponse.Success(allTenants));
-            }
-
-            var listings = await listingReader.GetListingsForDashboardAsync(userId, null, cancellationToken);
-            var listingIds = listings.Select(l => l.ListingId).Distinct().ToList();
-
-            var interactedIds = new HashSet<long>(
-                await messagingReader.GetInteractedTenantIdsByLandlordAsync(userId, listingIds, cancellationToken));
-
-            if (listingIds.Count > 0)
-            {
-                var viewings = await viewingReader.GetViewingsByListingIdsAsync(listingIds, cancellationToken);
-                foreach (var viewing in viewings)
-                {
-                    interactedIds.Add(viewing.TenantId);
-                }
-            }
-
-            var (existingContracts, _) = await contractRepository.GetPagedByLandlordAsync(
-                userId,
-                status: null,
-                page: 1,
-                pageSize: 500,
-                cancellationToken);
-            foreach (var contract in existingContracts)
-            {
-                interactedIds.Add(contract.TenantId);
-            }
-
-            IReadOnlyList<IdentityUserInfo> filteredTenants = allTenants
-                .Where(t => interactedIds.Contains(t.Id))
-                .ToList();
-
-            return Results.Ok(ApiResponse.Success(filteredTenants));
+            var tenants = await userReader.GetTenantsAsync(cancellationToken);
+            return Results.Ok(ApiResponse.Success(tenants));
         })
         .RequireAuthorization(policy => policy.RequireAuthenticatedUser().RequireRole("Landlord", "Admin"))
         .WithName("GetLeasingTenants")
-        .WithSummary("Lấy danh sách khách thuê đã tương tác với Chủ nhà (nhắn tin, đặt lịch hoặc từng thuê) để chọn khi soạn hợp đồng")
+        .WithSummary("Lấy danh sách tài khoản Người thuê (Tenant) để chọn khi soạn hợp đồng (Dành cho Chủ nhà / Quản trị viên)")
         .Produces<ApiResponse<IReadOnlyList<IdentityUserInfo>>>(StatusCodes.Status200OK)
         .Produces<ApiResponse<IReadOnlyList<IdentityUserInfo>>>(StatusCodes.Status401Unauthorized)
         .Produces<ApiResponse<IReadOnlyList<IdentityUserInfo>>>(StatusCodes.Status403Forbidden);
@@ -1183,9 +1133,6 @@ public static class ContractEndpoints
                     ?? httpContext.User.FindFirst("sub")?.Value;
         return long.TryParse(claim, out userId);
     }
-
-    private static bool IsAdmin(HttpContext httpContext) =>
-        httpContext.User.IsInRole("Admin") || httpContext.User.IsInRole("ADMIN");
 
     private static IResult MapFailureResult<T>(Error error)
     {

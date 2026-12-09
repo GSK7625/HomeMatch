@@ -280,6 +280,7 @@ export async function apiRequest<T>(
   try {
     const res = await fetch(url, {
       ...options,
+      cache: options.cache ?? "no-store",
       headers,
       credentials: "include",
     });

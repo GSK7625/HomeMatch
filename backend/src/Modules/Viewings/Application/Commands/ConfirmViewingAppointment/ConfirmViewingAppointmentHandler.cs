@@ -105,10 +105,12 @@ public sealed class ConfirmViewingAppointmentHandler
         var tenant = await _userReader.GetUserByIdAsync(appointment.TenantId, cancellationToken);
         var landlord = await _userReader.GetUserByIdAsync(listing.LandlordId, cancellationToken);
 
+        var appointmentTimeVn = appointment.AppointmentTime.ToOffset(TimeSpan.FromHours(7));
+
         await _notificationPublisher.PublishAsync(
             userId: appointment.TenantId,
             title: "Lịch xem phòng đã được xác nhận",
-            content: $"Chủ nhà {landlord?.FullName ?? ""} đã xác nhận lịch xem phòng '{listing.Title}' vào lúc {appointment.AppointmentTime:dd/MM/yyyy HH:mm} UTC.",
+            content: $"Chủ nhà {landlord?.FullName ?? ""} đã xác nhận lịch xem phòng '{listing.Title}' vào lúc {appointmentTimeVn:dd/MM/yyyy HH:mm} (UTC+7).",
             type: "VIEWING_CONFIRMED",
             referenceType: "VIEWING_APPOINTMENT",
             referenceId: appointment.Id,

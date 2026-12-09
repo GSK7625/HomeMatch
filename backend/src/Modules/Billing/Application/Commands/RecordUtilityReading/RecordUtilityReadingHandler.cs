@@ -91,7 +91,6 @@ public class RecordUtilityReadingHandler
         var tariffs = await _roomListingReader.GetEffectiveRoomTariffsAsync(contract.RoomId, cancellationToken);
         var elecTariff = tariffs.FirstOrDefault(t => string.Equals(t.TariffType, "ELECTRICITY", StringComparison.OrdinalIgnoreCase));
         var waterTariff = tariffs.FirstOrDefault(t => string.Equals(t.TariffType, "WATER", StringComparison.OrdinalIgnoreCase));
-        var serviceTariff = tariffs.FirstOrDefault(t => string.Equals(t.TariffType, "SERVICE", StringComparison.OrdinalIgnoreCase));
 
         long elecUnitPrice = command.ElectricityUnitPriceOverride
             ?? (elecTariff is not null && !string.Equals(elecTariff.CalcMethod, "FREE", StringComparison.OrdinalIgnoreCase)
@@ -103,10 +102,19 @@ public class RecordUtilityReadingHandler
                 ? waterTariff.UnitPrice
                 : 0);
 
-        long serviceCost = command.ServiceCostOverride
-            ?? (serviceTariff is not null && !string.Equals(serviceTariff.CalcMethod, "FREE", StringComparison.OrdinalIgnoreCase)
-                ? serviceTariff.UnitPrice
-                : 0);
+        long serviceCost;
+        if (command.ServiceCostOverride.HasValue)
+        {
+            serviceCost = command.ServiceCostOverride.Value;
+        }
+        else
+        {
+            serviceCost = tariffs
+                .Where(t => !string.Equals(t.TariffType, "ELECTRICITY", StringComparison.OrdinalIgnoreCase)
+                         && !string.Equals(t.TariffType, "WATER", StringComparison.OrdinalIgnoreCase)
+                         && !string.Equals(t.CalcMethod, "FREE", StringComparison.OrdinalIgnoreCase))
+                .Sum(t => t.UnitPrice);
+        }
 
         // 5. Tìm bản ghi hiện có của phòng trong kỳ (nếu có thì cập nhật, chưa có thì tạo mới)
         var existing = await _readingRepository.GetByRoomAndPeriodAsync(

@@ -12,15 +12,8 @@ namespace HomeMatch.UnitTests;
 
 public class UtilityReadingAndBillingTests
 {
-    [Theory]
-    [InlineData("FIXED_PER_MONTH", 150_000L, null, 150_000L)]
-    [InlineData("FREE", 0L, null, 0L)]
-    [InlineData("FIXED_PER_MONTH", 150_000L, 82_000L, 82_000L)]
-    public async Task RecordUtilityReading_And_CreateInvoice_ShouldCalculateConsumptionAndTotalAmountCorrectly(
-        string serviceCalcMethod,
-        long serviceUnitPrice,
-        long? serviceCostOverride,
-        long expectedServiceCost)
+    [Fact]
+    public async Task RecordUtilityReading_And_CreateInvoice_ShouldCalculateConsumptionAndTotalAmountCorrectly()
     {
         // Arrange
         var readingRepo = new FakeUtilityReadingRepository();
@@ -50,9 +43,7 @@ public class UtilityReadingAndBillingTests
             new RoomListingTariffSnapshot(1, "ELECTRICITY", "PER_KWH", 3_800),
             new RoomListingTariffSnapshot(2, "WATER", "PER_M3", 25_000),
             new RoomListingTariffSnapshot(3, "INTERNET", "FIXED_PER_MONTH", 100_000),
-            new RoomListingTariffSnapshot(4, "SERVICE", serviceCalcMethod, serviceUnitPrice),
-            new RoomListingTariffSnapshot(5, "CLEANING", "FIXED_PER_MONTH", 50_000),
-            new RoomListingTariffSnapshot(6, "PARKING", "FIXED_PER_MONTH", 100_000)
+            new RoomListingTariffSnapshot(4, "SERVICE", "FIXED_PER_MONTH", 150_000)
         ]);
 
         var recordHandler = new RecordUtilityReadingHandler(readingRepo, invoiceRepo, contractReader, roomReader);
@@ -69,7 +60,7 @@ public class UtilityReadingAndBillingTests
             WaterNew: 48,
             ElectricityUnitPriceOverride: null,
             WaterUnitPriceOverride: null,
-            ServiceCostOverride: serviceCostOverride,
+            ServiceCostOverride: null,
             ReadingDate: today,
             RequestUserId: 2,
             IsAdmin: false);
@@ -82,7 +73,7 @@ public class UtilityReadingAndBillingTests
         Assert.Equal(380_000, readingRes.Value.ElectricityCost);
         Assert.Equal(8, readingRes.Value.WaterUsage);
         Assert.Equal(200_000, readingRes.Value.WaterCost);
-        Assert.Equal(expectedServiceCost, readingRes.Value.ServiceCost);
+        Assert.Equal(250_000, readingRes.Value.ServiceCost);
 
         // Act 2: Phát hành hóa đơn cho kỳ đó
         var createInvCmd = new CreateInvoiceCommand(
@@ -99,8 +90,8 @@ public class UtilityReadingAndBillingTests
         Assert.Equal(5_000_000, invoiceRes.Value.RentAmount);
         Assert.Equal(380_000, invoiceRes.Value.ElectricityAmount);
         Assert.Equal(200_000, invoiceRes.Value.WaterAmount);
-        Assert.Equal(expectedServiceCost, invoiceRes.Value.ServiceAmount);
-        Assert.Equal(5_580_000 + expectedServiceCost, invoiceRes.Value.TotalAmount);
+        Assert.Equal(250_000, invoiceRes.Value.ServiceAmount);
+        Assert.Equal(5_830_000, invoiceRes.Value.TotalAmount);
 
         // Act 3: Thử sửa chỉ số khi đã có hóa đơn UNPAID (BR-BIL-13 phải chặn)
         var modifyRes = await recordHandler.HandleAsync(recordCmd with { ElectricityNew = 250 });

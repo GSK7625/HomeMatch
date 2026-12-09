@@ -1,54 +1,151 @@
-const COMPARE_SESSION_KEY = "homematch_compare_room_ids";
+import {
+  getStoredToken,
+  listingsApi,
+  parseListingNumericId,
+} from "@/lib/api-client";
+import type { PublicListingDetailDto } from "@/types";
 
-function readIds(): string[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = window.sessionStorage.getItem(COMPARE_SESSION_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed)
-      ? parsed.map(String).filter((id) => /^\d+$/.test(id)).slice(0, 3)
-      : [];
-  } catch {
-    return [];
-  }
-}
+let cachedItems: PublicListingDetailDto[] = [];
+let hasSynced = false;
+let syncPromise: Promise<PublicListingDetailDto[]> | null = null;
+let mutating = false;
 
-function writeIds(ids: string[]): void {
+function emitUpdated(): void {
   if (typeof window === "undefined") return;
-  try {
-    window.sessionStorage.setItem(COMPARE_SESSION_KEY, JSON.stringify(ids));
-  } catch {
-    // Ignore storage errors in restricted environments
-  }
+  const ids = cachedItems.map((item) => String(item.id));
   window.dispatchEvent(new CustomEvent("homematch:compare-updated", { detail: { ids } }));
 }
 
 export const compareSelection = {
-  getIds: (): string[] => readIds(),
+  getIds: (): string[] => cachedItems.map((item) => String(item.id)),
 
-  add: (roomId: string | number): { success: boolean; message: string } => {
-    const normalizedId = String(roomId);
-    if (!/^\d+$/.test(normalizedId) || Number(normalizedId) <= 0) {
-      return { success: false, message: "Phòng này không hợp lệ để so sánh." };
+  getItems: (): PublicListingDetailDto[] => cachedItems,
+
+  syncFromServer: async (): Promise<PublicListingDetailDto[]> => {
+    if (typeof window === "undefined" || !getStoredToken()) {
+      cachedItems = [];
+      hasSynced = false;
+      emitUpdated();
+      return [];
     }
-    const current = readIds();
-    if (current.includes(normalizedId)) {
+
+    if (syncPromise) return syncPromise;
+
+    syncPromise = (async () => {
+      try {
+        const res = await listingsApi.getComparisons();
+        if (res.isSuccess && Array.isArray(res.data)) {
+          cachedItems = res.data;
+          hasSynced = true;
+          emitUpdated();
+          return cachedItems;
+        }
+        return cachedItems;
+      } catch {
+        return cachedItems;
+      } finally {
+        syncPromise = null;
+      }
+    })();
+
+    return syncPromise;
+  },
+
+  add: async (listingId: string | number): Promise<{ success: boolean; message: string }> => {
+    const numericId = parseListingNumericId(listingId);
+    if (numericId <= 0) {
+      return { success: false, message: "Tin đăng này không hợp lệ để so sánh." };
+    }
+    if (!getStoredToken()) {
+      return { success: false, message: "Vui lòng đăng nhập để so sánh phòng." };
+    }
+    if (hasSynced && cachedItems.some((item) => item.id === numericId)) {
       return { success: false, message: "Phòng này đã có trong danh sách so sánh!" };
     }
-    if (current.length >= 3) {
+    if (hasSynced && cachedItems.length >= 3) {
       return { success: false, message: "Chỉ được so sánh tối đa 3 phòng cùng lúc theo quy định!" };
     }
-    writeIds([...current, normalizedId]);
-    return { success: true, message: "Đã thêm vào danh sách so sánh." };
+    if (mutating) {
+      return { success: false, message: "Đang đồng bộ danh sách so sánh, vui lòng thử lại." };
+    }
+
+    mutating = true;
+    try {
+      const res = await listingsApi.addComparison(numericId);
+      if (res.isSuccess && Array.isArray(res.data)) {
+        cachedItems = res.data;
+        hasSynced = true;
+        emitUpdated();
+        return { success: true, message: "Đã thêm vào danh sách so sánh." };
+      }
+      return {
+        success: false,
+        message: res.error?.message || "Không thể thêm phòng vào danh sách so sánh.",
+      };
+    } catch {
+      return { success: false, message: "Lỗi kết nối máy chủ khi lưu danh sách so sánh." };
+    } finally {
+      mutating = false;
+    }
   },
 
-  remove: (roomId: string | number): void => {
-    const normalizedId = String(roomId);
-    writeIds(readIds().filter((x) => x !== normalizedId));
+  remove: async (listingId: string | number): Promise<{ success: boolean; message?: string }> => {
+    const numericId = parseListingNumericId(listingId);
+    if (numericId <= 0 || !getStoredToken()) {
+      return { success: false, message: "Không thể xóa phòng khỏi danh sách so sánh." };
+    }
+    if (mutating) {
+      return { success: false, message: "Đang đồng bộ danh sách so sánh, vui lòng thử lại." };
+    }
+
+    mutating = true;
+    try {
+      const res = await listingsApi.removeComparison(numericId);
+      if (res.isSuccess) {
+        cachedItems = cachedItems.filter((item) => item.id !== numericId);
+        hasSynced = true;
+        emitUpdated();
+        return { success: true };
+      }
+      return {
+        success: false,
+        message: res.error?.message || "Không thể bỏ phòng khỏi danh sách so sánh.",
+      };
+    } catch {
+      return { success: false, message: "Lỗi kết nối máy chủ khi cập nhật danh sách so sánh." };
+    } finally {
+      mutating = false;
+    }
   },
 
-  clear: (): void => {
-    writeIds([]);
+  clear: async (): Promise<boolean> => {
+    if (!getStoredToken()) {
+      compareSelection.resetLocal();
+      return true;
+    }
+    if (mutating) return false;
+
+    mutating = true;
+    try {
+      const res = await listingsApi.clearComparisons();
+      if (res.isSuccess) {
+        cachedItems = [];
+        hasSynced = true;
+        emitUpdated();
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      mutating = false;
+    }
+  },
+
+  resetLocal: (): void => {
+    cachedItems = [];
+    hasSynced = false;
+    syncPromise = null;
+    emitUpdated();
   },
 };

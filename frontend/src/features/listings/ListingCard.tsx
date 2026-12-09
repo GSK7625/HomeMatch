@@ -44,16 +44,18 @@ export const ListingCard = React.memo(function ListingCard({
   const [isFav, setIsFav] = useState(() => Boolean(isFavoriteProp));
   const [isSyncing, setIsSyncing] = useState(false);
   const [isCompared, setIsCompared] = useState(false);
+  const [isComparing, setIsComparing] = useState(false);
 
   const isList = variant === "list";
   const detailHref = getListingDetailPath(listing.id, listing.slug);
 
   useEffect(() => {
-    if (listing.roomId == null) {
+    const numericId = parseListingNumericId(listing.id);
+    if (numericId <= 0) {
       setIsCompared(false);
       return;
     }
-    const targetId = String(listing.roomId);
+    const targetId = String(numericId);
     const syncCompare = () => {
       if (typeof compareSelection.getIds === "function") {
         setIsCompared(compareSelection.getIds().includes(targetId));
@@ -72,7 +74,7 @@ export const ListingCard = React.memo(function ListingCard({
     return () => {
       window.removeEventListener("homematch:compare-updated", handleCompareUpdated);
     };
-  }, [listing.roomId]);
+  }, [listing.id]);
 
   useEffect(() => {
     if (typeof isFavoriteProp === "boolean") {
@@ -163,16 +165,21 @@ export const ListingCard = React.memo(function ListingCard({
     }
   };
 
-  const handleCompareClick = (e: React.MouseEvent) => {
+  const handleCompareClick = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (authLoading) return;
+    if (authLoading || isComparing) return;
     if (!user || !getStoredToken()) {
       showToast("Vui lòng đăng nhập để so sánh phòng.", "info");
       return;
     }
-    const res = compareSelection.add(listing.roomId ?? "");
-    showToast(res.message, res.success ? "success" : "error");
+    setIsComparing(true);
+    try {
+      const res = await compareSelection.add(listing.id);
+      showToast(res.message, res.success ? "success" : "error");
+    } finally {
+      setIsComparing(false);
+    }
   };
 
   const formattedMonthlyPrice = (price: number) =>

@@ -5,7 +5,7 @@ import { useAuth } from "@/features/auth/AuthContext";
 import Link from "next/link";
 import Image from "next/image";
 import { compareSelection } from "@/lib/compare-selection";
-import { listingsApi, getStoredToken } from "@/lib/api-client";
+import { getStoredToken } from "@/lib/api-client";
 import { PropertyListing } from "@/types";
 import { useToast } from "@/components/Toast";
 import { Badge } from "@/components/Badge";
@@ -41,31 +41,12 @@ export default function ComparePage() {
   const loadData = useCallback(async () => {
     const version = ++requestVersion.current;
     if (!getStoredToken()) return;
-    const ids = compareSelection
-      .getIds()
-      .map((id) => parseInt(id, 10))
-      .filter((id) => !isNaN(id) && id > 0)
-      .slice(0, 3);
-
-    if (ids.length === 0) {
-      setComparedListings([]);
-      setLoading(false);
-      return;
-    }
 
     setLoading(true);
     try {
-      const res = await listingsApi.compareRooms(ids);
+      const items = await compareSelection.syncFromServer();
       if (version !== requestVersion.current || !getStoredToken()) return;
-      if (res.isSuccess && Array.isArray(res.data)) {
-        const mapped = res.data.map(mapPublicDetailToCard);
-        setComparedListings(mapped);
-      } else {
-        setComparedListings([]);
-        if (res.error?.message) {
-          showToast(res.error.message, "error");
-        }
-      }
+      setComparedListings(items.map(mapPublicDetailToCard));
     } catch {
       if (version !== requestVersion.current || !getStoredToken()) return;
       setComparedListings([]);
@@ -92,15 +73,23 @@ export default function ComparePage() {
     ).sort((a, b) => a.localeCompare(b, "vi"));
   }, [comparedListings]);
 
-  const handleRemove = (roomId: number | string) => {
-    compareSelection.remove(roomId);
-    loadData();
+  const handleRemove = async (listingId: number | string) => {
+    const res = await compareSelection.remove(listingId);
+    if (!res.success) {
+      showToast(res.message || "Không thể bỏ phòng khỏi danh sách so sánh.", "error");
+      return;
+    }
+    setComparedListings(compareSelection.getItems().map(mapPublicDetailToCard));
     showToast("Đã bỏ phòng khỏi danh sách so sánh.", "info");
   };
 
-  const handleClearAll = () => {
+  const handleClearAll = async () => {
     requestVersion.current++;
-    compareSelection.clear();
+    const cleared = await compareSelection.clear();
+    if (!cleared) {
+      showToast("Không thể xóa danh sách so sánh trên máy chủ.", "error");
+      return;
+    }
     setComparedListings([]);
     setLoading(false);
     showToast("Đã xóa toàn bộ danh sách so sánh.", "info");
@@ -199,7 +188,7 @@ export default function ComparePage() {
                     <div className="relative space-y-3">
                       <button
                         type="button"
-                        onClick={() => handleRemove(room.roomId ?? room.id)}
+                        onClick={() => handleRemove(room.id)}
                         className="absolute -top-1 -right-1 p-1 rounded-full bg-stone-200 text-ink-secondary hover:bg-rose-100 hover:text-rose-700 transition-colors cursor-pointer"
                         title="Bỏ phòng này"
                         aria-label="Bỏ phòng này"

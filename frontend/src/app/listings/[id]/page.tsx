@@ -512,13 +512,13 @@ export default function ListingDetailPage() {
     }
   };
 
-  const handleAddToCompare = () => {
+  const handleAddToCompare = async () => {
     if (authLoading) return;
     if (!user || !getStoredToken()) {
       showToast("Vui lòng đăng nhập để so sánh phòng.", "info");
       return;
     }
-    const res = compareSelection.add(rawDetail?.roomId ?? listing.roomId ?? "");
+    const res = await compareSelection.add(rawDetail?.id ?? listing.id);
     showToast(res.message, res.success ? "success" : "error");
   };
 

@@ -1,4 +1,8 @@
 using System.Security.Claims;
+using HomeMatch.Modules.Listings.Application.Features.Comparisons.AddComparisonItem;
+using HomeMatch.Modules.Listings.Application.Features.Comparisons.ClearComparisons;
+using HomeMatch.Modules.Listings.Application.Features.Comparisons.GetMyComparisons;
+using HomeMatch.Modules.Listings.Application.Features.Comparisons.RemoveComparisonItem;
 using HomeMatch.Modules.Listings.Application.Features.Listings.DeleteListing;
 using HomeMatch.Modules.Listings.Presentation.Endpoints.Requests;
 using HomeMatch.Modules.Listings.Presentation.Endpoints.Responses;
@@ -34,6 +38,37 @@ public static class ListingsEndpoints
             .Produces<ApiResponse<IReadOnlyList<PublicListingDetailResponse>>>(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces<ApiResponse<string>>(StatusCodes.Status400BadRequest);
+
+        group.MapGet("/comparisons", GetMyComparisonsAsync)
+            .RequireAuthorization()
+            .WithName("Listings.GetComparisons")
+            .WithSummary("Lấy danh sách phòng đang nằm trong khay so sánh của tài khoản")
+            .Produces<ApiResponse<IReadOnlyList<PublicListingDetailResponse>>>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status401Unauthorized);
+
+        group.MapPost("/comparisons/{listingId:long}", AddComparisonItemAsync)
+            .RequireAuthorization()
+            .WithName("Listings.AddComparisonItem")
+            .WithSummary("Thêm một tin đăng vào khay so sánh của tài khoản (tối đa 3)")
+            .Produces<ApiResponse<IReadOnlyList<PublicListingDetailResponse>>>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces<ApiResponse<object>>(StatusCodes.Status404NotFound)
+            .Produces<ApiResponse<object>>(StatusCodes.Status409Conflict);
+
+        group.MapDelete("/comparisons/{listingId:long}", RemoveComparisonItemAsync)
+            .RequireAuthorization()
+            .WithName("Listings.RemoveComparisonItem")
+            .WithSummary("Xóa một tin đăng khỏi khay so sánh của tài khoản")
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces<ApiResponse<object>>(StatusCodes.Status404NotFound);
+
+        group.MapDelete("/comparisons", ClearComparisonsAsync)
+            .RequireAuthorization()
+            .WithName("Listings.ClearComparisons")
+            .WithSummary("Xóa toàn bộ khay so sánh của tài khoản")
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces(StatusCodes.Status401Unauthorized);
 
         group.MapGet("/search", SearchAsync)
             .AllowAnonymous()
@@ -358,5 +393,59 @@ public static class ListingsEndpoints
         var result = await handler.HandleAsync(new GetSavedListingsQuery(tenantId.Value), cancellationToken);
         if (result.IsFailure) return ListingsHttpErrors.Failure(result.Error);
         return Results.Ok(ApiResponse<IReadOnlyList<SavedListingResponse>>.Success(ListingResponseMapper.ToResponse(result.Value)));
+    }
+
+    private static async Task<IResult> GetMyComparisonsAsync(
+        ClaimsPrincipal user,
+        GetMyComparisonsHandler handler,
+        CancellationToken cancellationToken)
+    {
+        var userId = RequestActor.UserId(user);
+        if (userId is null) return ListingsHttpErrors.MissingUser();
+
+        var result = await handler.HandleAsync(new GetMyComparisonsQuery(userId.Value), cancellationToken);
+        if (result.IsFailure) return ListingsHttpErrors.Failure(result.Error);
+        return Results.Ok(ApiResponse<IReadOnlyList<PublicListingDetailResponse>>.Success(
+            result.Value.Select(ListingResponseMapper.ToResponse).ToArray()));
+    }
+
+    private static async Task<IResult> AddComparisonItemAsync(
+        ClaimsPrincipal user,
+        long listingId,
+        AddComparisonItemHandler handler,
+        CancellationToken cancellationToken)
+    {
+        var userId = RequestActor.UserId(user);
+        if (userId is null) return ListingsHttpErrors.MissingUser();
+
+        var result = await handler.HandleAsync(new AddComparisonItemCommand(userId.Value, listingId), cancellationToken);
+        if (result.IsFailure) return ListingsHttpErrors.Failure(result.Error);
+        return Results.Ok(ApiResponse<IReadOnlyList<PublicListingDetailResponse>>.Success(
+            result.Value.Select(ListingResponseMapper.ToResponse).ToArray()));
+    }
+
+    private static async Task<IResult> RemoveComparisonItemAsync(
+        ClaimsPrincipal user,
+        long listingId,
+        RemoveComparisonItemHandler handler,
+        CancellationToken cancellationToken)
+    {
+        var userId = RequestActor.UserId(user);
+        if (userId is null) return ListingsHttpErrors.MissingUser();
+
+        var result = await handler.HandleAsync(new RemoveComparisonItemCommand(userId.Value, listingId), cancellationToken);
+        return result.IsFailure ? ListingsHttpErrors.Failure(result.Error) : Results.NoContent();
+    }
+
+    private static async Task<IResult> ClearComparisonsAsync(
+        ClaimsPrincipal user,
+        ClearComparisonsHandler handler,
+        CancellationToken cancellationToken)
+    {
+        var userId = RequestActor.UserId(user);
+        if (userId is null) return ListingsHttpErrors.MissingUser();
+
+        var result = await handler.HandleAsync(new ClearComparisonsCommand(userId.Value), cancellationToken);
+        return result.IsFailure ? ListingsHttpErrors.Failure(result.Error) : Results.NoContent();
     }
 }

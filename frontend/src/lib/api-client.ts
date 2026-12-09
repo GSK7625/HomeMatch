@@ -980,6 +980,31 @@ export const listingsApi = {
     );
   },
 
+  getComparisons: async () => {
+    return apiRequest<PublicListingDetailDto[]>("/api/v1/listings/comparisons", {
+      method: "GET",
+    });
+  },
+
+  addComparison: async (listingId: number) => {
+    return apiRequest<PublicListingDetailDto[]>(
+      `/api/v1/listings/comparisons/${listingId}`,
+      { method: "POST" }
+    );
+  },
+
+  removeComparison: async (listingId: number) => {
+    return apiRequest<void>(`/api/v1/listings/comparisons/${listingId}`, {
+      method: "DELETE",
+    });
+  },
+
+  clearComparisons: async () => {
+    return apiRequest<void>("/api/v1/listings/comparisons", {
+      method: "DELETE",
+    });
+  },
+
   getMyListings: async () => {
     return apiRequest<ListingSummaryDto[]>("/api/v1/listings/mine", {
       method: "GET",

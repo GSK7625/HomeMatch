@@ -35,6 +35,8 @@ services:
       - Jwt__Issuer=${Jwt__Issuer:-HomeMatch}
       - Jwt__Audience=${Jwt__Audience:-HomeMatchApp}
       - Jwt__ExpirationMinutes=${Jwt__ExpirationMinutes:-1440}
+      - BootstrapAdmin__Email=${BOOTSTRAP_ADMIN_EMAIL:-}
+      - BootstrapAdmin__Password=${BOOTSTRAP_ADMIN_PASSWORD:-}
       - Cors__AllowedOrigins__0=${Cors__AllowedOrigins__0:-${CORS_ALLOWED_ORIGIN_0:-https://homematch2005.id.vn}}
       - Cors__AllowedOrigins__1=${Cors__AllowedOrigins__1:-${CORS_ALLOWED_ORIGIN_1:-https://www.homematch2005.id.vn}}
       - Cors__AllowedOrigins__2=${Cors__AllowedOrigins__2:-${CORS_ALLOWED_ORIGIN_2:-http://localhost}}

@@ -23,50 +23,53 @@ using Microsoft.OpenApi;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// 1. Core Services & OpenAPI (Native .NET 10 có JWT Bearer Authorize)
-builder.Services.AddOpenApi(options =>
+// 1. Core Services & OpenAPI (Chỉ kích hoạt trên Development)
+if (builder.Environment.IsDevelopment())
 {
-    options.AddDocumentTransformer((document, context, cancellationToken) =>
+    builder.Services.AddOpenApi(options =>
     {
-        document.Components ??= new OpenApiComponents();
-        document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
-        document.Components.SecuritySchemes["Bearer"] = new OpenApiSecurityScheme
+        options.AddDocumentTransformer((document, context, cancellationToken) =>
         {
-            Type = SecuritySchemeType.Http,
-            Scheme = "bearer",
-            BearerFormat = "JWT",
-            In = ParameterLocation.Header,
-            Description = "Dán Access Token vào đây (không cần gõ chữ 'Bearer '):"
-        };
-
-        document.Security ??= [];
-        document.Security.Add(new OpenApiSecurityRequirement
-        {
-            [new OpenApiSecuritySchemeReference("Bearer", document)] = []
-        });
-
-        // Chuẩn hóa Type cho các Query Parameter để Swagger UI hiển thị đúng integer($int64)
-        if (document.Paths != null)
-        {
-            foreach (var path in document.Paths.Values)
+            document.Components ??= new OpenApiComponents();
+            document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
+            document.Components.SecuritySchemes["Bearer"] = new OpenApiSecurityScheme
             {
-                if (path.Operations != null)
+                Type = SecuritySchemeType.Http,
+                Scheme = "bearer",
+                BearerFormat = "JWT",
+                In = ParameterLocation.Header,
+                Description = "Dán Access Token vào đây (không cần gõ chữ 'Bearer '):"
+            };
+
+            document.Security ??= [];
+            document.Security.Add(new OpenApiSecurityRequirement
+            {
+                [new OpenApiSecuritySchemeReference("Bearer", document)] = []
+            });
+
+            // Chuẩn hóa Type cho các Query Parameter để Swagger UI hiển thị đúng integer($int64)
+            if (document.Paths != null)
+            {
+                foreach (var path in document.Paths.Values)
                 {
-                    foreach (var operation in path.Operations.Values)
+                    if (path.Operations != null)
                     {
-                        if (operation.Parameters != null)
+                        foreach (var operation in path.Operations.Values)
                         {
-                            foreach (var param in operation.Parameters)
+                            if (operation.Parameters != null)
                             {
-                                if (param.Schema is OpenApiSchema schema && schema.Type.HasValue)
+                                foreach (var param in operation.Parameters)
                                 {
-                                    if ((schema.Type.Value & JsonSchemaType.Integer) != 0)
+                                    if (param.Schema is OpenApiSchema schema && schema.Type.HasValue)
                                     {
-                                        schema.Type = JsonSchemaType.Integer;
-                                    }
-                                    else if ((schema.Type.Value & JsonSchemaType.String) != 0)
-                                    {
-                                        schema.Type = JsonSchemaType.String;
+                                        if ((schema.Type.Value & JsonSchemaType.Integer) != 0)
+                                        {
+                                            schema.Type = JsonSchemaType.Integer;
+                                        }
+                                        else if ((schema.Type.Value & JsonSchemaType.String) != 0)
+                                        {
+                                            schema.Type = JsonSchemaType.String;
+                                        }
                                     }
                                 }
                             }
@@ -74,11 +77,11 @@ builder.Services.AddOpenApi(options =>
                     }
                 }
             }
-        }
 
-        return Task.CompletedTask;
+            return Task.CompletedTask;
+        });
     });
-});
+}
 
 // 2. CORS configuration (reads allowed origins dynamically from appsettings / environment)
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
@@ -121,13 +124,16 @@ app.UseForwardedHeaders();
 app.UseTraceId();
 app.UseCustomExceptionHandling();
 
-// OpenAPI & Swagger UI
-app.MapOpenApi();
-app.UseSwaggerUI(options =>
+// OpenAPI & Swagger UI (Tuyệt đối không mở trên Production)
+if (app.Environment.IsDevelopment())
 {
-    options.SwaggerEndpoint("/openapi/v1.json", "HomeMatch API v1");
-    options.RoutePrefix = "swagger";
-});
+    app.MapOpenApi();
+    app.UseSwaggerUI(options =>
+    {
+        options.SwaggerEndpoint("/openapi/v1.json", "HomeMatch API v1");
+        options.RoutePrefix = "swagger";
+    });
+}
 
 // Tự động chạy Migration và Seed dữ liệu khi khởi động (bỏ qua trong môi trường Testing để chạy WebApplicationFactory độc lập DB)
 if (!app.Environment.IsEnvironment("Testing"))
@@ -141,7 +147,14 @@ if (!app.Environment.IsEnvironment("Testing"))
     await listingsDb.Database.MigrateAsync();
     await PropertiesDataSeeder.SeedAsync(propertiesDb);
     await IdentityDataSeeder.SeedRolesAsync(scope.ServiceProvider);
-    await IdentityDataSeeder.SeedDefaultUsersAsync(scope.ServiceProvider);
+    if (app.Environment.IsDevelopment())
+    {
+        await IdentityDataSeeder.SeedDefaultUsersAsync(scope.ServiceProvider);
+    }
+    else
+    {
+        await IdentityDataSeeder.SeedInitialAdminAsync(scope.ServiceProvider, app.Configuration);
+    }
     var viewingsDb = scope.ServiceProvider.GetRequiredService<ViewingsDbContext>();
     await viewingsDb.Database.MigrateAsync();
 

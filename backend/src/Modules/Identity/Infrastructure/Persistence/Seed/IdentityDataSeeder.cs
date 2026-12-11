@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using HomeMatch.Modules.Identity.Domain.Constants;
@@ -34,6 +35,80 @@ public static class IdentityDataSeeder
                 }
             }
         }
+    }
+
+    public static bool TryGetBootstrapAdminCredentials(
+        IConfiguration configuration,
+        out string email,
+        out string password)
+    {
+        email = configuration["BootstrapAdmin:Email"]?.Trim() ?? string.Empty;
+        password = configuration["BootstrapAdmin:Password"] ?? string.Empty;
+        return !string.IsNullOrWhiteSpace(email) && !string.IsNullOrWhiteSpace(password);
+    }
+
+    public static async Task SeedInitialAdminAsync(IServiceProvider serviceProvider, IConfiguration configuration)
+    {
+        if (!TryGetBootstrapAdminCredentials(configuration, out var email, out var password))
+        {
+            return;
+        }
+
+        using var scope = serviceProvider.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<ApplicationRole>>();
+        var dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        var logger = scope.ServiceProvider.GetService<ILoggerFactory>()?.CreateLogger("IdentityDataSeeder");
+
+        var existingUser = await userManager.FindByEmailAsync(email);
+        if (existingUser != null)
+        {
+            logger?.LogInformation("Tài khoản Bootstrap Admin {Email} đã tồn tại, bỏ qua khởi tạo.", email);
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var newUser = new ApplicationUser
+        {
+            UserName = email,
+            Email = email,
+            EmailConfirmed = true,
+            PhoneNumberConfirmed = false,
+            Status = UserStatus.Active,
+            SecurityVersion = 1,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+
+        var createResult = await userManager.CreateAsync(newUser, password);
+        if (!createResult.Succeeded)
+        {
+            logger?.LogError("Không thể tạo tài khoản Bootstrap Admin {Email}: {Errors}",
+                email, string.Join(", ", createResult.Errors.Select(e => e.Description)));
+            return;
+        }
+
+        if (!await roleManager.RoleExistsAsync(AccountRoles.Admin))
+        {
+            await roleManager.CreateAsync(new ApplicationRole(AccountRoles.Admin));
+        }
+
+        await userManager.AddToRoleAsync(newUser, AccountRoles.Admin);
+
+        var existingProfile = await dbContext.UserProfiles.FirstOrDefaultAsync(p => p.UserId == newUser.Id);
+        if (existingProfile == null)
+        {
+            dbContext.UserProfiles.Add(new UserProfile
+            {
+                UserId = newUser.Id,
+                FullName = "Quản Trị Viên Hệ Thống",
+                Gender = "OTHER",
+                UpdatedAt = now
+            });
+            await dbContext.SaveChangesAsync();
+        }
+
+        logger?.LogInformation("✅ Đã khởi tạo tài khoản Bootstrap Admin thành công: {Email}", email);
     }
 
     public static async Task SeedDefaultUsersAsync(IServiceProvider serviceProvider)

@@ -66,6 +66,7 @@ public static class ListingsModuleExtensions
         services.AddScoped<IListingImageRepository, ListingImageRepository>();
         services.Configure<ListingR2Settings>(configuration.GetSection("R2"));
         services.AddSingleton<IListingImageStorage, R2ImageStorage>();
+        services.AddSingleton<IListingImageProcessor, ImageSharpWebpProcessor>();
         services.AddScoped<UploadListingImageHandler>();
         services.AddScoped<ISavedListingRepository, SavedListingRepository>();
 

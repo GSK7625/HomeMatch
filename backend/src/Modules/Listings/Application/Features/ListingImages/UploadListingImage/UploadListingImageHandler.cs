@@ -8,7 +8,10 @@ using System.Buffers.Binary;
 namespace HomeMatch.Modules.Listings.Application.Features.ListingImages.UploadListingImage;
 
 public sealed class UploadListingImageHandler(
-    IListingRepository listings, IListingImageStorage storage, AddListingImageHandler addImage,
+    IListingRepository listings,
+    IListingImageStorage storage,
+    IListingImageProcessor imageProcessor,
+    AddListingImageHandler addImage,
     ILogger<UploadListingImageHandler> logger)
 {
     public const int MaxFileBytes = 5 * 1024 * 1024;
@@ -55,8 +58,24 @@ public sealed class UploadListingImageHandler(
             return Result.Failure<ListingImageDto>(ListingsErrors.InvalidImageFile);
         content.Position = 0;
 
-        var objectKey = $"listings/{command.ListingId}/{Guid.NewGuid():N}{(extension == ".jpeg" ? ".jpg" : extension)}";
-        var imageUrl = await storage.UploadAsync(objectKey, content, expectedType, cancellationToken);
+        string objectKey;
+        string imageUrl;
+        if (expectedType == "video/mp4")
+        {
+            objectKey = $"listings/{command.ListingId}/{Guid.NewGuid():N}.mp4";
+            imageUrl = await storage.UploadAsync(objectKey, content, expectedType, cancellationToken);
+        }
+        else
+        {
+            await using var webpContent = new MemoryStream();
+            var converted = await imageProcessor.TryConvertToWebpAsync(content, webpContent, cancellationToken);
+            if (!converted || webpContent.Length == 0)
+                return Result.Failure<ListingImageDto>(ListingsErrors.InvalidImageFile);
+
+            webpContent.Position = 0;
+            objectKey = $"listings/{command.ListingId}/{Guid.NewGuid():N}.webp";
+            imageUrl = await storage.UploadAsync(objectKey, webpContent, "image/webp", cancellationToken);
+        }
         Result<ListingImageDto> result;
         try
         {

@@ -373,13 +373,6 @@ export default function ListingDetailPage() {
           setRawDetail(d as PublicListingDetailDto);
           setIsPreview(preview);
           setListing(mapped);
-          if (!preview && !isLandlord && !isAdmin) {
-            listingsApi.getListingPriceBenchmark(numericId).then((bRes) => {
-              if (isMounted && bRes.isSuccess && bRes.data) {
-                setPriceBenchmark(bRes.data);
-              }
-            }).catch(() => null);
-          }
           setLoadError(null);
           setLoading(false);
           return;
@@ -1008,7 +1001,7 @@ export default function ListingDetailPage() {
                     role="switch"
                     aria-checked={showPriceAssistant}
                     disabled={analyzingPrice}
-                    onClick={() => {
+                    onClick={async () => {
                       if (showPriceAssistant) {
                         setShowPriceAssistant(false);
                         setAnalyzingPrice(false);
@@ -1017,9 +1010,26 @@ export default function ListingDetailPage() {
                       setShowPriceAssistant(true);
                       setAnalyzingPrice(true);
                       setAnalysisStep(0);
-                      setTimeout(() => setAnalysisStep(1), 400);
-                      setTimeout(() => setAnalysisStep(2), 850);
-                      setTimeout(() => setAnalyzingPrice(false), 1300);
+                      const t1 = setTimeout(() => setAnalysisStep(1), 400);
+                      const t2 = setTimeout(() => setAnalysisStep(2), 850);
+                      try {
+                        const waitMin = new Promise((resolve) => setTimeout(resolve, 1300));
+                        if (!priceBenchmark && !isPreview && numericId > 0) {
+                          const [bRes] = await Promise.all([
+                            listingsApi.getListingPriceBenchmark(numericId).catch(() => null),
+                            waitMin,
+                          ]);
+                          if (bRes && bRes.isSuccess && bRes.data) {
+                            setPriceBenchmark(bRes.data);
+                          }
+                        } else {
+                          await waitMin;
+                        }
+                      } finally {
+                        clearTimeout(t1);
+                        clearTimeout(t2);
+                        setAnalyzingPrice(false);
+                      }
                     }}
                     className={cn(
                       "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all duration-300",

@@ -1,4 +1,3 @@
-using HomeMatch.Shared.Common;
 using HomeMatch.Shared.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -9,70 +8,45 @@ public sealed class RoomListingReader(PropertiesDbContext db) : IRoomListingRead
     public async Task<IReadOnlyList<RoomListingSearchMatch>> SearchAvailableRoomsAsync(
         RoomListingSearchFilter filter, CancellationToken cancellationToken)
     {
-        var roomsQuery = db.Rooms.AsNoTracking().Where(room => room.Status == "AVAILABLE");
+        if (filter.CandidateRoomIds is { Count: 0 })
+            return [];
+
+        var query = db.Rooms.AsNoTracking().Where(room => room.Status == "AVAILABLE" && room.DeletedAt == null && room.DeletionRequestedAt == null && room.Property.DeletedAt == null);
+        if (filter.CandidateRoomIds is { Count: > 0 } rawCandidateIds)
+        {
+            var candidateIds = rawCandidateIds.Distinct().ToArray();
+            query = query.Where(room => candidateIds.Contains(room.Id));
+        }
         if (filter.ProvinceCode is not null)
-            roomsQuery = roomsQuery.Where(room => room.Property.ProvinceCode == filter.ProvinceCode);
+            query = query.Where(room => room.Property.ProvinceCode == filter.ProvinceCode);
         if (filter.WardCode is not null)
-            roomsQuery = roomsQuery.Where(room => room.Property.WardCode == filter.WardCode);
+            query = query.Where(room => room.Property.WardCode == filter.WardCode);
+        if (filter.PropertyType is not null)
+            query = query.Where(room => room.Property.PropertyType == filter.PropertyType);
         if (filter.RoomType is not null)
-            roomsQuery = roomsQuery.Where(room => room.RoomType == filter.RoomType);
+            query = query.Where(room => room.RoomType == filter.RoomType);
         if (filter.Occupants.HasValue)
-            roomsQuery = roomsQuery.Where(room => room.MaxOccupants >= filter.Occupants.Value);
+            query = query.Where(room => room.MaxOccupants >= filter.Occupants.Value);
         if (filter.MinArea.HasValue)
-            roomsQuery = roomsQuery.Where(room => room.AreaSqm >= filter.MinArea.Value);
+            query = query.Where(room => room.AreaSqm >= filter.MinArea.Value);
         if (filter.MaxArea.HasValue)
-            roomsQuery = roomsQuery.Where(room => room.AreaSqm <= filter.MaxArea.Value);
+            query = query.Where(room => room.AreaSqm <= filter.MaxArea.Value);
 
         foreach (var amenityId in filter.AmenityIds.Distinct())
-            roomsQuery = roomsQuery.Where(room => db.RoomAmenities.Any(link => link.RoomId == room.Id && link.AmenityId == amenityId));
+            query = query.Where(room => db.RoomAmenities.Any(link => link.RoomId == room.Id && link.AmenityId == amenityId));
 
-        if (string.IsNullOrWhiteSpace(filter.Keyword))
-        {
-            return await roomsQuery.Select(room => new RoomListingSearchMatch(room.Id, true))
-                .ToArrayAsync(cancellationToken);
-        }
-
-        var rawKw = filter.Keyword.Trim();
-        var pattern = "%" + rawKw.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
-        var normKw = VietnameseTextNormalizer.Normalize(rawKw);
-        var normPattern = "%" + normKw.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
-
-        var joined = from room in roomsQuery
-                     join prop in db.Properties on room.PropertyId equals prop.Id
-                     join province in db.AdministrativeProvinces on prop.ProvinceCode equals province.Code into provGroup
-                     from province in provGroup.DefaultIfEmpty()
-                     join ward in db.AdministrativeWards
-                         on new { prop.ProvinceCode, Code = prop.WardCode }
-                         equals new { ward.ProvinceCode, ward.Code } into wardGroup
-                     from ward in wardGroup.DefaultIfEmpty()
-                     select new
-                     {
-                         room.Id,
-                         PropertyName = prop.Name,
-                         Address = prop.AddressDetail,
-                         District = ward != null ? ward.DistrictName : null,
-                         Ward = ward != null ? ward.FullName : null,
-                         WardShort = ward != null ? ward.Name : null,
-                         Province = province != null ? province.FullName : null,
-                         ProvinceShort = province != null ? province.Name : null
-                     };
-
-        return await joined.Select(item => new RoomListingSearchMatch(item.Id,
-            EF.Functions.ILike(item.PropertyName, pattern, "\\")
-            || EF.Functions.ILike(item.Address, pattern, "\\")
-            || (item.District != null && EF.Functions.ILike(item.District, pattern, "\\"))
-            || (item.Ward != null && EF.Functions.ILike(item.Ward, pattern, "\\"))
-            || (item.WardShort != null && EF.Functions.ILike(item.WardShort, pattern, "\\"))
-            || (item.Province != null && EF.Functions.ILike(item.Province, pattern, "\\"))
-            || (item.ProvinceShort != null && EF.Functions.ILike(item.ProvinceShort, pattern, "\\"))
-            || EF.Functions.ILike(EF.Functions.Unaccent(item.PropertyName), normPattern, "\\")
-            || EF.Functions.ILike(EF.Functions.Unaccent(item.Address), normPattern, "\\")
-            || (item.District != null && EF.Functions.ILike(EF.Functions.Unaccent(item.District), normPattern, "\\"))
-            || (item.Ward != null && EF.Functions.ILike(EF.Functions.Unaccent(item.Ward), normPattern, "\\"))
-            || (item.WardShort != null && EF.Functions.ILike(EF.Functions.Unaccent(item.WardShort), normPattern, "\\"))
-            || (item.Province != null && EF.Functions.ILike(EF.Functions.Unaccent(item.Province), normPattern, "\\"))
-            || (item.ProvinceShort != null && EF.Functions.ILike(EF.Functions.Unaccent(item.ProvinceShort), normPattern, "\\"))
-        )).ToArrayAsync(cancellationToken);
+        var pattern = "%" + filter.Keyword?.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+        return await query.Select(room => new RoomListingSearchMatch(room.Id,
+            filter.Keyword == null
+            || EF.Functions.ILike(room.Property.Name, pattern, "\\")
+            || EF.Functions.ILike(room.Property.AddressDetail, pattern, "\\")
+            || db.AdministrativeWards.Any(w => w.Code == room.Property.WardCode
+                && w.ProvinceCode == room.Property.ProvinceCode
+                && w.DistrictName != null && EF.Functions.ILike(w.DistrictName, pattern, "\\"))
+            || EF.Functions.ILike(room.Property.AddressDetail + ", "
+                + db.AdministrativeWards.Where(w => w.Code == room.Property.WardCode && w.ProvinceCode == room.Property.ProvinceCode).Select(w => w.FullName).FirstOrDefault()
+                + ", " + db.AdministrativeProvinces.Where(p => p.Code == room.Property.ProvinceCode).Select(p => p.FullName).FirstOrDefault(), pattern, "\\")))
+            .ToArrayAsync(cancellationToken);
     }
 
     public async Task<RoomListingDetailSnapshot?> GetRoomDetailAsync(long roomId, CancellationToken cancellationToken)
@@ -86,8 +60,16 @@ public sealed class RoomListingReader(PropertiesDbContext db) : IRoomListingRead
             where room.Id == roomId
             select new
             {
-                room.Id, room.RoomNumber, room.Floor, room.AreaSqm, room.RoomType,
-                room.MaxOccupants, room.Status, room.AvailableFrom,
+                room.Id,
+                room.RoomNumber,
+                room.Floor,
+                room.AreaSqm,
+                room.RoomType,
+                room.MaxOccupants,
+                room.Status,
+                room.AvailableFrom,
+                RoomTypeName = db.RoomTypes.Where(t => t.Code == room.RoomType).Select(t => t.Name).FirstOrDefault(),
+                DeletedAt = room.DeletedAt ?? room.DeletionRequestedAt ?? room.Property.DeletedAt,
                 Property = new RoomListingPropertySnapshot(
                     room.Property.Id, room.Property.Name, room.Property.PropertyType,
                     province.Code, province.FullName, ward.Code, ward.FullName,
@@ -111,12 +93,13 @@ public sealed class RoomListingReader(PropertiesDbContext db) : IRoomListingRead
 
         return new RoomListingDetailSnapshot(
             detail.Id, detail.RoomNumber, detail.Floor, detail.AreaSqm, detail.RoomType,
-            detail.MaxOccupants, detail.Status, detail.AvailableFrom, detail.Property, amenities, tariffs);
+            detail.MaxOccupants, detail.Status, detail.AvailableFrom, detail.Property, amenities, tariffs)
+        { DeletedAt = detail.DeletedAt, RoomTypeName = detail.RoomTypeName };
     }
 
     public Task<RoomListingSnapshot?> GetRoomAsync(long roomId, CancellationToken cancellationToken) =>
         db.Rooms.AsNoTracking()
-            .Where(room => room.Id == roomId)
+            .Where(room => room.Id == roomId && room.DeletedAt == null && room.DeletionRequestedAt == null && room.Property.DeletedAt == null)
             .Select(room => new RoomListingSnapshot(
                 room.Id, room.PropertyId, room.Property.LandlordId, room.Status,
                 room.Property.ProvinceCode, room.Property.WardCode, room.Property.AddressDetail,
@@ -130,7 +113,7 @@ public sealed class RoomListingReader(PropertiesDbContext db) : IRoomListingRead
             return new Dictionary<long, RoomListingSnapshot>();
 
         var rooms = await db.Rooms.AsNoTracking()
-            .Where(room => roomIds.Contains(room.Id))
+            .Where(room => roomIds.Contains(room.Id) && room.DeletedAt == null && room.DeletionRequestedAt == null && room.Property.DeletedAt == null)
             .Select(room => new RoomListingSnapshot(
                 room.Id, room.PropertyId, room.Property.LandlordId, room.Status,
                 room.Property.ProvinceCode, room.Property.WardCode, room.Property.AddressDetail,
@@ -147,10 +130,12 @@ public sealed class RoomListingReader(PropertiesDbContext db) : IRoomListingRead
 
         var baseData = await (
             from room in db.Rooms.AsNoTracking()
-            join province in db.AdministrativeProvinces on room.Property.ProvinceCode equals province.Code
+            join province in db.AdministrativeProvinces on room.Property.ProvinceCode equals province.Code into provinces
+            from province in provinces.DefaultIfEmpty()
             join ward in db.AdministrativeWards
                 on new { room.Property.ProvinceCode, Code = room.Property.WardCode }
-                equals new { ward.ProvinceCode, ward.Code }
+                equals new { ward.ProvinceCode, ward.Code } into wards
+            from ward in wards.DefaultIfEmpty()
             where roomIds.Contains(room.Id)
             select new
             {
@@ -158,9 +143,14 @@ public sealed class RoomListingReader(PropertiesDbContext db) : IRoomListingRead
                 room.PropertyId,
                 room.RoomType,
                 room.AreaSqm,
-                ward.DistrictName,
-                ProvinceName = province.FullName,
-                room.Property.AddressDetail
+                DistrictName = ward == null ? null : ward.DistrictName,
+                ProvinceName = province == null ? null : province.FullName,
+                room.Property.AddressDetail,
+                room.Property.Latitude,
+                room.Property.Longitude,
+                room.Property.PropertyType,
+                WardName = ward == null ? null : ward.FullName,
+                RoomTypeName = db.RoomTypes.Where(t => t.Code == room.RoomType).Select(t => t.Name).FirstOrDefault()
             }).ToListAsync(cancellationToken);
 
         if (baseData.Count == 0)
@@ -209,7 +199,10 @@ public sealed class RoomListingReader(PropertiesDbContext db) : IRoomListingRead
                 b.AddressDetail,
                 tariff?.Electricity,
                 tariff?.Water,
-                roomAmenities ?? []);
+                roomAmenities ?? [],
+                b.Latitude.HasValue ? (double)b.Latitude.Value : null,
+                b.Longitude.HasValue ? (double)b.Longitude.Value : null,
+                b.RoomTypeName, b.WardName, b.PropertyType);
         }
 
         return result;
@@ -218,16 +211,49 @@ public sealed class RoomListingReader(PropertiesDbContext db) : IRoomListingRead
     public async Task<bool> HasElectricityAndWaterRatesAsync(
         long roomId, DateOnly date, CancellationToken cancellationToken)
     {
-        var propertyId = await db.Rooms.AsNoTracking().Where(room => room.Id == roomId)
+        var propertyId = await db.Rooms.AsNoTracking().Where(room => room.Id == roomId && room.DeletedAt == null && room.DeletionRequestedAt == null && room.Property.DeletedAt == null)
             .Select(room => (long?)room.PropertyId).FirstOrDefaultAsync(cancellationToken);
         if (propertyId is null)
             return false;
 
         var types = await db.UtilityTariffs.AsNoTracking()
             .Where(rate => rate.PropertyId == propertyId
-                && rate.RoomId == null
+                && (rate.RoomId == null || rate.RoomId == roomId)
                 && (rate.TariffType == "ELECTRICITY" || rate.TariffType == "WATER"))
             .Select(rate => rate.TariffType).Distinct().ToListAsync(cancellationToken);
         return types.Count == 2;
     }
+
+    public async Task<IReadOnlyList<RoomListingTariffSnapshot>> GetEffectiveRoomTariffsAsync(
+        long roomId, CancellationToken cancellationToken)
+    {
+        var propertyId = await db.Rooms.AsNoTracking()
+            .Where(room => room.Id == roomId)
+            .Select(room => (long?)room.PropertyId)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (propertyId is null)
+            return [];
+
+        var allRates = await db.UtilityTariffs.AsNoTracking()
+            .Where(t => t.PropertyId == propertyId.Value && (t.RoomId == null || t.RoomId == roomId))
+            .ToListAsync(cancellationToken);
+
+        var merged = new Dictionary<string, RoomListingTariffSnapshot>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var t in allRates.Where(x => x.RoomId == null))
+        {
+            merged[t.TariffType] = new RoomListingTariffSnapshot(t.Id, t.TariffType, t.CalcMethod, t.UnitPrice);
+        }
+
+        foreach (var t in allRates.Where(x => x.RoomId == roomId))
+        {
+            merged[t.TariffType] = new RoomListingTariffSnapshot(t.Id, t.TariffType, t.CalcMethod, t.UnitPrice);
+        }
+
+        return merged.Values.OrderBy(t => t.TariffType).ToArray();
+    }
+
+    public Task<bool> RoomTypeExistsAsync(string code, CancellationToken cancellationToken) =>
+        db.RoomTypes.AsNoTracking().AnyAsync(rt => rt.Code == code, cancellationToken);
 }

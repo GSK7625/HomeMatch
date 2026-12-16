@@ -19,11 +19,7 @@ public sealed class CreateListingHandler(IListingRepository listings, IRoomListi
         if (await listings.RoomHasListingAsync(command.RoomId, cancellationToken))
             return Result.Failure<ListingDto>(ListingsErrors.RoomAlreadyListed);
 
-        string slug;
-        do
-        {
-            slug = SlugHelper.Generate(command.Title);
-        } while (await listings.SlugExistsAsync(slug, null, cancellationToken));
+        var slug = SlugHelper.Generate(command.Title);
 
         var now = DateTimeOffset.UtcNow;
         var listing = new Listing

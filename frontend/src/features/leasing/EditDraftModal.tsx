@@ -2,6 +2,9 @@
 
 import React, { useEffect, useState } from "react";
 import { Modal } from "@/components/Modal";
+import { Button } from "@/components/Button";
+import { Input, Textarea } from "@/components/Input";
+import { Select } from "@/components/Select";
 import { useToast } from "@/components/Toast";
 import { leasingApi } from "@/lib/leasing-api";
 import {
@@ -9,7 +12,9 @@ import {
   serializeContractSnapshot,
 } from "@/features/leasing/contract-snapshot";
 import { LeasingContractDetailDto } from "@/types";
-import { Info, Loader2, Save } from "lucide-react";
+import { Info, Save } from "lucide-react";
+
+const isValidVnPhone = (phone: string) => /^0\d{9,10}$/.test(phone.replace(/\s+/g, ""));
 
 interface EditDraftModalProps {
   isOpen: boolean;
@@ -36,10 +41,15 @@ export function EditDraftModal({ isOpen, onClose, detail, onSaved }: EditDraftMo
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  const clearFieldError = (key: string) =>
+    setFieldErrors((prev) => (prev[key] ? { ...prev, [key]: "" } : prev));
 
   useEffect(() => {
     if (!isOpen) return;
     setErrorMsg(null);
+    setFieldErrors({});
     const snap = parseContractSnapshot(detail.documentSnapshot);
     setStartDate(detail.startDate);
     setEndDate(detail.endDate);
@@ -58,18 +68,37 @@ export function EditDraftModal({ isOpen, onClose, detail, onSaved }: EditDraftMo
     e.preventDefault();
     setErrorMsg(null);
 
-    if (startDate >= endDate) {
-      setErrorMsg("Ngày kết thúc phải sau ngày bắt đầu thuê.");
+    const errors: Record<string, string> = {};
+    if (!/^\d{12}$/.test(landlordCccd.trim())) {
+      errors.landlordCccd = "Nhập đúng 12 chữ số CCCD.";
+    }
+    if (!landlordBank.trim()) {
+      errors.landlordBank = "Vui lòng nhập tài khoản nhận tiền.";
+    }
+    if (!tenantName.trim()) {
+      errors.tenantName = "Vui lòng nhập họ tên khách thuê.";
+    }
+    if (!tenantPhone.trim() || !isValidVnPhone(tenantPhone.trim())) {
+      errors.tenantPhone = "Nhập SĐT hợp lệ (10–11 số, bắt đầu bằng 0).";
+    }
+    if (!/^\d{12}$/.test(tenantCccd.trim())) {
+      errors.tenantCccd = "Nhập đúng 12 chữ số CCCD.";
+    }
+    if (!Number.isFinite(monthlyRent) || monthlyRent <= 0) {
+      errors.monthlyRent = "Giá thuê phải lớn hơn 0.";
+    }
+    if (!Number.isFinite(depositAmount) || depositAmount < 0) {
+      errors.depositAmount = "Tiền cọc không được âm.";
+    }
+    if (!startDate || !endDate || startDate >= endDate) {
+      errors.endDate = "Ngày kết thúc phải sau ngày bắt đầu.";
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
       return;
     }
-    if (landlordCccd.trim() && !/^\d{12}$/.test(landlordCccd.trim())) {
-      setErrorMsg("Số CCCD Chủ nhà phải gồm đúng 12 chữ số.");
-      return;
-    }
-    if (tenantCccd.trim() && !/^\d{12}$/.test(tenantCccd.trim())) {
-      setErrorMsg("Số CCCD Khách thuê phải gồm đúng 12 chữ số.");
-      return;
-    }
+    setFieldErrors({});
 
     const existing = parseContractSnapshot(detail.documentSnapshot);
     const updatedSnapshot = serializeContractSnapshot({
@@ -121,185 +150,182 @@ export function EditDraftModal({ isOpen, onClose, detail, onSaved }: EditDraftMo
       description="Chỉ cho phép sửa khi hợp đồng ở trạng thái Nháp (chưa gửi ký OTP)"
       maxWidth="xl"
     >
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} noValidate className="space-y-4">
         {errorMsg && (
-          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-start gap-2">
-            <Info className="w-4 h-4 shrink-0 mt-0.5" />
+          <div
+            role="alert"
+            className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm font-medium flex items-start gap-2"
+          >
+            <Info className="w-4 h-4 shrink-0 mt-0.5 text-rose-700" aria-hidden="true" />
             <span>{errorMsg}</span>
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200/80">
-          <div>
-            <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-              CCCD Chủ nhà (12 số)
-            </label>
-            <input
-              type="text"
-              inputMode="numeric"
-              maxLength={12}
-              value={landlordCccd}
-              onChange={(e) => setLandlordCccd(e.target.value.replace(/\D/g, "").slice(0, 12))}
-              placeholder="001085019822"
-              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white font-mono"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-              Tài khoản nhận tiền
-            </label>
-            <input
-              type="text"
-              value={landlordBank}
-              onChange={(e) => setLandlordBank(e.target.value)}
-              placeholder="190366889999 - Techcombank"
-              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white"
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div>
-            <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-              Họ tên khách thuê
-            </label>
-            <input
-              type="text"
-              value={tenantName}
-              onChange={(e) => setTenantName(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-              SĐT khách thuê
-            </label>
-            <input
-              type="tel"
-              value={tenantPhone}
-              onChange={(e) => setTenantPhone(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-              CCCD khách thuê (12 số)
-            </label>
-            <input
-              type="text"
-              inputMode="numeric"
-              maxLength={12}
-              value={tenantCccd}
-              onChange={(e) => setTenantCccd(e.target.value.replace(/\D/g, "").slice(0, 12))}
-              placeholder="036201000182"
-              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 font-mono"
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div>
-            <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-              Giá thuê / tháng (VNĐ)
-            </label>
-            <input
-              type="number"
-              min={100000}
-              step={100000}
-              required
-              value={monthlyRent}
-              onChange={(e) => setMonthlyRent(Number(e.target.value))}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 font-semibold"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-              Tiền đặt cọc (VNĐ)
-            </label>
-            <input
-              type="number"
-              min={0}
-              step={100000}
-              required
-              value={depositAmount}
-              onChange={(e) => setDepositAmount(Number(e.target.value))}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 font-semibold"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-              Ngày đóng tiền
-            </label>
-            <select
-              value={billingDueDay}
-              onChange={(e) => setBillingDueDay(Number(e.target.value))}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white"
-            >
-              {[1, 5, 10, 15, 20, 25, 28].map((day) => (
-                <option key={day} value={day}>
-                  Ngày {day}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-              Ngày bắt đầu thuê
-            </label>
-            <input
-              type="date"
-              required
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-              Ngày kết thúc hợp đồng
-            </label>
-            <input
-              type="date"
-              required
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
-            />
-          </div>
-        </div>
-
-        <div>
-          <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-            Điều khoản bổ sung
-          </label>
-          <textarea
-            rows={3}
-            value={terms}
-            onChange={(e) => setTerms(e.target.value)}
-            className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start p-3.5 rounded-xl bg-subtle border border-stone-200">
+          <Input
+            label="CCCD Chủ nhà (12 số)"
+            type="text"
+            inputMode="numeric"
+            maxLength={12}
+            required
+            value={landlordCccd}
+            error={fieldErrors.landlordCccd || undefined}
+            onChange={(e) => {
+              setLandlordCccd(e.target.value.replace(/\D/g, "").slice(0, 12));
+              clearFieldError("landlordCccd");
+            }}
+            placeholder="001085019822"
+            className="font-mono tabular-nums"
+          />
+          <Input
+            label="Tài khoản nhận tiền"
+            type="text"
+            required
+            value={landlordBank}
+            error={fieldErrors.landlordBank || undefined}
+            onChange={(e) => {
+              setLandlordBank(e.target.value);
+              clearFieldError("landlordBank");
+            }}
+            placeholder="190366889999 - Techcombank"
           />
         </div>
 
-        <div className="flex gap-2.5 pt-2 border-t border-slate-100">
-          <button
-            type="button"
+        <Input
+          label="Họ tên khách thuê"
+          type="text"
+          required
+          value={tenantName}
+          error={fieldErrors.tenantName || undefined}
+          onChange={(e) => {
+            setTenantName(e.target.value);
+            clearFieldError("tenantName");
+          }}
+        />
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+          <Input
+            label="SĐT khách thuê"
+            type="tel"
+            required
+            value={tenantPhone}
+            error={fieldErrors.tenantPhone || undefined}
+            onChange={(e) => {
+              setTenantPhone(e.target.value.replace(/[^\d\s]/g, ""));
+              clearFieldError("tenantPhone");
+            }}
+            className="tabular-nums"
+          />
+          <Input
+            label="CCCD khách thuê (12 số)"
+            type="text"
+            inputMode="numeric"
+            maxLength={12}
+            required
+            value={tenantCccd}
+            error={fieldErrors.tenantCccd || undefined}
+            onChange={(e) => {
+              setTenantCccd(e.target.value.replace(/\D/g, "").slice(0, 12));
+              clearFieldError("tenantCccd");
+            }}
+            placeholder="036201000182"
+            className="font-mono tabular-nums"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-start">
+          <Input
+            label="Giá thuê / tháng (VNĐ)"
+            type="number"
+            min={100000}
+            step={100000}
+            required
+            value={monthlyRent}
+            error={fieldErrors.monthlyRent || undefined}
+            onChange={(e) => {
+              setMonthlyRent(Number(e.target.value));
+              clearFieldError("monthlyRent");
+            }}
+            className="font-semibold tabular-nums"
+          />
+          <Input
+            label="Tiền đặt cọc (VNĐ)"
+            type="number"
+            min={0}
+            step={100000}
+            required
+            value={depositAmount}
+            error={fieldErrors.depositAmount || undefined}
+            onChange={(e) => {
+              setDepositAmount(Number(e.target.value));
+              clearFieldError("depositAmount");
+            }}
+            className="font-semibold tabular-nums"
+          />
+          <Select
+            label="Ngày đóng tiền"
+            value={billingDueDay}
+            onChange={(e) => setBillingDueDay(Number(e.target.value))}
+          >
+            {[1, 5, 10, 15, 20, 25, 28].map((day) => (
+              <option key={day} value={day}>
+                Ngày {day}
+              </option>
+            ))}
+          </Select>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+          <Input
+            label="Ngày bắt đầu thuê"
+            type="date"
+            required
+            value={startDate}
+            onChange={(e) => {
+              setStartDate(e.target.value);
+              clearFieldError("endDate");
+            }}
+          />
+          <Input
+            label="Ngày kết thúc hợp đồng"
+            type="date"
+            required
+            value={endDate}
+            error={fieldErrors.endDate || undefined}
+            onChange={(e) => {
+              setEndDate(e.target.value);
+              clearFieldError("endDate");
+            }}
+          />
+        </div>
+
+        <Textarea
+          label="Điều khoản bổ sung"
+          rows={3}
+          value={terms}
+          onChange={(e) => setTerms(e.target.value)}
+        />
+
+        <div className="flex gap-2.5 pt-3 border-t border-stone-200">
+          <Button
+            variant="outline"
+            size="md"
             onClick={onClose}
             disabled={submitting}
-            className="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
+            className="flex-1"
           >
             Hủy
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
-            disabled={submitting}
-            className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-bold shadow-md shadow-blue-500/20 flex items-center justify-center gap-1.5"
+            variant="primary"
+            size="md"
+            loading={submitting}
+            leftIcon={<Save className="w-4 h-4" aria-hidden="true" />}
+            className="flex-1"
           >
-            {submitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-            <span>Lưu thay đổi bản nháp</span>
-          </button>
+            Lưu thay đổi bản nháp
+          </Button>
         </div>
       </form>
     </Modal>

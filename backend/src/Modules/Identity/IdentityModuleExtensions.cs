@@ -9,6 +9,8 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
+using HomeMatch.Modules.Identity.Application.Features.Admin.GetAdminUsers;
+using HomeMatch.Modules.Identity.Application.Features.Admin.SetUserLockStatus;
 using HomeMatch.Modules.Identity.Application.Features.Auth.ConfirmEmail;
 using HomeMatch.Modules.Identity.Application.Features.Auth.ForgotPassword;
 using HomeMatch.Modules.Identity.Application.Features.Auth.Login;
@@ -18,7 +20,10 @@ using HomeMatch.Modules.Identity.Application.Features.Auth.RefreshToken;
 using HomeMatch.Modules.Identity.Application.Features.Auth.Register;
 using HomeMatch.Modules.Identity.Application.Features.Auth.ResendConfirmation;
 using HomeMatch.Modules.Identity.Application.Features.Auth.ResetPassword;
+using HomeMatch.Modules.Identity.Application.Features.Profile.ChangePassword;
 using HomeMatch.Modules.Identity.Application.Features.Profile.GetCurrentUser;
+using HomeMatch.Modules.Identity.Application.Features.Profile.NotificationSettings;
+using HomeMatch.Modules.Identity.Application.Features.Profile.UpdateProfile;
 using HomeMatch.Modules.Identity.Application.Features.TenantOverview.GetTenantDashboard;
 using HomeMatch.Modules.Identity.Application.Features.TenantOverview.GetViewedListings;
 using HomeMatch.Modules.Identity.Application.Interfaces;
@@ -26,8 +31,10 @@ using HomeMatch.Modules.Identity.Infrastructure.Identity;
 using HomeMatch.Modules.Identity.Infrastructure.Persistence;
 using HomeMatch.Modules.Identity.Infrastructure.Persistence.Repositories;
 using HomeMatch.Modules.Identity.Infrastructure.Services;
+using HomeMatch.Modules.Identity.Presentation.Endpoints.Admin;
 using HomeMatch.Modules.Identity.Presentation.Endpoints.Auth;
 using HomeMatch.Modules.Identity.Presentation.Endpoints.Profile;
+using HomeMatch.Shared.Contracts.Admin;
 using HomeMatch.Modules.Identity.Presentation.Security;
 using HomeMatch.Shared.Contracts.Identity;
 using HomeMatch.Shared.Contracts.Listings;
@@ -73,7 +80,12 @@ public static class IdentityModuleExtensions
         .AddDefaultTokenProviders();
 
         // 3. Configure JWT Authentication & Authorization
-        var jwtSecret = configuration["Jwt:Secret"] ?? "super_secret_jwt_key_with_at_least_32_characters_long_123!";
+        var jwtSecret = configuration["Jwt:Secret"];
+        if (string.IsNullOrWhiteSpace(jwtSecret) || jwtSecret.Length < 32)
+        {
+            throw new InvalidOperationException(
+                "Cấu hình 'Jwt:Secret' phải được thiết lập qua biến môi trường và có tối thiểu 32 ký tự.");
+        }
         var jwtIssuer = configuration["Jwt:Issuer"] ?? "HomeMatch";
         var jwtAudience = configuration["Jwt:Audience"] ?? "HomeMatchApp";
 
@@ -116,7 +128,7 @@ public static class IdentityModuleExtensions
         });
 
         services.AddAuthorization();
-        services.AddIdentityRateLimiting();
+        services.AddIdentityRateLimiting(configuration);
 
         // 4. Register Infrastructure Services & Repositories
         services.Configure<EmailSettings>(options =>
@@ -159,6 +171,7 @@ public static class IdentityModuleExtensions
         });
         services.AddScoped<IIdentityAccountService, IdentityAccountService>();
         services.AddScoped<IIdentityUserReader, IdentityUserReader>();
+        services.AddScoped<IUserNotificationPreferenceReader, UserNotificationPreferenceReader>();
         services.AddScoped<IIdentityOtpService, IdentityOtpService>();
         services.TryAddScoped<ITenantListingActivityReader, FallbackTenantListingActivityReader>();
         services.AddScoped<IUserProfileRepository, UserProfileRepository>();
@@ -187,6 +200,19 @@ public static class IdentityModuleExtensions
         services.AddScoped<GetTenantDashboardHandler>();
         services.AddScoped<GetViewedListingsHandler>();
 
+        // Mục 3.11: Admin User Management & Stats
+        services.AddScoped<AdminUserService>();
+        services.AddScoped<IAdminUserService>(sp => sp.GetRequiredService<AdminUserService>());
+        services.AddScoped<IAdminIdentityStatsReader>(sp => sp.GetRequiredService<AdminUserService>());
+        services.AddScoped<GetAdminUsersHandler>();
+        services.AddScoped<SetUserLockStatusHandler>();
+
+        // Mục 3.10: Account Settings Handlers
+        services.AddScoped<UpdateProfileHandler>();
+        services.AddScoped<ChangePasswordHandler>();
+        services.AddScoped<GetNotificationSettingsHandler>();
+        services.AddScoped<UpdateNotificationSettingsHandler>();
+
         return services;
     }
 
@@ -201,6 +227,9 @@ public static class IdentityModuleExtensions
         // Map Profile Endpoints (UC-A11: /me) & Tenant Overview (Mục 3.4.1 & 3.4.2)
         group.MapProfileEndpoints();
         group.MapTenantOverviewEndpoints();
+
+        // Map Admin User Management Endpoints (/api/v1/admin/users)
+        endpoints.MapAdminUsersEndpoints();
 
         return endpoints;
     }

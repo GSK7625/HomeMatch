@@ -3,7 +3,6 @@ import {
   BookViewingAppointmentBody,
   ConversationDto,
   CurrentUserProfile,
-  HealthCheck,
   MessageDraftDto,
   MessageDto,
   NotificationDto,
@@ -15,7 +14,6 @@ import {
   SaveMessageDraftBody,
   SendMessageBody,
   StartConversationBody,
-  SystemStatus,
   TenantDashboardSummaryDto,
   ViewingAppointmentDto,
   PropertyDto,
@@ -25,6 +23,7 @@ import {
   ProvinceDto,
   WardDto,
   CreatePropertyBody,
+  GeocodingResult,
   UpdatePropertyBody,
   CreateRoomBody,
   UpdateRoomBody,
@@ -32,6 +31,8 @@ import {
   ListingSummaryDto,
   SearchListingsParams,
   SearchListingsDto,
+  SearchMapPinsParams,
+  SearchMapPinsDto,
   ListingImageDto,
   ListingDetailDto,
   PublicListingDetailDto,
@@ -41,6 +42,20 @@ import {
   AddListingImageBody,
   UpdateListingImageBody,
   PendingListingsDto,
+  RoomTypeDto,
+  AdminDashboardSummaryDto,
+  AdminUserItemDto,
+  PagedAdminUsersDto,
+  PagedAdminListingsDto,
+  ViolationReportDto,
+  PagedViolationReportsDto,
+  CreateViolationReportBody,
+  ResolveViolationReportBody,
+  CreateCatalogItemBody,
+  UpdateCatalogItemBody,
+  LandlordLeadDto,
+  LandlordLeadsResponseDto,
+  LeadStatus,
 } from "@/types";
 
 export const API_BASE = (() => {
@@ -78,6 +93,7 @@ let isRedirectingToLogin = false;
 
 export const TOKEN_STORAGE_KEY = "homematch_access_token";
 export const USER_STORAGE_KEY = "homematch_current_user";
+export const REMEMBER_EMAIL_STORAGE_KEY = "homematch_remembered_email";
 
 /**
  * Kiểm tra xem JWT access token đã hết hạn (hoặc sắp hết hạn trong vòng 10 giây) hay chưa.
@@ -144,9 +160,15 @@ export async function refreshAccessTokenSilently(): Promise<string | null> {
   return refreshingPromise;
 }
 
+function resolveAuthStorage(rememberMe?: boolean): Storage {
+  if (rememberMe === true) return localStorage;
+  if (rememberMe === false) return sessionStorage;
+  return sessionStorage.getItem(TOKEN_STORAGE_KEY) !== null ? sessionStorage : localStorage;
+}
+
 export function getStoredToken(): string | null {
   if (typeof window === "undefined") return null;
-  return localStorage.getItem(TOKEN_STORAGE_KEY);
+  return sessionStorage.getItem(TOKEN_STORAGE_KEY) || localStorage.getItem(TOKEN_STORAGE_KEY);
 }
 
 /**
@@ -170,19 +192,23 @@ export async function getValidAccessToken(): Promise<string | null> {
   return token;
 }
 
-export function setStoredToken(token: string | null) {
+export function setStoredToken(token: string | null, rememberMe?: boolean) {
   if (typeof window === "undefined") return;
   if (token) {
     isRedirectingToLogin = false;
-    localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    const target = resolveAuthStorage(rememberMe);
+    const other = target === localStorage ? sessionStorage : localStorage;
+    other.removeItem(TOKEN_STORAGE_KEY);
+    target.setItem(TOKEN_STORAGE_KEY, token);
   } else {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
+    sessionStorage.removeItem(TOKEN_STORAGE_KEY);
   }
 }
 
 export function getStoredUser(): CurrentUserProfile | null {
   if (typeof window === "undefined") return null;
-  const raw = localStorage.getItem(USER_STORAGE_KEY);
+  const raw = sessionStorage.getItem(USER_STORAGE_KEY) || localStorage.getItem(USER_STORAGE_KEY);
   if (!raw) return null;
   try {
     return JSON.parse(raw);
@@ -191,30 +217,35 @@ export function getStoredUser(): CurrentUserProfile | null {
   }
 }
 
-export function setStoredUser(user: CurrentUserProfile | null) {
+export function setStoredUser(user: CurrentUserProfile | null, rememberMe?: boolean) {
   if (typeof window === "undefined") return;
   if (user) {
-    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+    const target = resolveAuthStorage(rememberMe);
+    const other = target === localStorage ? sessionStorage : localStorage;
+    other.removeItem(USER_STORAGE_KEY);
+    target.setItem(USER_STORAGE_KEY, JSON.stringify(user));
   } else {
     localStorage.removeItem(USER_STORAGE_KEY);
+    sessionStorage.removeItem(USER_STORAGE_KEY);
   }
 }
 
-export function clearCsrfToken(): void {
-  // Kiến trúc JWT Bearer Token không yêu cầu CSRF cookie; giữ no-op để tương thích interface
+export function getRememberedEmail(): string {
+  if (typeof window === "undefined") return "";
+  return localStorage.getItem(REMEMBER_EMAIL_STORAGE_KEY) || "";
+}
+
+export function setRememberedEmail(email: string | null) {
+  if (typeof window === "undefined") return;
+  if (email) {
+    localStorage.setItem(REMEMBER_EMAIL_STORAGE_KEY, email);
+  } else {
+    localStorage.removeItem(REMEMBER_EMAIL_STORAGE_KEY);
+  }
 }
 
 /**
- * Kiến trúc bảo mật HomeMatch sử dụng JWT Bearer Token trong Authorization Header,
- * an toàn mặc định trước CSRF và không yêu cầu Antiforgery Cookie.
- * Trả về null để tránh gọi endpoint 404 dư thừa.
- */
-export async function getCsrfToken(_forceRefresh = false): Promise<string | null> {
-  return null;
-}
-
-/**
- * Common request wrapper with Bearer token, CSRF, and standard error handling
+ * Common request wrapper with Bearer token and standard error handling
  */
 export async function apiRequest<T>(
   endpoint: string,
@@ -246,34 +277,15 @@ export async function apiRequest<T>(
     headers.set("Authorization", `Bearer ${token}`);
   }
 
-  // Attach CSRF Token for mutating requests if available
-  const method = (options.method || "GET").toUpperCase();
-  if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
-    const csrf = await getCsrfToken(isRetry);
-    if (csrf) {
-      headers.set("X-CSRF-TOKEN", csrf);
-    }
-  }
-
   try {
     const res = await fetch(url, {
       ...options,
+      cache: options.cache ?? "no-store",
       headers,
       credentials: "include",
     });
 
     const data = await res.json().catch(() => null);
-
-    // If CSRF token is invalid/stale, auto-refresh and retry once
-    if (
-      !isRetry &&
-      res.status === 403 &&
-      data?.error?.code === "Identity.CsrfInvalid" &&
-      ["POST", "PUT", "PATCH", "DELETE"].includes(method)
-    ) {
-      clearCsrfToken();
-      return apiRequest<T>(endpoint, options, true);
-    }
 
     // Auto-refresh token on 401 if not already retrying, and not login/refresh endpoint
     if (
@@ -296,7 +308,6 @@ export async function apiRequest<T>(
       ) {
         setStoredToken(null);
         setStoredUser(null);
-        clearCsrfToken();
         if (typeof window !== "undefined") {
           window.dispatchEvent(new Event("homematch:auth-expired"));
           const currentPath = window.location.pathname + window.location.search;
@@ -327,6 +338,7 @@ export async function apiRequest<T>(
 
       return {
         isSuccess: false,
+        status: res.status,
         error: data?.error || {
           code: `HTTP_${res.status}`,
           message: fallbackMessage,
@@ -338,13 +350,23 @@ export async function apiRequest<T>(
     if (res.status === 204 || !data) {
       return {
         isSuccess: true,
+        status: res.status,
         timestamp: new Date().toISOString(),
       };
     }
 
-    return data as ApiResponse<T>;
+    return {
+      ...(data as ApiResponse<T>),
+      status: res.status,
+    };
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Không thể kết nối đến máy chủ";
+    const rawMsg = err instanceof Error ? err.message : "";
+    const isNetworkErr =
+      !rawMsg ||
+      /failed to fetch|load failed|networkerror|network request failed/i.test(rawMsg);
+    const message = isNetworkErr
+      ? "Không thể kết nối đến máy chủ. Vui lòng kiểm tra kết nối mạng hoặc thử lại sau."
+      : rawMsg;
     return {
       isSuccess: false,
       error: {
@@ -354,25 +376,6 @@ export async function apiRequest<T>(
       timestamp: new Date().toISOString(),
     };
   }
-}
-
-// System Endpoints
-export async function fetchHealth(): Promise<HealthCheck> {
-  const res = await fetch(`${API_BASE}/health`, { cache: "no-store" });
-  if (!res.ok) throw new Error(`Failed to fetch health: ${res.statusText}`);
-  return res.json();
-}
-
-export async function fetchSystemStatus(): Promise<SystemStatus> {
-  const res = await fetch(`${API_BASE}/api/v1/system/status`, { cache: "no-store" });
-  if (!res.ok) throw new Error(`Failed to fetch system status: ${res.statusText}`);
-  return res.json();
-}
-
-export async function pingModule(moduleName: string): Promise<Record<string, unknown>> {
-  const res = await fetch(`${API_BASE}/api/v1/${moduleName.toLowerCase()}/ping`, { cache: "no-store" });
-  if (!res.ok) throw new Error(`Failed to ping module ${moduleName}: ${res.statusText}`);
-  return res.json();
 }
 
 // Authentication API
@@ -386,6 +389,7 @@ export interface RegistrationBody {
 export interface LoginBody {
   email: string;
   password: string;
+  rememberMe?: boolean;
 }
 
 export interface IssuedAccessToken {
@@ -397,9 +401,6 @@ export interface IssuedAccessToken {
 }
 
 export const authApi = {
-  getCsrf: getCsrfToken,
-  clearCsrf: clearCsrfToken,
-
   register: async (payload: RegistrationBody) => {
     // Only pass exact 4 fields required by backend Identity RegistrationRequestDto
     const body = JSON.stringify({
@@ -418,6 +419,7 @@ export const authApi = {
     const body = JSON.stringify({
       email: payload.email.trim(),
       password: payload.password,
+      rememberMe: payload.rememberMe ?? true,
     });
     return apiRequest<IssuedAccessToken>("/api/v1/identity/auth/login", {
       method: "POST",
@@ -477,6 +479,56 @@ export const authApi = {
     });
   },
 
+  updateProfile: async (payload: {
+    fullName: string;
+    phoneNumber?: string | null;
+    dateOfBirth?: string | null;
+    gender?: string | null;
+  }) => {
+    const body = JSON.stringify({
+      fullName: payload.fullName.trim(),
+      phoneNumber: payload.phoneNumber?.trim() || null,
+      dateOfBirth: payload.dateOfBirth || null,
+      gender: payload.gender || null,
+    });
+    return apiRequest<CurrentUserProfile>("/api/v1/identity/me", {
+      method: "PUT",
+      body,
+    });
+  },
+
+  changePassword: async (payload: {
+    currentPassword: string;
+    newPassword: string;
+    confirmNewPassword: string;
+  }) => {
+    const body = JSON.stringify(payload);
+    return apiRequest<{ message: string }>("/api/v1/identity/change-password", {
+      method: "POST",
+      body,
+    });
+  },
+
+  getNotificationSettings: async () => {
+    return apiRequest<{ notifyPush: boolean; updatedAt: string }>(
+      "/api/v1/identity/me/notification-settings",
+      {
+        method: "GET",
+      }
+    );
+  },
+
+  updateNotificationSettings: async (notifyPush: boolean) => {
+    const body = JSON.stringify({ notifyPush });
+    return apiRequest<{ notifyPush: boolean; updatedAt: string }>(
+      "/api/v1/identity/me/notification-settings",
+      {
+        method: "PUT",
+        body,
+      }
+    );
+  },
+
   forgotPassword: async (email: string) => {
     const body = JSON.stringify({ email: email.trim() });
     return apiRequest<{ message: string }>("/api/v1/identity/auth/forgot-password", {
@@ -495,28 +547,27 @@ export const authApi = {
 };
 
 /**
- * Helper to convert listing IDs like "101" into a valid numeric ListingId (> 0)
- * Returns 0 if ID is invalid or a legacy mock format (e.g. "lst-001") so it never falsely targets listing 1.
+ * Helper to convert listing IDs ("101") or slug-ID segments ("phong-tro-cau-giay-a8f2c1-101")
+ * into a valid numeric ListingId (> 0).
+ * Returns 0 if ID is invalid or a legacy mock format (e.g. "lst-001") so it never falsely targets another listing.
  */
 export function parseListingNumericId(rawId: string | number | undefined | null): number {
-  if (typeof rawId === "number" && Number.isFinite(rawId) && rawId > 0) {
-    return Math.floor(rawId);
+  if (typeof rawId === "number") {
+    return Number.isSafeInteger(rawId) && rawId > 0 ? rawId : 0;
   }
   if (typeof rawId === "string") {
     const trimmed = rawId.trim();
-    if (trimmed.startsWith("lst-")) {
+    if (!trimmed || trimmed.startsWith("lst-")) {
       return 0;
     }
-    const parsedDirect = parseInt(trimmed, 10);
-    if (Number.isFinite(parsedDirect) && parsedDirect > 0 && String(parsedDirect) === trimmed) {
-      return parsedDirect;
+    if (/^[1-9]\d*$/.test(trimmed)) {
+      const parsed = Number(trimmed);
+      return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 0;
     }
-    const digits = trimmed.replace(/\D+/g, "");
-    if (digits.length > 0) {
-      const parsed = parseInt(digits, 10);
-      if (Number.isFinite(parsed) && parsed > 0) {
-        return parsed;
-      }
+    const slugMatch = trimmed.match(/^(.+?)-([1-9]\d*)$/);
+    if (slugMatch) {
+      const parsed = Number(slugMatch[2]);
+      return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 0;
     }
   }
   return 0;
@@ -642,6 +693,38 @@ export const messagingApi = {
       }
     );
   },
+
+  getLandlordLeads: async (params?: {
+    listingId?: number;
+    roomId?: number;
+    status?: string;
+    search?: string;
+    page?: number;
+    pageSize?: number;
+  }) => {
+    const query = new URLSearchParams();
+    if (params?.listingId) query.set("listingId", String(params.listingId));
+    if (params?.roomId) query.set("roomId", String(params.roomId));
+    if (params?.status && params.status !== "ALL") query.set("status", params.status);
+    if (params?.search?.trim()) query.set("search", params.search.trim());
+    if (params?.page) query.set("page", String(params.page));
+    if (params?.pageSize) query.set("pageSize", String(params.pageSize));
+    const qs = query.toString();
+    return apiRequest<LandlordLeadsResponseDto>(
+      `/api/v1/messaging/leads${qs ? `?${qs}` : ""}`,
+      { method: "GET" }
+    );
+  },
+
+  updateLandlordLead: async (
+    leadId: number,
+    payload: { status?: LeadStatus; notes?: string }
+  ) => {
+    return apiRequest<LandlordLeadDto>(`/api/v1/messaging/leads/${leadId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
 };
 
 // ============================================================================
@@ -697,6 +780,16 @@ export const tenantOverviewApi = {
 // Properties & Rooms Module API (/api/v1/properties)
 // ============================================================================
 export const propertiesApi = {
+  geocode: (addressDetail: string, provinceCode: string, wardCode: string, signal?: AbortSignal) => {
+    const query = new URLSearchParams({ addressDetail, provinceCode, wardCode });
+    return apiRequest<GeocodingResult[]>(`/api/v1/properties/geocoding?${query}`, { signal });
+  },
+
+  reverseGeocode: (latitude: number, longitude: number, signal?: AbortSignal) => {
+    const query = new URLSearchParams({ latitude: String(latitude), longitude: String(longitude) });
+    return apiRequest<GeocodingResult>(`/api/v1/properties/reverse-geocoding?${query}`, { signal });
+  },
+
   getMyProperties: async () => {
     return apiRequest<PropertyDto[]>("/api/v1/properties/mine", {
       method: "GET",
@@ -721,6 +814,14 @@ export const propertiesApi = {
       method: "PATCH",
       body: JSON.stringify(payload),
     });
+  },
+
+  deleteProperty: async (id: number) => {
+    return apiRequest<void>(`/api/v1/properties/${id}`, { method: "DELETE" });
+  },
+
+  deleteRoom: async (propertyId: number, roomId: number) => {
+    return apiRequest<void>(`/api/v1/properties/${propertyId}/rooms/${roomId}`, { method: "DELETE" });
   },
 
   getRooms: async (propertyId: number) => {
@@ -756,16 +857,21 @@ export const propertiesApi = {
     });
   },
 
-  getTariffs: async (propertyId: number) => {
-    return apiRequest<TariffDto[]>(`/api/v1/properties/${propertyId}/tariffs`, {
+  getTariffs: async (propertyId: number, roomId?: number | null) => {
+    const qs = roomId ? `?roomId=${roomId}` : "";
+    return apiRequest<TariffDto[]>(`/api/v1/properties/${propertyId}/tariffs${qs}`, {
       method: "GET",
     });
   },
 
-  setTariffs: async (propertyId: number, payload: SetPropertyTariffsBody) => {
-    return apiRequest<TariffDto[]>(`/api/v1/properties/${propertyId}/tariffs`, {
+  setTariffs: async (propertyId: number, payload: SetPropertyTariffsBody, roomId?: number | null) => {
+    const qs = roomId ? `?roomId=${roomId}` : "";
+    return apiRequest<TariffDto[]>(`/api/v1/properties/${propertyId}/tariffs${qs}`, {
       method: "PUT",
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        ...payload,
+        roomId: roomId ?? payload.roomId ?? null,
+      }),
     });
   },
 };
@@ -791,31 +897,64 @@ export const catalogsApi = {
       method: "GET",
     });
   },
+
+  getRoomTypes: async () => {
+    return apiRequest<RoomTypeDto[]>("/api/v1/room-types", {
+      method: "GET",
+    });
+  },
 };
 
 // ============================================================================
 // Listings Module API (/api/v1/listings)
 // ============================================================================
+function buildListingFilterQuery(params?: Omit<SearchListingsParams, "page" | "pageSize">): URLSearchParams {
+  const search = new URLSearchParams();
+  if (params?.propertyType) search.set("propertyType", params.propertyType);
+  if (params?.latitude !== undefined) search.set("latitude", String(params.latitude));
+  if (params?.longitude !== undefined) search.set("longitude", String(params.longitude));
+  if (params?.radiusMeters !== undefined) search.set("radiusMeters", String(params.radiusMeters));
+  if (params?.minPrice !== undefined) search.set("minPrice", String(params.minPrice));
+  if (params?.maxPrice !== undefined) search.set("maxPrice", String(params.maxPrice));
+  if (params?.provinceCode) search.set("provinceCode", params.provinceCode);
+  if (params?.wardCode) search.set("wardCode", params.wardCode);
+  if (params?.keyword?.trim()) search.set("keyword", params.keyword.trim());
+  if (params?.roomType && params.roomType !== "ALL") search.set("roomType", params.roomType);
+  if (params?.occupants !== undefined && params.occupants > 0) search.set("occupants", String(params.occupants));
+  if (params?.minArea !== undefined) search.set("minArea", String(params.minArea));
+  if (params?.maxArea !== undefined) search.set("maxArea", String(params.maxArea));
+  if (params?.amenityIds && params.amenityIds.length > 0) {
+    params.amenityIds.forEach((id) => search.append("amenityIds", String(id)));
+  }
+  return search;
+}
+
 export const listingsApi = {
+  deleteListing: async (id: number) => {
+    return apiRequest<void>(`/api/v1/listings/${id}`, { method: "DELETE" });
+  },
+
   searchListings: async (params?: SearchListingsParams) => {
-    const search = new URLSearchParams();
-    if (params?.minPrice !== undefined) search.set("minPrice", String(params.minPrice));
-    if (params?.maxPrice !== undefined) search.set("maxPrice", String(params.maxPrice));
-    if (params?.provinceCode) search.set("provinceCode", params.provinceCode);
-    if (params?.wardCode) search.set("wardCode", params.wardCode);
-    if (params?.keyword?.trim()) search.set("keyword", params.keyword.trim());
-    if (params?.roomType && params.roomType !== "ALL") search.set("roomType", params.roomType);
-    if (params?.occupants !== undefined && params.occupants > 0) search.set("occupants", String(params.occupants));
-    if (params?.minArea !== undefined) search.set("minArea", String(params.minArea));
-    if (params?.maxArea !== undefined) search.set("maxArea", String(params.maxArea));
-    if (params?.amenityIds && params.amenityIds.length > 0) {
-      params.amenityIds.forEach((id) => search.append("amenityIds", String(id)));
-    }
+    const search = buildListingFilterQuery(params);
     if (params?.page) search.set("page", String(params.page));
     if (params?.pageSize) search.set("pageSize", String(params.pageSize));
     const queryString = search.toString();
     return apiRequest<SearchListingsDto>(
       `/api/v1/listings/search${queryString ? `?${queryString}` : ""}`,
+      { method: "GET" }
+    );
+  },
+
+  getMapPins: async (params?: SearchMapPinsParams) => {
+    const search = buildListingFilterQuery(params);
+    if (params?.minLat !== undefined) search.set("minLat", String(params.minLat));
+    if (params?.maxLat !== undefined) search.set("maxLat", String(params.maxLat));
+    if (params?.minLng !== undefined) search.set("minLng", String(params.minLng));
+    if (params?.maxLng !== undefined) search.set("maxLng", String(params.maxLng));
+    if (params?.limit !== undefined) search.set("limit", String(params.limit));
+    const queryString = search.toString();
+    return apiRequest<SearchMapPinsDto>(
+      `/api/v1/listings/map-pins${queryString ? `?${queryString}` : ""}`,
       { method: "GET" }
     );
   },
@@ -829,6 +968,40 @@ export const listingsApi = {
   getPublicListingById: async (listingId: number) => {
     return apiRequest<PublicListingDetailDto>(`/api/v1/listings/${listingId}`, {
       method: "GET",
+    });
+  },
+
+  compareRooms: async (roomIds: number[]) => {
+    const search = new URLSearchParams();
+    roomIds.forEach((id) => search.append("roomIds", String(id)));
+    return apiRequest<PublicListingDetailDto[]>(
+      `/api/v1/listings/compare${search.toString() ? `?${search.toString()}` : ""}`,
+      { method: "GET" }
+    );
+  },
+
+  getComparisons: async () => {
+    return apiRequest<PublicListingDetailDto[]>("/api/v1/listings/comparisons", {
+      method: "GET",
+    });
+  },
+
+  addComparison: async (listingId: number) => {
+    return apiRequest<PublicListingDetailDto[]>(
+      `/api/v1/listings/comparisons/${listingId}`,
+      { method: "POST" }
+    );
+  },
+
+  removeComparison: async (listingId: number) => {
+    return apiRequest<void>(`/api/v1/listings/comparisons/${listingId}`, {
+      method: "DELETE",
+    });
+  },
+
+  clearComparisons: async () => {
+    return apiRequest<void>("/api/v1/listings/comparisons", {
+      method: "DELETE",
     });
   },
 
@@ -889,6 +1062,17 @@ export const listingsApi = {
     });
   },
 
+  uploadMedia: async (listingId: number, file: File, sortOrder: number, isPrimary = false) => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("sortOrder", String(sortOrder));
+    form.append("isPrimary", String(isPrimary));
+    return apiRequest<ListingImageDto>(`/api/v1/listings/${listingId}/images/uploads`, {
+      method: "POST",
+      body: form,
+    });
+  },
+
   updateImage: async (listingId: number, imageId: number, payload: UpdateListingImageBody) => {
     return apiRequest<ListingImageDto>(`/api/v1/listings/${listingId}/images/${imageId}`, {
       method: "PATCH",
@@ -938,6 +1122,17 @@ export const listingsApi = {
 // Admin Listings Moderation API (/api/v1/admin/listings)
 // ============================================================================
 export const adminListingsApi = {
+  getAll: async (params?: { status?: string; keyword?: string; page?: number; pageSize?: number }) => {
+    const search = new URLSearchParams();
+    if (params?.status) search.set("status", params.status);
+    if (params?.keyword) search.set("keyword", params.keyword);
+    search.set("page", String(params?.page ?? 1));
+    search.set("pageSize", String(params?.pageSize ?? 20));
+    return apiRequest<PagedAdminListingsDto>(`/api/v1/admin/listings?${search.toString()}`, {
+      method: "GET",
+    });
+  },
+
   getPending: async (page = 1, pageSize = 20) => {
     return apiRequest<PendingListingsDto>(
       `/api/v1/admin/listings/pending?page=${page}&pageSize=${pageSize}`,
@@ -963,4 +1158,122 @@ export const adminListingsApi = {
       body: JSON.stringify({ reason }),
     });
   },
+
+  hide: async (listingId: number, reason?: string) => {
+    return apiRequest<ListingDetailDto>(`/api/v1/admin/listings/${listingId}/hide`, {
+      method: "POST",
+      body: JSON.stringify({ reason: reason || null }),
+    });
+  },
 };
+
+export const adminDashboardApi = {
+  getSummary: async (period = "all") => {
+    return apiRequest<AdminDashboardSummaryDto>(
+      `/api/v1/admin/dashboard?period=${encodeURIComponent(period)}`,
+      { method: "GET" }
+    );
+  },
+};
+
+export const adminUsersApi = {
+  getUsers: async (params?: { search?: string; role?: string; status?: string; page?: number; pageSize?: number }) => {
+    const search = new URLSearchParams();
+    if (params?.search) search.set("search", params.search);
+    if (params?.role) search.set("role", params.role);
+    if (params?.status) search.set("status", params.status);
+    search.set("page", String(params?.page ?? 1));
+    search.set("pageSize", String(params?.pageSize ?? 20));
+    return apiRequest<PagedAdminUsersDto>(`/api/v1/admin/users?${search.toString()}`, {
+      method: "GET",
+    });
+  },
+
+  lock: async (userId: number) => {
+    return apiRequest<AdminUserItemDto>(`/api/v1/admin/users/${userId}/lock`, {
+      method: "POST",
+    });
+  },
+
+  unlock: async (userId: number) => {
+    return apiRequest<AdminUserItemDto>(`/api/v1/admin/users/${userId}/unlock`, {
+      method: "POST",
+    });
+  },
+};
+
+export const reportsApi = {
+  create: async (payload: CreateViolationReportBody) => {
+    return apiRequest<ViolationReportDto>("/api/v1/reports", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+};
+
+export const adminReportsApi = {
+  getReports: async (params?: { status?: string; targetType?: string; page?: number; pageSize?: number }) => {
+    const search = new URLSearchParams();
+    if (params?.status) search.set("status", params.status);
+    if (params?.targetType) search.set("targetType", params.targetType);
+    search.set("page", String(params?.page ?? 1));
+    search.set("pageSize", String(params?.pageSize ?? 20));
+    return apiRequest<PagedViolationReportsDto>(`/api/v1/admin/reports?${search.toString()}`, {
+      method: "GET",
+    });
+  },
+
+  resolve: async (reportId: number, payload: ResolveViolationReportBody) => {
+    return apiRequest<ViolationReportDto>(`/api/v1/admin/reports/${reportId}/resolve`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+};
+
+export const adminCatalogsApi = {
+  getAmenities: async () => {
+    return apiRequest<AmenityDto[]>("/api/v1/admin/catalogs/amenities", { method: "GET" });
+  },
+  createAmenity: async (payload: CreateCatalogItemBody) => {
+    return apiRequest<AmenityDto>("/api/v1/admin/catalogs/amenities", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+  updateAmenity: async (id: number, payload: UpdateCatalogItemBody) => {
+    return apiRequest<AmenityDto>(`/api/v1/admin/catalogs/amenities/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+  getRoomTypes: async () => {
+    return apiRequest<RoomTypeDto[]>("/api/v1/admin/catalogs/room-types", { method: "GET" });
+  },
+  createRoomType: async (payload: CreateCatalogItemBody) => {
+    return apiRequest<RoomTypeDto>("/api/v1/admin/catalogs/room-types", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+  updateRoomType: async (id: number, payload: UpdateCatalogItemBody) => {
+    return apiRequest<RoomTypeDto>(`/api/v1/admin/catalogs/room-types/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+};
+
+// ============================================================================
+// Billing / Landlord Dashboard API (/api/v1/billing)
+// ============================================================================
+export const landlordDashboardApi = {
+  getDashboard: async (buildingId = "all", period = "11/2026") => {
+    return apiRequest<import("@/types").LandlordDashboardData>(
+      `/api/v1/billing/landlord-dashboard?buildingId=${encodeURIComponent(buildingId)}&period=${encodeURIComponent(period)}`
+    );
+  },
+};
+
+export { billingApi } from "@/lib/billing-api";
+

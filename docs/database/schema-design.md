@@ -1,38 +1,43 @@
 # Thiết Kế Database - HomeMatch (PostgreSQL + PostGIS)
 
 ## 1. Chiến lược Database: One Database, Multiple Schemas
-Thay vì dùng nhiều cơ sở dữ liệu vật lý (tốn tài nguyên) hoặc gộp chung tất cả bảng vào schema `public` (dễ bị coupling), HomeMatch sử dụng **một Database duy nhất với nhiều Schemas**:
 
-| Schema | Nhiệm vụ chính |
-|---|---|
-| `identity` | `Users`, `Roles`, `UserRoles`, `RefreshTokens` |
-| `properties` | `Properties`, `Rooms`, `Amenities`, `PropertyImages` |
-| `listings` | `Listings`, `ListingLocations` (chứa cột `geography(Point, 4326)`), `ListingTags` |
-| `viewings` | `ViewingAppointments`, `ViewingTimeSlots` |
-| `messaging` | `Conversations`, `Messages`, `Participants` |
-| `leasing` | `RentalAgreements`, `Tenants`, `LeaseTerms` |
-| `billing` | `Invoices`, `InvoiceItems`, `Payments`, `UtilityReadings` |
-| `notifications` | `NotificationLogs`, `UserDeviceTokens` |
+HomeMatch sử dụng **một PostgreSQL database duy nhất (`homematch_db`) với 8 schema độc lập** tương ứng với 8 module nghiệp vụ (tổng cộng **36 bảng** được quản lý hoàn toàn qua EF Core Code-First Migrations):
 
-## 2. Tận dụng PostGIS trong Module Listings
-- Tọa độ địa lý của bất động sản được lưu trữ dưới dạng chuẩn `geography(Point, 4326)`.
-- Sử dụng hàm `ST_DWithin` và spatial index `GIST` để tìm kiếm các phòng trọ trong bán kính (radius) một cách cực kỳ tối ưu.
+| Schema | Số bảng | Danh sách bảng thực tế (`snake_case`) |
+|---|---:|---|
+| `identity` | 9 | `users`, `roles`, `user_roles`, `user_claims`, `role_claims`, `user_logins`, `user_tokens`, `user_profiles`, `refresh_tokens` |
+| `properties` | 8 | `properties`, `rooms`, `amenities`, `room_amenities`, `room_types`, `utility_tariffs`, `administrative_provinces`, `administrative_wards` |
+| `listings` | 7 | `listings`, `listing_images`, `saved_listings`, `listing_views`, `user_room_comparisons`, `listing_locations` (PostGIS), `violation_reports` |
+| `viewings` | 2 | `viewing_appointments`, `virtual_viewings` |
+| `messaging` | 4 | `conversations`, `messages`, `message_drafts`, `leads` |
+| `leasing` | 2 | `contracts`, `deposit_transactions` |
+| `billing` | 3 | `invoices`, `payments`, `utility_readings` |
+| `notifications` | 1 | `notifications` |
+
+## 2. Tận dụng PostGIS trong Module `Listings`
+
+- Tọa độ địa lý phục vụ tìm kiếm tin đăng được lưu tại bảng `listings.listing_locations` (cột `coordinates` kiểu `geography(Point, 4326)`) kèm spatial index `GIST`.
+- Truy vấn bán kính sử dụng `ST_DWithin` (`IsWithinDistance` trong EF Core NetTopologySuite).
+- Bảng `properties.properties` lưu tọa độ dạng số thực `latitude` / `longitude` phục vụ quản lý tài sản gốc.
 
 ## 3. Lưu trữ Media & Assets
+
 - Không lưu file nhị phân vào PostgreSQL.
-- Ảnh bất động sản, giấy tờ tùy thân được upload trực tiếp lên **Cloudflare R2**.
-- PostgreSQL chỉ lưu trữ URL và metadata của ảnh.
+- Ảnh bất động sản/tin đăng và file hợp đồng PDF được lưu trên **Cloudflare R2** (qua `AWSSDK.S3`).
+- PostgreSQL chỉ lưu URL/object key và metadata liên quan.
 
 ## 4. Quy chuẩn Thiết kế Bảng & Dữ liệu
-- **Quy ước đặt tên:** Schema viết thường (`identity`, `properties`, v.v.); Tên bảng và tên cột dùng `snake_case`.
-- **Khóa chính (ID):** Sử dụng `UUID` (Guid) cho các thực thể nghiệp vụ độc lập.
-- **Thời gian:** Mọi mốc thời gian lưu theo chuẩn UTC, kiểu dữ liệu `timestamptz`.
-- **Tiền tệ:** Sử dụng kiểu `decimal`/`numeric` với precision và đơn vị xác định rõ ràng (VND).
-- **Ranh giới quan hệ liên module:** Giữa các module chỉ lưu khóa ngoại logic dưới dạng ID (`UUID`); nghiêm cấm định nghĩa Foreign Key, Navigation Property hoặc Cascade Delete xuyên schema.
+
+- **Quy ước đặt tên:** Schema viết thường (`identity`, `properties`, v.v.); tên bảng và tên cột dùng `snake_case`.
+- **Khóa chính (ID):** Sử dụng `BIGINT` (`long`, identity/auto-increment) cho toàn bộ thực thể nghiệp vụ ở cả 8 module; riêng bảng danh mục địa chính (`administrative_provinces`, `administrative_wards`) dùng mã `VARCHAR(20)`.
+- **Thời gian:** Lưu theo chuẩn UTC, kiểu dữ liệu `timestamptz` (ngày hiệu lực hợp đồng/hóa đơn dùng `date`).
+- **Tiền tệ:** Sử dụng kiểu `BIGINT` (`long`), đơn vị VND.
+- **Ranh giới quan hệ liên module:** Trong EF Core, giữa các module chỉ lưu ID tham chiếu (`BIGINT`); không định nghĩa Foreign Key hay Navigation Property xuyên schema. *(Lưu ý vận hành: migration của `leasing` có `trg_sync_contract_room_status`, `public.vw_expiring_contracts_in_30_days` và `leasing.sp_process_daily_contract_expiration_and_reminders` đồng bộ trạng thái phòng/tin đăng trực tiếp ở tầng PostgreSQL).*
 
 ## 5. Quy tắc Migrations
-- Mỗi module tự quản lý migrations và snapshot trong project của mình.
+
+- Mỗi module tự quản lý `DbContext`, migrations và model snapshot trong project của mình.
 - Lịch sử migration được lưu trữ độc lập trong từng schema qua bảng `__EFMigrationsHistory`.
 - Không sửa đổi migration đã được áp dụng trên môi trường dùng chung.
-- Không tự động chạy migration production trong quá trình khởi động API (`Program.cs`).
-
+- Khi khởi động API, `HomeMatch.Api/Program.cs` tự động chạy `MigrateAsync()` cho **cả 8 `DbContext`** (kèm `PropertiesDataSeeder` và `IdentityDataSeeder`) ở mọi môi trường trừ `Testing`. *(File SQL tĩnh tại `infrastructure/database/init/HomeMatch_Database.sql` chỉ mang tính tham khảo thiết kế ban đầu và không được mount vào Docker).*

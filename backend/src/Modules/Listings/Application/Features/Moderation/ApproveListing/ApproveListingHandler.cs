@@ -2,10 +2,14 @@ using HomeMatch.Modules.Listings.Application.Interfaces;
 using HomeMatch.Modules.Listings.Application.DTOs;
 using HomeMatch.Shared.Common;
 using HomeMatch.Shared.Contracts;
+using HomeMatch.Shared.Contracts.Notifications;
 
 namespace HomeMatch.Modules.Listings.Application.Features.Moderation.ApproveListing;
 
-public sealed class ApproveListingHandler(IListingRepository listings, IRoomListingReader rooms)
+public sealed class ApproveListingHandler(
+    IListingRepository listings,
+    IRoomListingReader rooms,
+    INotificationPublisher? notifications = null)
 {
     public async Task<Result<ListingDto>> HandleAsync(ApproveListingCommand command, CancellationToken cancellationToken = default)
     {
@@ -38,6 +42,14 @@ public sealed class ApproveListingHandler(IListingRepository listings, IRoomList
         listing.UpdatedAt = now;
         var saved = await listings.SaveChangesAsync(cancellationToken);
         if (saved.IsFailure) return Result.Failure<ListingDto>(saved.Error);
+        await ModerationNotificationHelper.TryNotifyLandlordAsync(
+            notifications,
+            listing.LandlordId,
+            listing.Id,
+            "Tin đăng đã được duyệt",
+            $"Tin đăng \"{listing.Title}\" đã được quản trị viên phê duyệt và hiển thị công khai.",
+            "LISTING_APPROVED",
+            cancellationToken);
         return Result.Success(ListingMapping.ToResult(listing, coordinates));
     }
 }

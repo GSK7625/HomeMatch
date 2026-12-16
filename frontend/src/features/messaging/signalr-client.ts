@@ -1,4 +1,4 @@
-import { API_BASE, getStoredToken, getValidAccessToken } from "@/lib/api-client";
+import { API_BASE, getValidAccessToken } from "@/lib/api-client";
 import { MessageDto, NotificationDto } from "@/types";
 
 const RECORD_SEPARATOR = "\x1e";

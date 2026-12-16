@@ -1,11 +1,24 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
+import { useAuth } from "@/features/auth/AuthContext";
 import Link from "next/link";
-import { listingService } from "@/lib/services";
-import { listingsApi } from "@/lib/api-client";
+import Image from "next/image";
+import { compareSelection } from "@/lib/compare-selection";
+import { getStoredToken } from "@/lib/api-client";
 import { PropertyListing } from "@/types";
 import { useToast } from "@/components/Toast";
+import { Badge } from "@/components/Badge";
+import { Button } from "@/components/Button";
+import { EmptyState, LoadingSpinner } from "@/components/FeedbackStates";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/Table";
 import {
   Scale,
   X,
@@ -13,319 +26,336 @@ import {
   CheckCircle2,
   XCircle,
   ArrowRight,
-  Maximize2,
-  Zap,
-  Droplet,
-  ShieldCheck,
   Calendar,
+  Building2,
 } from "lucide-react";
-import { cn, formatRoomTypeLabel } from "@/lib/utils";
-
-const COMPARISON_AMENITIES = [
-  "Điều hòa",
-  "Nóng lạnh",
-  "Máy giặt riêng",
-  "Tủ lạnh",
-  "Ban công",
-  "Thang máy",
-  "Giờ tự do",
-  "Chỗ để xe",
-  "Bảo vệ 24/7",
-  "Khóa vân tay",
-  "Vệ sinh riêng",
-];
+import { getListingDetailPath, mapPublicDetailToCard } from "@/lib/utils";
 
 export default function ComparePage() {
+  const { user, isLoading: authLoading } = useAuth();
   const { showToast } = useToast();
   const [comparedListings, setComparedListings] = useState<PropertyListing[]>([]);
+  const [loading, setLoading] = useState(true);
+  const requestVersion = useRef(0);
 
-  const loadData = async () => {
-    const ids = listingService.getCompareList();
-    if (ids.length === 0) {
+  const loadData = useCallback(async () => {
+    const version = ++requestVersion.current;
+    if (!getStoredToken()) return;
+
+    setLoading(true);
+    try {
+      const items = await compareSelection.syncFromServer();
+      if (version !== requestVersion.current || !getStoredToken()) return;
+      setComparedListings(items.map(mapPublicDetailToCard));
+    } catch {
+      if (version !== requestVersion.current || !getStoredToken()) return;
+      setComparedListings([]);
+      showToast("Không thể tải dữ liệu so sánh từ máy chủ.", "error");
+    } finally {
+      if (version === requestVersion.current) setLoading(false);
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    const versionRef = requestVersion;
+    if (authLoading) return;
+    if (!user || !getStoredToken()) {
       setComparedListings([]);
       return;
     }
-    const promises = ids.map(async (id) => {
-      const numericId = parseInt(id, 10);
-      if (!isNaN(numericId) && numericId > 0) {
-        try {
-          const res = await listingsApi.getPublicListingById(numericId);
-          if (res.isSuccess && res.data) {
-            const d = res.data;
-            const mapped: PropertyListing = {
-              id: String(d.id),
-              title: d.title,
-              description: d.description,
-              address: `${d.property.addressDetail}, ${d.property.wardName}, ${d.property.districtName || d.property.provinceName}`,
-              ward: d.property.wardName || "",
-              district: d.property.districtName || "",
-              city: d.property.provinceName || "Hà Nội",
-              price: d.price,
-              deposit: d.depositAmount,
-              area: Number(d.room.areaSqm),
-              roomType: formatRoomTypeLabel(d.room.roomType),
-              electricityPrice: 3800,
-              waterPrice: 28000,
-              serviceFee: 150000,
-              amenities: d.room.amenities.map((a) => a.name),
-              images: d.images.map((i) => i.imageUrl),
-              status:
-                (d.status || "").toUpperCase() === "PUBLISHED" ||
-                (d.status || "").toUpperCase() === "AVAILABLE"
-                  ? ("Còn trống" as const)
-                  : ("Tạm ngừng" as const),
-              landlordId: "landlord-1",
-              landlordName: "Chủ Nhà HomeMatch",
-              landlordPhone: "0902000002",
-              latitude: 21.034,
-              longitude: 105.793,
-              createdAt: new Date().toISOString(),
-              viewCount: d.viewCount || 0,
-              isFeatured: d.isFeatured,
-            };
-            return mapped;
-          }
-        } catch {}
-      }
-      return null;
-    });
-    const results = (await Promise.all(promises)).filter(Boolean) as PropertyListing[];
-    setComparedListings(results);
-  };
-
-  useEffect(() => {
     loadData();
-  }, []);
+    return () => { versionRef.current++; };
+  }, [authLoading, user, loadData]);
 
-  const handleRemove = (id: string) => {
-    listingService.removeFromCompare(id);
-    loadData();
+  const allAmenities = React.useMemo(() => {
+    return Array.from(
+      new Set(comparedListings.flatMap((item) => item.amenities))
+    ).sort((a, b) => a.localeCompare(b, "vi"));
+  }, [comparedListings]);
+
+  const handleRemove = async (listingId: number | string) => {
+    const res = await compareSelection.remove(listingId);
+    if (!res.success) {
+      showToast(res.message || "Không thể bỏ phòng khỏi danh sách so sánh.", "error");
+      return;
+    }
+    setComparedListings(compareSelection.getItems().map(mapPublicDetailToCard));
     showToast("Đã bỏ phòng khỏi danh sách so sánh.", "info");
   };
 
-  const handleClearAll = () => {
-    listingService.clearCompare();
+  const handleClearAll = async () => {
+    requestVersion.current++;
+    const cleared = await compareSelection.clear();
+    if (!cleared) {
+      showToast("Không thể xóa danh sách so sánh trên máy chủ.", "error");
+      return;
+    }
     setComparedListings([]);
+    setLoading(false);
     showToast("Đã xóa toàn bộ danh sách so sánh.", "info");
   };
+
+  if (authLoading) {
+    return <LoadingSpinner label="Đang tải..." className="py-16" />;
+  }
+
+  if (!user || !getStoredToken()) {
+    return (
+      <div className="max-w-7xl mx-auto px-4 py-8 w-full flex-1">
+        <EmptyState
+          icon={<Scale className="w-6 h-6 text-primary-600" aria-hidden="true" />}
+          title="Vui lòng đăng nhập để so sánh phòng"
+          action={
+            <Link
+              href="/auth/login?redirect=/compare"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-600 text-white font-bold text-xs hover:bg-primary-700"
+            >
+              <span>Đăng nhập</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+          }
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full flex-1 space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-stone-200">
         <div>
-          <div className="flex items-center gap-2 text-blue-600 text-xs font-bold uppercase tracking-wider mb-1">
+          <div className="flex items-center gap-2 text-primary-700 text-xs font-bold uppercase tracking-wider mb-1">
             <Scale className="w-4 h-4" />
             <span>Đối chiếu trực quan</span>
           </div>
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight">
+          <h1 className="font-heading text-2xl font-black text-ink-primary tracking-tight">
             So Sánh Đối Chiếu Phòng Trọ
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-ink-muted mt-1">
             Hỗ trợ so sánh tối đa 3 phòng cùng lúc theo tiêu chuẩn hệ thống HomeMatch.
           </p>
         </div>
 
         {comparedListings.length > 0 && (
-          <button
+          <Button
+            variant="outline"
+            size="sm"
             onClick={handleClearAll}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50 border border-rose-200 transition-colors"
+            leftIcon={<Trash2 className="w-3.5 h-3.5" />}
+            className="text-rose-700 border-rose-200 hover:bg-rose-50 hover:border-rose-300"
           >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Xóa danh sách so sánh</span>
-          </button>
+            Xóa danh sách so sánh
+          </Button>
         )}
       </div>
 
-      {comparedListings.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-16 text-center space-y-4">
-          <div className="w-16 h-16 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto">
-            <Scale className="w-8 h-8" />
-          </div>
-          <h2 className="text-lg font-bold text-slate-800">Chưa có phòng nào trong danh sách so sánh</h2>
-          <p className="text-xs text-slate-500 max-w-sm mx-auto">
-            Nhấn vào biểu tượng cân (So sánh) ở góc ảnh của bất kỳ phòng nào tại trang khám phá để
-            thêm vào đối chiếu.
-          </p>
-          <div className="pt-2">
+      {loading ? (
+        <LoadingSpinner label="Đang tải dữ liệu so sánh từ máy chủ..." className="py-16" />
+      ) : comparedListings.length === 0 ? (
+        <EmptyState
+          icon={<Scale className="w-6 h-6 text-primary-600" aria-hidden="true" />}
+          title="Chưa có phòng nào trong danh sách so sánh"
+          description="Nhấn vào biểu tượng cân (So sánh) ở góc ảnh của bất kỳ phòng nào tại trang khám phá để thêm vào đối chiếu."
+          action={
             <Link
               href="/listings"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 text-white font-bold text-xs hover:bg-blue-700 shadow-md shadow-blue-500/20"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-600 text-white font-bold text-xs hover:bg-primary-700 shadow-card"
             >
               <span>Khám phá phòng ngay</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
-          </div>
-        </div>
+          }
+        />
       ) : (
         <div className="space-y-2">
           {/* Mobile Horizontal Scroll Hint */}
-          <div className="sm:hidden flex items-center justify-between px-1 text-[11px] text-slate-500 font-medium">
-            <span>👉 Vuốt ngang để so sánh các phòng</span>
-            <span className="font-bold text-blue-600">{comparedListings.length} phòng</span>
+          <div className="sm:hidden flex items-center justify-between px-1 text-xs text-ink-muted font-medium">
+            <span className="inline-flex items-center gap-1.5">
+              <ArrowRight className="w-3.5 h-3.5 text-primary-600 shrink-0" aria-hidden="true" />
+              <span>Vuốt ngang để so sánh các phòng</span>
+            </span>
+            <span className="font-bold text-primary-700">{comparedListings.length} phòng</span>
           </div>
 
-          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-x-auto">
-            <table className="w-full text-xs text-left border-collapse min-w-[650px]">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70">
-                  <th className="p-4 w-40 sm:w-48 font-bold text-slate-500 uppercase tracking-wider sticky left-0 z-20 bg-slate-50 shadow-[2px_0_5px_rgba(0,0,0,0.04)]">
-                    Tiêu chí đối chiếu
-                  </th>
+          <Table className="text-xs min-w-[520px] sm:min-w-[650px]">
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="p-2.5 sm:p-4 w-28 sm:w-48 font-bold text-ink-muted uppercase tracking-wider sticky left-0 z-20 bg-subtle shadow-[2px_0_5px_rgba(28,25,23,0.04)]">
+                  Tiêu chí đối chiếu
+                </TableHead>
                 {comparedListings.map((room) => (
-                  <th key={room.id} className="p-4 w-72 align-top">
+                  <TableHead key={room.id} className="p-2.5 sm:p-4 w-44 sm:w-72 align-top font-normal whitespace-normal">
                     <div className="relative space-y-3">
                       <button
+                        type="button"
                         onClick={() => handleRemove(room.id)}
-                        className="absolute -top-1 -right-1 p-1 rounded-full bg-slate-200 hover:bg-rose-100 hover:text-rose-600 transition-colors"
+                        className="absolute -top-1 -right-1 p-1 rounded-full bg-stone-200 text-ink-secondary hover:bg-rose-100 hover:text-rose-700 transition-colors cursor-pointer"
                         title="Bỏ phòng này"
+                        aria-label="Bỏ phòng này"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
 
-                      <div className="aspect-[16/10] rounded-xl overflow-hidden bg-slate-100">
-                        <img
-                          src={room.images[0]}
-                          alt={room.title}
-                          className="w-full h-full object-cover"
-                        />
+                      <div className="relative aspect-[16/10] rounded-xl overflow-hidden bg-subtle">
+                        {room.images[0] ? (
+                          <Image
+                            src={room.images[0]}
+                            alt={room.title}
+                            fill
+                            sizes="280px"
+                            unoptimized={room.images[0].startsWith("data:") || room.images[0].startsWith("blob:")}
+                            className="object-cover"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex flex-col items-center justify-center text-ink-muted gap-1">
+                            <Building2 className="w-6 h-6 opacity-50" />
+                            <span className="text-xs">Chưa có ảnh</span>
+                          </div>
+                        )}
                       </div>
 
-                      <Link href={`/listings/${room.id}`}>
-                        <h3 className="font-bold text-slate-900 line-clamp-2 hover:text-blue-600">
+                      <Link href={getListingDetailPath(room.id, room.slug)}>
+                        <h3 className="font-bold text-ink-primary line-clamp-2 hover:text-primary-700">
                           {room.title}
                         </h3>
                       </Link>
 
                       <Link
-                        href={`/listings/${room.id}`}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white font-bold text-[11px] hover:bg-blue-700 shadow-xs"
+                        href={getListingDetailPath(room.id, room.slug)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary-600 text-white font-bold text-xs hover:bg-primary-700 shadow-card"
                       >
                         <Calendar className="w-3 h-3" />
-                        <span>Xem & Đặt lịch</span>
+                        <span>Xem &amp; Đặt lịch</span>
                       </Link>
                     </div>
-                  </th>
+                  </TableHead>
                 ))}
-              </tr>
-            </thead>
+              </TableRow>
+            </TableHeader>
 
-            <tbody className="divide-y divide-slate-100">
+            <TableBody>
               {/* Row: Giá thuê */}
-              <tr className="hover:bg-slate-50/50">
-                <td className="p-4 font-bold text-slate-700 bg-slate-50 sticky left-0 z-10 shadow-[2px_0_5px_rgba(0,0,0,0.04)]">Giá thuê / tháng</td>
+              <TableRow>
+                <TableCell className="p-2.5 sm:p-4 text-xs font-bold text-ink-secondary bg-subtle sticky left-0 z-10 shadow-[2px_0_5px_rgba(28,25,23,0.04)]">Giá thuê / tháng</TableCell>
                 {comparedListings.map((r) => (
-                  <td key={r.id} className="p-4 font-black text-blue-600 text-sm">
+                  <TableCell key={r.id} className="p-2.5 sm:p-4 font-black text-primary-700 text-xs sm:text-sm tabular-nums">
                     {(r.price / 1000000).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} triệu đ
-                  </td>
+                  </TableCell>
                 ))}
-              </tr>
+              </TableRow>
 
               {/* Row: Tiền cọc */}
-              <tr className="hover:bg-slate-50/50">
-                <td className="p-4 font-bold text-slate-700 bg-slate-50 sticky left-0 z-10 shadow-[2px_0_5px_rgba(0,0,0,0.04)]">Tiền đặt cọc</td>
+              <TableRow>
+                <TableCell className="p-2.5 sm:p-4 text-xs font-bold text-ink-secondary bg-subtle sticky left-0 z-10 shadow-[2px_0_5px_rgba(28,25,23,0.04)]">Tiền đặt cọc</TableCell>
                 {comparedListings.map((r) => (
-                  <td key={r.id} className="p-4 font-semibold text-slate-800">
-                    {(r.deposit / 1000000).toFixed(1)} triệu đ
-                  </td>
+                  <TableCell key={r.id} className="p-2.5 sm:p-4 text-xs font-semibold text-ink-primary tabular-nums">
+                    {r.deposit > 0
+                      ? `${(r.deposit / 1000000).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} triệu đ`
+                      : "Không yêu cầu cọc"}
+                  </TableCell>
                 ))}
-              </tr>
+              </TableRow>
 
               {/* Row: Diện tích */}
-              <tr className="hover:bg-slate-50/50">
-                <td className="p-4 font-bold text-slate-700 bg-slate-50 sticky left-0 z-10 shadow-[2px_0_5px_rgba(0,0,0,0.04)]">Diện tích sử dụng</td>
+              <TableRow>
+                <TableCell className="p-2.5 sm:p-4 text-xs font-bold text-ink-secondary bg-subtle sticky left-0 z-10 shadow-[2px_0_5px_rgba(28,25,23,0.04)]">Diện tích sử dụng</TableCell>
                 {comparedListings.map((r) => (
-                  <td key={r.id} className="p-4 font-bold text-slate-800">
-                    {r.area} m²
-                  </td>
+                  <TableCell key={r.id} className="p-2.5 sm:p-4 text-xs font-bold text-ink-primary tabular-nums">
+                    {r.area != null ? `${r.area} m²` : "Chưa cập nhật"}
+                  </TableCell>
                 ))}
-              </tr>
+              </TableRow>
 
               {/* Row: Loại hình */}
-              <tr className="hover:bg-slate-50/50">
-                <td className="p-4 font-bold text-slate-700 bg-slate-50 sticky left-0 z-10 shadow-[2px_0_5px_rgba(0,0,0,0.04)]">Loại hình phòng</td>
+              <TableRow>
+                <TableCell className="p-2.5 sm:p-4 text-xs font-bold text-ink-secondary bg-subtle sticky left-0 z-10 shadow-[2px_0_5px_rgba(28,25,23,0.04)]">Loại hình phòng</TableCell>
                 {comparedListings.map((r) => (
-                  <td key={r.id} className="p-4">
-                    <span className="px-2 py-0.5 rounded-md bg-slate-100 font-bold text-slate-700">
-                      {r.roomType}
-                    </span>
-                  </td>
+                  <TableCell key={r.id} className="p-2.5 sm:p-4 text-xs">
+                    <Badge variant="neutral">{r.roomType}</Badge>
+                  </TableCell>
                 ))}
-              </tr>
+              </TableRow>
 
               {/* Row: Vị trí */}
-              <tr className="hover:bg-slate-50/50">
-                <td className="p-4 font-bold text-slate-700 bg-slate-50 sticky left-0 z-10 shadow-[2px_0_5px_rgba(0,0,0,0.04)]">Khu vực / Quận huyện</td>
+              <TableRow>
+                <TableCell className="p-2.5 sm:p-4 text-xs font-bold text-ink-secondary bg-subtle sticky left-0 z-10 shadow-[2px_0_5px_rgba(28,25,23,0.04)]">Khu vực / Địa chỉ</TableCell>
                 {comparedListings.map((r) => (
-                  <td key={r.id} className="p-4 font-medium text-slate-700">
-                    {r.district}, {r.city}
-                  </td>
+                  <TableCell key={r.id} className="p-2.5 sm:p-4 text-xs font-medium text-ink-secondary">
+                    {[r.district, r.city].filter(Boolean).join(", ") || r.address}
+                  </TableCell>
                 ))}
-              </tr>
+              </TableRow>
 
               {/* Row: Giá điện */}
-              <tr className="hover:bg-slate-50/50">
-                <td className="p-4 font-bold text-slate-700 bg-slate-50 sticky left-0 z-10 shadow-[2px_0_5px_rgba(0,0,0,0.04)]">Giá điện (đ/kWh)</td>
+              <TableRow>
+                <TableCell className="p-2.5 sm:p-4 text-xs font-bold text-ink-secondary bg-subtle sticky left-0 z-10 shadow-[2px_0_5px_rgba(28,25,23,0.04)]">Giá điện (đ/kWh)</TableCell>
                 {comparedListings.map((r) => (
-                  <td key={r.id} className="p-4 font-semibold text-amber-700">
-                    {r.electricityPrice.toLocaleString()} đ
-                  </td>
+                  <TableCell key={r.id} className="p-2.5 sm:p-4 text-xs font-semibold text-amber-700 tabular-nums">
+                    {r.electricityPrice != null ? `${r.electricityPrice.toLocaleString()} đ` : "Chưa cập nhật"}
+                  </TableCell>
                 ))}
-              </tr>
+              </TableRow>
 
               {/* Row: Giá nước */}
-              <tr className="hover:bg-slate-50/50">
-                <td className="p-4 font-bold text-slate-700 bg-slate-50 sticky left-0 z-10 shadow-[2px_0_5px_rgba(0,0,0,0.04)]">Giá nước (đ/m³)</td>
+              <TableRow>
+                <TableCell className="p-2.5 sm:p-4 text-xs font-bold text-ink-secondary bg-subtle sticky left-0 z-10 shadow-[2px_0_5px_rgba(28,25,23,0.04)]">Giá nước (đ/m³)</TableCell>
                 {comparedListings.map((r) => (
-                  <td key={r.id} className="p-4 font-semibold text-sky-700">
-                    {r.waterPrice.toLocaleString()} đ
-                  </td>
+                  <TableCell key={r.id} className="p-2.5 sm:p-4 text-xs font-semibold text-blue-700 tabular-nums">
+                    {r.waterPrice != null ? `${r.waterPrice.toLocaleString()} đ` : "Chưa cập nhật"}
+                  </TableCell>
                 ))}
-              </tr>
+              </TableRow>
 
               {/* Row: Phí dịch vụ */}
-              <tr className="hover:bg-slate-50/50">
-                <td className="p-4 font-bold text-slate-700 bg-slate-50 sticky left-0 z-10 shadow-[2px_0_5px_rgba(0,0,0,0.04)]">Phí dịch vụ / tháng</td>
+              <TableRow>
+                <TableCell className="p-2.5 sm:p-4 text-xs font-bold text-ink-secondary bg-subtle sticky left-0 z-10 shadow-[2px_0_5px_rgba(28,25,23,0.04)]">Phí dịch vụ / tháng</TableCell>
                 {comparedListings.map((r) => (
-                  <td key={r.id} className="p-4 font-semibold text-slate-800">
-                    {r.serviceFee.toLocaleString()} đ
-                  </td>
+                  <TableCell key={r.id} className="p-2.5 sm:p-4 text-xs font-semibold text-ink-primary tabular-nums">
+                    {r.serviceFee != null ? `${r.serviceFee.toLocaleString()} đ` : "Chưa cập nhật"}
+                  </TableCell>
                 ))}
-              </tr>
+              </TableRow>
 
               {/* Section Header: Tiện ích */}
-              <tr className="bg-slate-100/70 font-bold text-slate-800">
-                <td colSpan={comparedListings.length + 1} className="p-3 text-[11px] uppercase tracking-wider">
+              <TableRow className="bg-subtle font-bold text-ink-primary hover:bg-subtle">
+                <TableCell colSpan={comparedListings.length + 1} className="p-2.5 sm:p-3 text-xs uppercase tracking-wider font-bold">
                   Bảng đối chiếu tiện ích đi kèm
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
 
-              {COMPARISON_AMENITIES.map((amenity) => (
-                <tr key={amenity} className="hover:bg-slate-50/50">
-                  <td className="p-3.5 font-medium text-slate-600 bg-slate-50 sticky left-0 z-10 shadow-[2px_0_5px_rgba(0,0,0,0.04)]">{amenity}</td>
-                  {comparedListings.map((r) => {
-                    const hasAmenity = r.amenities.includes(amenity);
-                    return (
-                      <td key={r.id} className="p-3.5">
-                        {hasAmenity ? (
-                          <div className="flex items-center gap-1.5 text-emerald-600 font-bold">
-                            <CheckCircle2 className="w-4 h-4" />
-                            <span>Có</span>
-                          </div>
-                        ) : (
-                          <div className="flex items-center gap-1.5 text-slate-300 font-normal">
-                            <XCircle className="w-4 h-4" />
-                            <span>Không</span>
-                          </div>
-                        )}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              {allAmenities.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={comparedListings.length + 1} className="p-4 text-center text-xs text-ink-muted">
+                    Các phòng đang so sánh chưa có thông tin tiện ích.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                allAmenities.map((amenity) => (
+                  <TableRow key={amenity}>
+                    <TableCell className="p-2.5 sm:p-3.5 text-xs font-medium text-ink-secondary bg-subtle sticky left-0 z-10 shadow-[2px_0_5px_rgba(28,25,23,0.04)]">{amenity}</TableCell>
+                    {comparedListings.map((r) => {
+                      const hasAmenity = r.amenities.includes(amenity);
+                      return (
+                        <TableCell key={r.id} className="p-2.5 sm:p-3.5 text-xs">
+                          {hasAmenity ? (
+                            <div className="flex items-center gap-1.5 text-emerald-700 font-bold">
+                              <CheckCircle2 className="w-4 h-4" />
+                              <span>Có</span>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-1.5 text-stone-400 font-normal">
+                              <XCircle className="w-4 h-4" />
+                              <span>Không</span>
+                            </div>
+                          )}
+                        </TableCell>
+                      );
+                    })}
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
         </div>
       )}
     </div>

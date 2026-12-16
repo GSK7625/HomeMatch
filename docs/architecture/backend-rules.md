@@ -14,7 +14,7 @@ Tài liệu này xác lập quy chuẩn kỹ thuật baseline cho toàn bộ Bac
 | **Phân tầng** | Phân tầng bằng thư mục bên trong mỗi module: `Domain`, `Application`, `Infrastructure`, `Presentation` |
 | **Đăng ký module** | Giữ quy ước `Add…Module(services, config)` và `Map…Endpoints(endpoints)` |
 | **API Host (`HomeMatch.Api`)** | Đóng vai trò Host: chỉ cấu hình middleware, bảo mật và nối các module |
-| **Kiểm soát kiến trúc** | Code review và Architecture tests (NetArchTest / unit tests) |
+| **Kiểm soát kiến trúc** | Code review và unit/integration tests (hiện chưa cài `NetArchTest`) |
 | **`IModule`** | Chưa sử dụng; không xây thêm cơ chế dynamic discovery |
 
 ### Chiều phụ thuộc bắt buộc:
@@ -44,7 +44,7 @@ Tài liệu này xác lập quy chuẩn kỹ thuật baseline cho toàn bộ Bac
 | **Validation nghiệp vụ** | Xử lý tại Application và Domain |
 | **Lỗi dự kiến (Expected errors)** | Sử dụng pattern `Result` / `Result<T>` |
 | **Lỗi bất ngờ (Unexpected errors)** | Ném Exception, xử lý tập trung qua Exception Handling Middleware |
-| **Thư viện bổ sung** | Chưa đưa MediatR, FluentValidation, AutoMapper vào mặc định |
+| **Thư viện bổ sung** | Chưa đưa MediatR, AutoMapper vào mặc định; `FluentValidation.DependencyInjectionExtensions` đang cài ở `Identity` (chưa áp dụng đại trà) |
 
 *Lưu ý:* Không bắt buộc mỗi class đều phải có interface. Interface chỉ được tạo ở ranh giới persistence, dịch vụ bên ngoài và giao tiếp liên module qua Shared Contracts.
 
@@ -88,6 +88,7 @@ Tài liệu này xác lập quy chuẩn kỹ thuật baseline cho toàn bộ Bac
 | Không có quyền truy cập | **403 Forbidden** |
 | Tài nguyên không tồn tại | **404 Not Found** |
 | Xung đột dữ liệu hoặc trạng thái nghiệp vụ | **409 Conflict** |
+| Vượt giới hạn tần suất request (Rate Limiting) | **429 Too Many Requests** |
 | Lỗi hệ thống bất ngờ | **500 Internal Server Error** |
 
 ### 4.3 Response Envelope (`ApiResponse<T>`)
@@ -117,7 +118,7 @@ Tài liệu này xác lập quy chuẩn kỹ thuật baseline cho toàn bộ Bac
 ```
 - Header phản hồi luôn có `X-Trace-Id` để đối chiếu log.
 - `204 No Content` không có response body.
-- Các endpoint hệ thống (Health check, Scalar/OpenAPI) được miễn envelope `ApiResponse<T>`.
+- Các endpoint hệ thống (`/health`, `/api/v1/system/status`, `/api/v1/<module>/ping`, OpenAPI `/openapi/v1.json`, Swagger UI `/swagger`) và callback cổng thanh toán VNPay (`/api/v1/billing/payments/vnpay-return`, `/vnpay-ipn`) được miễn envelope `ApiResponse<T>`.
 - Tuyệt đối không trả `exception.Message` hoặc StackTrace thô ra client.
 
 ### 4.4 Phân Trang & Sắp Xếp
@@ -140,9 +141,9 @@ Tài liệu này xác lập quy chuẩn kỹ thuật baseline cho toàn bộ Bac
 | **DbContext** | Mỗi module sở hữu DbContext độc lập trỏ vào schema tương ứng |
 | **ORM** | EF Core + Npgsql |
 | **Quy ước đặt tên** | Schema viết thường; bảng và cột theo quy tắc `snake_case` |
-| **Khóa chính (ID)** | `UUID` (Guid) cho các thực thể nghiệp vụ độc lập |
+| **Khóa chính (ID)** | `BIGINT` (`long`, identity/auto-increment) cho các thực thể nghiệp vụ; riêng bảng danh mục hành chính (`administrative_provinces`, `administrative_wards`) dùng `VARCHAR(20)` |
 | **Thời gian** | Luôn lưu giờ UTC, kiểu dữ liệu `timestamptz` |
-| **Tiền tệ** | Kiểu `decimal`/`numeric`, quy định rõ độ chính xác và đơn vị (VND) |
+| **Tiền tệ** | Kiểu `BIGINT` (`long`), đơn vị VND |
 | **Bảng lịch sử Migration** | Độc lập trong từng schema của module (`__EFMigrationsHistory`) |
 | **Khóa ngoại liên module** | Chỉ lưu ID tham chiếu; không tạo Navigation Property, Foreign Key hay Cascade Delete xuyên module |
 | **Media Storage** | Cloudflare R2; database chỉ lưu URL/object key và metadata liên quan |
@@ -150,7 +151,7 @@ Tài liệu này xác lập quy chuẩn kỹ thuật baseline cho toàn bộ Bac
 ### Quy tắc Migrations:
 - Mỗi module tự quản lý migrations và snapshot trong project của mình.
 - Không sửa file migration đã áp dụng trên các nhánh/môi trường dùng chung.
-- Không tự động kích hoạt `Database.Migrate()` trong quá trình khởi động API production.
+- Hiện tại `HomeMatch.Api/Program.cs` tự động chạy `MigrateAsync()` cho cả 8 `DbContext` (kèm `PropertiesDataSeeder` và `IdentityDataSeeder`) ở mọi môi trường trừ `Testing`; khi triển khai đa instance cần cân nhắc tách migration sang bước riêng trước khi rollout.
 - **PostGIS:** Tọa độ gốc thuộc quyền quản lý của `Properties`. `Listings` giữ bản sao tọa độ định dạng `geography(Point, 4326)` có chỉ mục GiST để tối ưu truy vấn tìm kiếm theo khoảng cách.
 
 ---
@@ -160,20 +161,13 @@ Tài liệu này xác lập quy chuẩn kỹ thuật baseline cho toàn bộ Bac
 | Nhu cầu | Cách thức thực hiện |
 |---|---|
 | **Cần dữ liệu/kết quả ngay** | Gọi Interface được định nghĩa trong `HomeMatch.Shared/Contracts`, thực thi cùng process (In-Memory DI) |
-| **Quy tắc nội bộ Domain** | Domain Event nội bộ bên trong module |
-| **Thông báo sự kiện sang module khác** | Integration Event qua in-memory handler đơn giản trong cùng process |
+| **Sự kiện nội bộ / bất đồng bộ** | Hiện giao tiếp liên module đang thực hiện đồng bộ qua Shared Contracts (`IDomainEvent` đã có abstraction nhưng chưa có event bus) |
 | **Gọi HTTP giữa các module** | **Nghiêm cấm** (tất cả chạy chung một monolith in-process) |
 
-### Nguyên tắc giao tiếp & Cơ chế phục hồi khi không dùng Outbox:
-- **Shared Contracts:** Do module cung cấp (producer) làm chủ interface; tuyệt đối không đưa Entity, DbContext hoặc `IQueryable` vào Shared Contracts.
-- **Cơ chế phục hồi liên module (Recovery & Idempotency):**
-  - Khi không dùng Outbox, các thao tác liên module (ví dụ: Kích hoạt hợp đồng tại `Leasing` -> Lập hóa đơn tại `Billing`) được thực thi in-process qua Shared Contract kèm theo **Trạng thái chuyển tiếp (Pending State) và Khóa Idempotent**:
-    1. Module khởi tạo (`Leasing`) lưu hợp đồng ở trạng thái `PendingActivation` (chưa chuyển sang `Active`).
-    2. Gọi `IBillingModuleContract.CreateInitialInvoiceAsync(agreementId, idempotencyKey: agreementId)`.
-    3. Phía `Billing` sử dụng `idempotencyKey` để đảm bảo không tạo hóa đơn trùng nếu có retry.
-    4. Nếu gọi thành công: `Leasing` chuyển trạng thái sang `Active`.
-    5. Nếu gọi thất bại: Trả mã lỗi `500` hoặc `409` cho client và hợp đồng chuyển `ActivationFailed`; một tác vụ định kỳ (Reconciliation Job) sẽ quét các bản ghi pending để thử lại an toàn mà không sinh trùng hóa đơn.
-- **Favorites:** Thuộc phạm vi của module `Listings` trong giai đoạn MVP (không tách module riêng). Module `Listings` chỉ lưu `UserId` tham chiếu từ `Identity`.
+### Nguyên tắc giao tiếp liên module hiện tại:
+- **Shared Contracts:** Do module cung cấp (producer) hoặc tập hợp trong `HomeMatch.Shared/Contracts/*` định nghĩa; tuyệt đối không đưa Entity, DbContext hoặc `IQueryable` vào Shared Contracts.
+- **Chiều phụ thuộc `Billing` ↔ `Leasing`:** Thực tế `Billing` đọc thông tin hợp đồng và trạng thái từ `Leasing` thông qua `ILeasingContractReader` (và `Identity`/`Properties` thông qua reader contract tương ứng); `Leasing` không phụ thuộc ngược vào `Billing`.
+- **Favorites:** Thuộc phạm vi của module `Listings` (lưu `UserId` tham chiếu logic tới `Identity`).
 
 ---
 
@@ -200,9 +194,9 @@ Tài liệu này xác lập quy chuẩn kỹ thuật baseline cho toàn bộ Bac
 1. Build Backend (`dotnet build backend/HomeMatch.sln`) và Frontend (`cd frontend && npm run build`) thành công 100%.
 2. Unit tests vượt qua toàn bộ cho các logic nghiệp vụ mới.
 3. Integration tests chạy thành công trên cơ sở dữ liệu PostgreSQL + PostGIS riêng biệt cho test.
-4. Kiểm tra Architecture rules và Code format không có vi phạm.
-5. Kiểm tra Migration khởi tạo và rollback an toàn.
-6. Docker build và smoke test khởi động API thành công.
+4. Kiểm tra Architecture rules và Code format không có vi phạm (bằng code review & test suite).
+5. Kiểm tra Migration khởi tạo và tính tương thích schema.
+6. Docker build và smoke test khởi động API (`/health`) thành công.
 
 ---
 

@@ -39,6 +39,10 @@ namespace HomeMatch.Modules.Listings.Infrastructure.Persistence.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
 
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("deleted_at");
+
                     b.Property<long>("DepositAmount")
                         .HasColumnType("bigint")
                         .HasColumnName("deposit_amount");
@@ -142,11 +146,11 @@ namespace HomeMatch.Modules.Listings.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("RoomId")
                         .IsUnique()
-                        .HasDatabaseName("ux_listings_room");
+                        .HasDatabaseName("ux_listings_room")
+                        .HasFilter("deleted_at IS NULL");
 
                     b.HasIndex("Slug")
-                        .IsUnique()
-                        .HasDatabaseName("ux_listings_slug");
+                        .HasDatabaseName("ix_listings_slug");
 
                     b.HasIndex("UpdatedAt", "Id")
                         .HasDatabaseName("ix_listings_pending_review")
@@ -349,6 +353,97 @@ namespace HomeMatch.Modules.Listings.Infrastructure.Persistence.Migrations
                     b.ToTable("user_room_comparisons", "listings", t =>
                         {
                             t.HasCheckConstraint("ck_comparisons_slot", "slot BETWEEN 1 AND 3");
+                        });
+                });
+
+            modelBuilder.Entity("HomeMatch.Modules.Listings.Domain.Entities.ViolationReport", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("AdminNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("admin_note");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text")
+                        .HasColumnName("description");
+
+                    b.Property<string>("EvidenceUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("evidence_url");
+
+                    b.Property<long?>("ListingId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("listing_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("reason");
+
+                    b.Property<long>("ReporterUserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("reporter_user_id");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resolved_at");
+
+                    b.Property<long?>("ResolvedBy")
+                        .HasColumnType("bigint")
+                        .HasColumnName("resolved_by");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("PENDING")
+                        .HasColumnName("status");
+
+                    b.Property<long>("TargetId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("target_id");
+
+                    b.Property<string>("TargetType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("target_type");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Status", "CreatedAt")
+                        .HasDatabaseName("ix_violation_reports_status_created");
+
+                    b.HasIndex("TargetType", "TargetId")
+                        .HasDatabaseName("ix_violation_reports_target");
+
+                    b.ToTable("violation_reports", "listings", t =>
+                        {
+                            t.HasCheckConstraint("ck_violation_reports_status", "status IN ('PENDING', 'RESOLVED', 'DISMISSED')");
+
+                            t.HasCheckConstraint("ck_violation_reports_target_type", "target_type IN ('LISTING', 'LANDLORD')");
                         });
                 });
 

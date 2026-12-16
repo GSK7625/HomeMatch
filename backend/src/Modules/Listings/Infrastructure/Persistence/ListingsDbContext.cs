@@ -23,6 +23,9 @@ public sealed class ListingsDbContext(DbContextOptions<ListingsDbContext> option
     /// <summary>Bảng quản lý tọa độ không gian PostGIS phục vụ tìm kiếm theo bán kính</summary>
     public DbSet<ListingLocation> ListingLocations => Set<ListingLocation>();
 
+    /// <summary>Bảng quản lý báo cáo vi phạm đối với tin đăng hoặc chủ nhà</summary>
+    public DbSet<ViolationReport> ViolationReports => Set<ViolationReport>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasPostgresExtension("postgis");
@@ -40,6 +43,7 @@ public sealed class ListingsDbContext(DbContextOptions<ListingsDbContext> option
                 table.HasCheckConstraint("ck_listings_revision", "revision > 0");
             });
             listing.HasKey(x => x.Id);
+            listing.Property(x => x.DeletedAt).HasColumnType("timestamptz");
             listing.Property(x => x.Title).HasMaxLength(255).IsRequired();
             listing.Property(x => x.Slug).HasMaxLength(300).IsRequired();
             listing.Property(x => x.Description).HasColumnType("text").IsRequired();
@@ -51,10 +55,10 @@ public sealed class ListingsDbContext(DbContextOptions<ListingsDbContext> option
             listing.Property(x => x.RejectionReason).HasMaxLength(500);
             listing.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
             listing.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
-            listing.HasIndex(x => x.Slug).IsUnique().HasDatabaseName("ux_listings_slug");
+            listing.HasIndex(x => x.Slug).HasDatabaseName("ix_listings_slug");
             listing.HasIndex(x => x.ExpiresAt).HasFilter("status = 'PUBLISHED'")
                 .HasDatabaseName("ix_listings_published_expires_at");
-            listing.HasIndex(x => x.RoomId).IsUnique().HasDatabaseName("ux_listings_room");
+            listing.HasIndex(x => x.RoomId).IsUnique().HasDatabaseName("ux_listings_room").HasFilter("deleted_at IS NULL");
             listing.HasIndex(x => x.LandlordId).HasDatabaseName("ix_listings_landlord_id");
             listing.HasIndex(x => new { x.UpdatedAt, x.Id }).HasFilter("status = 'PENDING_APPROVAL'")
                 .HasDatabaseName("ix_listings_pending_review");
@@ -120,6 +124,26 @@ public sealed class ListingsDbContext(DbContextOptions<ListingsDbContext> option
             location.HasIndex(x => x.Coordinates).HasMethod("gist").HasDatabaseName("ix_listing_locations_coordinates");
             location.HasOne(x => x.Listing).WithOne().HasForeignKey<ListingLocation>(x => x.ListingId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ViolationReport>(report =>
+        {
+            report.ToTable("violation_reports", "listings", table =>
+            {
+                table.HasCheckConstraint("ck_violation_reports_target_type", "target_type IN ('LISTING', 'LANDLORD')");
+                table.HasCheckConstraint("ck_violation_reports_status", "status IN ('PENDING', 'RESOLVED', 'DISMISSED')");
+            });
+            report.HasKey(x => x.Id);
+            report.Property(x => x.TargetType).HasMaxLength(20).IsRequired();
+            report.Property(x => x.Reason).HasMaxLength(255).IsRequired();
+            report.Property(x => x.Description).HasColumnType("text");
+            report.Property(x => x.EvidenceUrl).HasMaxLength(500);
+            report.Property(x => x.Status).HasMaxLength(20).HasDefaultValue("PENDING").IsRequired();
+            report.Property(x => x.AdminNote).HasMaxLength(1000);
+            report.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+            report.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
+            report.HasIndex(x => new { x.Status, x.CreatedAt }).HasDatabaseName("ix_violation_reports_status_created");
+            report.HasIndex(x => new { x.TargetType, x.TargetId }).HasDatabaseName("ix_violation_reports_target");
         });
 
         UseSnakeCaseColumns(modelBuilder);

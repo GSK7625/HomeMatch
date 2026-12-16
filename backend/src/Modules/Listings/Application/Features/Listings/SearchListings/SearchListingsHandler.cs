@@ -10,28 +10,34 @@ public sealed class SearchListingsHandler(IListingRepository listings, IRoomList
     public async Task<Result<SearchListingsDto>> HandleAsync(
         SearchListingsQuery query, CancellationToken cancellationToken = default)
     {
-        query = query with
-        {
-            ProvinceCode = Trim(query.ProvinceCode),
-            WardCode = Trim(query.WardCode),
-            Keyword = Trim(query.Keyword),
-            RoomType = Trim(query.RoomType)?.ToUpperInvariant(),
-            AmenityIds = query.AmenityIds?.Distinct().ToArray() ?? []
-        };
         if (query.Page < 1 || query.PageSize is < 1 or > 100
             || (long)(query.Page - 1) * query.PageSize > int.MaxValue)
             return Result.Failure<SearchListingsDto>(ListingsErrors.InvalidPage);
-        if (query.MinPrice < 0 || query.MaxPrice < 0 || query.MinPrice > query.MaxPrice
-            || query.MinArea <= 0 || query.MaxArea <= 0 || query.MinArea > query.MaxArea
-            || query.Occupants <= 0 || query.Keyword?.Length > 200
-            || query.ProvinceCode?.Length > 20 || query.WardCode?.Length > 20
-            || query.AmenityIds.Length > 50 || query.AmenityIds.Any(id => id <= 0)
-            || query.RoomType is not (null or "SINGLE" or "STUDIO" or "1B1B" or "2B1B" or "DORMITORY"))
+
+        var (criteria, error) = SearchFilterValidator.NormalizeAndValidate(
+            query.MinPrice, query.MaxPrice, query.ProvinceCode, query.WardCode,
+            query.Keyword, query.RoomType, query.Occupants, query.MinArea, query.MaxArea,
+            query.AmenityIds, query.PropertyType, query.Latitude, query.Longitude, query.RadiusMeters);
+        if (error is not null)
+            return Result.Failure<SearchListingsDto>(error);
+
+        if (criteria.RoomType is not null && !await rooms.RoomTypeExistsAsync(criteria.RoomType, cancellationToken))
             return Result.Failure<SearchListingsDto>(ListingsErrors.InvalidSearch);
+
+        query = query with
+        {
+            ProvinceCode = criteria.ProvinceCode,
+            WardCode = criteria.WardCode,
+            RoomType = criteria.RoomType,
+            PropertyType = criteria.PropertyType,
+            Keyword = criteria.Keyword,
+            AmenityIds = criteria.AmenityIds,
+            RadiusMeters = criteria.RadiusMeters
+        };
 
         var matches = await rooms.SearchAvailableRoomsAsync(new(
             query.ProvinceCode, query.WardCode, query.RoomType, query.Occupants,
-            query.MinArea, query.MaxArea, query.AmenityIds, query.Keyword), cancellationToken);
+            query.MinArea, query.MaxArea, query.AmenityIds, query.Keyword, query.PropertyType), cancellationToken);
         if (matches.Count == 0)
             return Result.Success(new SearchListingsDto([], query.Page, query.PageSize, 0));
 
@@ -42,20 +48,19 @@ public sealed class SearchListingsHandler(IListingRepository listings, IRoomList
         if (items.Count == 0)
             return Result.Success(new SearchListingsDto([], query.Page, query.PageSize, total));
 
-        var pagedListingIds = items.Select(x => x.Id).ToArray();
-        var pagedRoomIds = items.Select(x => x.RoomId).Distinct().ToArray();
+        var pagedRoomIds = items.Select(x => x.Listing.RoomId).Distinct().ToArray();
+        var pagedListingIds = items.Select(x => x.Listing.Id).Distinct().ToArray();
         var roomCards = await rooms.GetRoomCardSummariesAsync(pagedRoomIds, cancellationToken);
-        var coords = await listings.GetCoordinatesBatchAsync(pagedListingIds, cancellationToken);
+        var coordsByListing = await listings.GetCoordinatesBatchAsync(pagedListingIds, cancellationToken);
 
-        var summaries = items.Select(listing =>
+        var summaries = items.Select(item =>
         {
+            var listing = item.Listing;
             roomCards.TryGetValue(listing.RoomId, out var roomCard);
-            coords.TryGetValue(listing.Id, out var coord);
-            return ListingMapping.ToCardSummary(listing, roomCard, coord);
+            coordsByListing.TryGetValue(listing.Id, out var coords);
+            return ListingMapping.ToCardSummary(listing, roomCard, coords, item.DistanceMeters);
         }).ToArray();
 
         return Result.Success(new SearchListingsDto(summaries, query.Page, query.PageSize, total));
     }
-
-    private static string? Trim(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

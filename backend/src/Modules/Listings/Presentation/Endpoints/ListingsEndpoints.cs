@@ -1,4 +1,9 @@
 using System.Security.Claims;
+using HomeMatch.Modules.Listings.Application.Features.Comparisons.AddComparisonItem;
+using HomeMatch.Modules.Listings.Application.Features.Comparisons.ClearComparisons;
+using HomeMatch.Modules.Listings.Application.Features.Comparisons.GetMyComparisons;
+using HomeMatch.Modules.Listings.Application.Features.Comparisons.RemoveComparisonItem;
+using HomeMatch.Modules.Listings.Application.Features.Listings.DeleteListing;
 using HomeMatch.Modules.Listings.Presentation.Endpoints.Requests;
 using HomeMatch.Modules.Listings.Presentation.Endpoints.Responses;
 using HomeMatch.Modules.Listings.Application.Features.Listings.CreateListing;
@@ -10,6 +15,7 @@ using HomeMatch.Modules.Listings.Application.Features.Listings.GetMyListings;
 using HomeMatch.Modules.Listings.Application.Features.Listings.GetPublicListingById;
 using HomeMatch.Modules.Listings.Application.Features.Listings.GetPublicListings;
 using HomeMatch.Modules.Listings.Application.Features.Listings.SearchListings;
+using HomeMatch.Modules.Listings.Application.Features.Listings.SearchMapPins;
 using HomeMatch.Modules.Listings.Application.Features.Listings.HideListing;
 using HomeMatch.Modules.Listings.Application.Features.Listings.SubmitListing;
 using HomeMatch.Modules.Listings.Application.Features.Listings.UpdateListing;
@@ -28,17 +34,56 @@ public static class ListingsEndpoints
     public static void MapListingEndpoints(this RouteGroupBuilder group)
     {
         group.MapGet("/compare", CompareRoomsAsync)
-            .AllowAnonymous()
+            .RequireAuthorization()
             .WithName("Listings.CompareRooms")
             .WithSummary("So sánh tối đa 3 phòng có tin đăng công khai")
             .Produces<ApiResponse<IReadOnlyList<PublicListingDetailResponse>>>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status401Unauthorized)
             .Produces<ApiResponse<string>>(StatusCodes.Status400BadRequest);
+
+        group.MapGet("/comparisons", GetMyComparisonsAsync)
+            .RequireAuthorization()
+            .WithName("Listings.GetComparisons")
+            .WithSummary("Lấy danh sách phòng đang nằm trong khay so sánh của tài khoản")
+            .Produces<ApiResponse<IReadOnlyList<PublicListingDetailResponse>>>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status401Unauthorized);
+
+        group.MapPost("/comparisons/{listingId:long}", AddComparisonItemAsync)
+            .RequireAuthorization()
+            .WithName("Listings.AddComparisonItem")
+            .WithSummary("Thêm một tin đăng vào khay so sánh của tài khoản (tối đa 3)")
+            .Produces<ApiResponse<IReadOnlyList<PublicListingDetailResponse>>>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces<ApiResponse<object>>(StatusCodes.Status404NotFound)
+            .Produces<ApiResponse<object>>(StatusCodes.Status409Conflict);
+
+        group.MapDelete("/comparisons/{listingId:long}", RemoveComparisonItemAsync)
+            .RequireAuthorization()
+            .WithName("Listings.RemoveComparisonItem")
+            .WithSummary("Xóa một tin đăng khỏi khay so sánh của tài khoản")
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces<ApiResponse<object>>(StatusCodes.Status404NotFound);
+
+        group.MapDelete("/comparisons", ClearComparisonsAsync)
+            .RequireAuthorization()
+            .WithName("Listings.ClearComparisons")
+            .WithSummary("Xóa toàn bộ khay so sánh của tài khoản")
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces(StatusCodes.Status401Unauthorized);
 
         group.MapGet("/search", SearchAsync)
             .AllowAnonymous()
             .WithName("Listings.Search")
             .WithSummary("Tìm phòng theo giá, địa điểm, từ khóa, loại phòng, số người, diện tích và tiện nghi")
             .Produces<ApiResponse<SearchListingsResponse>>(StatusCodes.Status200OK)
+            .Produces<ApiResponse<string>>(StatusCodes.Status400BadRequest);
+
+        group.MapGet("/map-pins", SearchMapPinsAsync)
+            .AllowAnonymous()
+            .WithName("Listings.MapPins")
+            .WithSummary("Lấy danh sách ghim bản đồ nhẹ theo bộ lọc và vùng nhìn bbox")
+            .Produces<ApiResponse<SearchMapPinsResponse>>(StatusCodes.Status200OK)
             .Produces<ApiResponse<string>>(StatusCodes.Status400BadRequest);
 
         group.MapGet("/", GetPublicAsync)
@@ -66,6 +111,16 @@ public static class ListingsEndpoints
             .WithName("Listings.PriceBenchmark")
             .WithSummary("Lấy đánh giá mức giá thị trường từ AI (P10-P50-P90) cho tin đăng")
             .Produces<ApiResponse<PriceEstimateResult>>(StatusCodes.Status200OK);
+
+        group.MapDelete("/{listingId:long}", DeleteAsync)
+            .RequireAuthorization(policy => policy.RequireAuthenticatedUser().RequireRole("Landlord"))
+            .WithName("Listings.Delete")
+            .WithSummary("Xóa mềm tài nguyên, giữ dữ liệu lịch sử")
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces<ApiResponse<object>>(StatusCodes.Status401Unauthorized)
+            .Produces<ApiResponse<object>>(StatusCodes.Status403Forbidden)
+            .Produces<ApiResponse<object>>(StatusCodes.Status404NotFound)
+            .Produces<ApiResponse<object>>(StatusCodes.Status409Conflict);
 
         group.MapPost("/", CreateAsync)
             .RequireAuthorization()
@@ -135,6 +190,15 @@ public static class ListingsEndpoints
 
     }
 
+    private static async Task<IResult> DeleteAsync(ClaimsPrincipal user, long listingId,
+        DeleteListingHandler handler, CancellationToken cancellationToken)
+    {
+        var landlordId = RequestActor.LandlordId(user);
+        if (landlordId is null) return ListingsHttpErrors.MissingLandlord();
+        var result = await handler.HandleAsync(new(landlordId.Value, listingId), cancellationToken);
+        return result.IsFailure ? ListingsHttpErrors.Failure(result.Error) : Results.NoContent();
+    }
+
     private static async Task<IResult> CompareRoomsAsync(
         [FromQuery] long[]? roomIds, CompareRoomsHandler handler, CancellationToken cancellationToken)
     {
@@ -150,14 +214,35 @@ public static class ListingsEndpoints
         [FromQuery] string? keyword, [FromQuery] string? roomType,
         [FromQuery] int? occupants, [FromQuery] decimal? minArea, [FromQuery] decimal? maxArea,
         [FromQuery] long[]? amenityIds, [FromQuery] int? page, [FromQuery] int? pageSize,
+        [FromQuery] string? propertyType, [FromQuery] double? latitude, [FromQuery] double? longitude, [FromQuery] int? radiusMeters,
         SearchListingsHandler handler, CancellationToken cancellationToken)
     {
         var result = await handler.HandleAsync(new(minPrice, maxPrice, provinceCode, wardCode,
-            keyword, roomType, occupants, minArea, maxArea, amenityIds, page ?? 1, pageSize ?? 20), cancellationToken);
+            keyword, roomType, occupants, minArea, maxArea, amenityIds, page ?? 1, pageSize ?? 20, propertyType, latitude, longitude, radiusMeters), cancellationToken);
         if (result.IsFailure) return ListingsHttpErrors.Failure(result.Error);
         var value = result.Value;
         return Results.Ok(ApiResponse<SearchListingsResponse>.Success(new(
             ListingResponseMapper.ToResponse(value.Items), value.Page, value.PageSize, value.TotalCount)));
+    }
+
+    private static async Task<IResult> SearchMapPinsAsync(
+        [FromQuery] long? minPrice, [FromQuery] long? maxPrice,
+        [FromQuery] string? provinceCode, [FromQuery] string? wardCode,
+        [FromQuery] string? keyword, [FromQuery] string? roomType,
+        [FromQuery] int? occupants, [FromQuery] decimal? minArea, [FromQuery] decimal? maxArea,
+        [FromQuery] long[]? amenityIds, [FromQuery] string? propertyType,
+        [FromQuery] double? latitude, [FromQuery] double? longitude, [FromQuery] int? radiusMeters,
+        [FromQuery] double? minLat, [FromQuery] double? maxLat,
+        [FromQuery] double? minLng, [FromQuery] double? maxLng,
+        [FromQuery] int? limit,
+        SearchMapPinsHandler handler, CancellationToken cancellationToken)
+    {
+        var result = await handler.HandleAsync(new(
+            minPrice, maxPrice, provinceCode, wardCode, keyword, roomType, occupants,
+            minArea, maxArea, amenityIds, propertyType, latitude, longitude, radiusMeters,
+            minLat, maxLat, minLng, maxLng, limit ?? 200), cancellationToken);
+        if (result.IsFailure) return ListingsHttpErrors.Failure(result.Error);
+        return Results.Ok(ApiResponse<SearchMapPinsResponse>.Success(ListingResponseMapper.ToResponse(result.Value)));
     }
 
     private static async Task<IResult> GetPublicAsync(
@@ -171,13 +256,26 @@ public static class ListingsEndpoints
     }
 
     private static async Task<IResult> GetPublicByIdAsync(
+        HttpContext httpContext,
         long listingId,
         GetPublicListingByIdHandler handler,
         CancellationToken cancellationToken)
     {
-        var result = await handler.HandleAsync(new GetPublicListingByIdQuery(listingId), cancellationToken);
+        var viewerUserId = RequestActor.UserId(httpContext.User);
+        var ipAddress = ExtractClientIp(httpContext);
+        var result = await handler.HandleAsync(
+            new GetPublicListingByIdQuery(listingId, viewerUserId, ipAddress),
+            cancellationToken);
         if (result.IsFailure) return ListingsHttpErrors.Failure(result.Error);
         return Results.Ok(ApiResponse<PublicListingDetailResponse>.Success(ListingResponseMapper.ToResponse(result.Value)));
+    }
+
+    private static string? ExtractClientIp(HttpContext httpContext)
+    {
+        var rawIp = httpContext.Connection.RemoteIpAddress?.ToString();
+        if (string.IsNullOrWhiteSpace(rawIp)) return null;
+        rawIp = rawIp.Trim();
+        return rawIp.Length <= 45 ? rawIp : rawIp[..45];
     }
 
     private static async Task<IResult> CreateAsync(
@@ -337,5 +435,59 @@ public static class ListingsEndpoints
         if (estimateResult.IsFailure) return ListingsHttpErrors.Failure(estimateResult.Error);
 
         return Results.Ok(ApiResponse<PriceEstimateResult>.Success(estimateResult.Value));
+    }
+
+    private static async Task<IResult> GetMyComparisonsAsync(
+        ClaimsPrincipal user,
+        GetMyComparisonsHandler handler,
+        CancellationToken cancellationToken)
+    {
+        var userId = RequestActor.UserId(user);
+        if (userId is null) return ListingsHttpErrors.MissingUser();
+
+        var result = await handler.HandleAsync(new GetMyComparisonsQuery(userId.Value), cancellationToken);
+        if (result.IsFailure) return ListingsHttpErrors.Failure(result.Error);
+        return Results.Ok(ApiResponse<IReadOnlyList<PublicListingDetailResponse>>.Success(
+            result.Value.Select(ListingResponseMapper.ToResponse).ToArray()));
+    }
+
+    private static async Task<IResult> AddComparisonItemAsync(
+        ClaimsPrincipal user,
+        long listingId,
+        AddComparisonItemHandler handler,
+        CancellationToken cancellationToken)
+    {
+        var userId = RequestActor.UserId(user);
+        if (userId is null) return ListingsHttpErrors.MissingUser();
+
+        var result = await handler.HandleAsync(new AddComparisonItemCommand(userId.Value, listingId), cancellationToken);
+        if (result.IsFailure) return ListingsHttpErrors.Failure(result.Error);
+        return Results.Ok(ApiResponse<IReadOnlyList<PublicListingDetailResponse>>.Success(
+            result.Value.Select(ListingResponseMapper.ToResponse).ToArray()));
+    }
+
+    private static async Task<IResult> RemoveComparisonItemAsync(
+        ClaimsPrincipal user,
+        long listingId,
+        RemoveComparisonItemHandler handler,
+        CancellationToken cancellationToken)
+    {
+        var userId = RequestActor.UserId(user);
+        if (userId is null) return ListingsHttpErrors.MissingUser();
+
+        var result = await handler.HandleAsync(new RemoveComparisonItemCommand(userId.Value, listingId), cancellationToken);
+        return result.IsFailure ? ListingsHttpErrors.Failure(result.Error) : Results.NoContent();
+    }
+
+    private static async Task<IResult> ClearComparisonsAsync(
+        ClaimsPrincipal user,
+        ClearComparisonsHandler handler,
+        CancellationToken cancellationToken)
+    {
+        var userId = RequestActor.UserId(user);
+        if (userId is null) return ListingsHttpErrors.MissingUser();
+
+        var result = await handler.HandleAsync(new ClearComparisonsCommand(userId.Value), cancellationToken);
+        return result.IsFailure ? ListingsHttpErrors.Failure(result.Error) : Results.NoContent();
     }
 }

@@ -4,7 +4,11 @@ namespace HomeMatch.Modules.Listings.Application;
 
 public static class ListingsErrors
 {
+    public static readonly Error InvalidImageFile = new("Listing.InvalidImageFile", "Chỉ nhận ảnh JPEG/PNG/WebP tối đa 5 MB hoặc video MP4 tối đa 50 MB, đúng định dạng; thứ tự media phải không âm.");
     public static readonly Error InvalidComparison = new("Listing.InvalidComparison", "Chọn từ 1 đến 3 RoomId dương, không trùng nhau.");
+    public static readonly Error ComparisonAlreadyExists = new("Listing.ComparisonAlreadyExists", "Phòng này đã có trong danh sách so sánh!");
+    public static readonly Error ComparisonLimitReached = new("Listing.ComparisonLimitReached", "Chỉ được so sánh tối đa 3 phòng cùng lúc theo quy định!");
+    public static readonly Error ComparisonItemNotFound = new("Listing.ComparisonItemNotFound", "Không tìm thấy tin đăng trong danh sách so sánh.");
     public static readonly Error InvalidSearch = new("Listing.InvalidSearch", "Bộ lọc tìm kiếm không hợp lệ. Kiểm tra khoảng giá, diện tích, số người, loại phòng và tiện nghi.");
     public static readonly Error RevisionConflict = new("Listing.RevisionConflict", "Tin đã thay đổi, vui lòng tải lại trước khi thao tác.");
     public static readonly Error EditLocked = new("Listing.EditLocked", "Ẩn hoặc rút tin trước khi sửa nội dung và ảnh.");
@@ -27,5 +31,9 @@ public static class ListingsErrors
     public static readonly Error LastImage = new("Listing.LastImage", "Ẩn tin trước khi xóa ảnh cuối cùng.");
     public static readonly Error ImageUploadUnavailable = new("Listing.ImageUploadUnavailable", "Cần tích hợp dịch vụ lưu ảnh trước khi thêm ảnh ở môi trường này.");
     public static readonly Error InvalidLimit = new("Listing.InvalidLimit", "Giới hạn phải từ 1 đến 50.");
+    public static readonly Error InvalidMapPinLimit = new("Listing.InvalidMapPinLimit", "Giới hạn điểm bản đồ phải từ 1 đến 300.");
+    public static readonly Error ReportNotFound = new("Report.NotFound", "Không tìm thấy báo cáo vi phạm.");
+    public static readonly Error InvalidReport = new("Report.InvalidInput", "Thông tin báo cáo vi phạm không hợp lệ.");
+    public static readonly Error ReportAlreadyResolved = new("Report.AlreadyResolved", "Báo cáo vi phạm đã được xử lý trước đó.");
 }
 

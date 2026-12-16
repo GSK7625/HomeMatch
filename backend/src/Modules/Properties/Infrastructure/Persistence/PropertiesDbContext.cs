@@ -20,6 +20,9 @@ public sealed class PropertiesDbContext(DbContextOptions<PropertiesDbContext> op
     /// <summary>Danh mục Tiện ích cơ sở vật chất (Điều hòa, Nóng lạnh, Máy giặt, Ban công...)</summary>
     public DbSet<Amenity> Amenities => Set<Amenity>();
 
+    /// <summary>Danh mục Loại phòng (RoomTypeCatalog)</summary>
+    public DbSet<RoomTypeCatalog> RoomTypes => Set<RoomTypeCatalog>();
+
     /// <summary>Bảng liên kết Nhiều - Nhiều giữa Phòng và các Tiện ích có sẵn</summary>
     public DbSet<RoomAmenity> RoomAmenities => Set<RoomAmenity>();
 
@@ -58,6 +61,7 @@ public sealed class PropertiesDbContext(DbContextOptions<PropertiesDbContext> op
             property.ToTable("properties", "properties", table => table.HasCheckConstraint(
                 "ck_properties_type", "property_type IN ('APARTMENT', 'BOARDING_HOUSE', 'SERVICED_APARTMENT', 'HOMESTAY')"));
             property.HasKey(x => x.Id);
+            property.Property(x => x.DeletedAt).HasColumnType("timestamptz");
             property.Property(x => x.Name).HasMaxLength(200).IsRequired();
             property.Property(x => x.ProvinceCode).HasMaxLength(20).IsRequired();
             property.Property(x => x.WardCode).HasMaxLength(20).IsRequired();
@@ -83,9 +87,10 @@ public sealed class PropertiesDbContext(DbContextOptions<PropertiesDbContext> op
                 table.HasCheckConstraint("ck_rooms_area", "area_sqm > 0");
                 table.HasCheckConstraint("ck_rooms_max_occupants", "max_occupants > 0");
                 table.HasCheckConstraint("ck_rooms_status", "status IN ('AVAILABLE', 'RENTED', 'SUSPENDED')");
-                table.HasCheckConstraint("ck_rooms_type", "room_type IN ('SINGLE', 'STUDIO', '1B1B', '2B1B', 'DORMITORY')");
             });
             room.HasKey(x => x.Id);
+            room.Property(x => x.DeletedAt).HasColumnType("timestamptz");
+            room.Property(x => x.DeletionRequestedAt).HasColumnType("timestamptz");
             room.HasAlternateKey(x => new { x.PropertyId, x.Id })
                 .HasName("ak_rooms_property_id_id");
             room.Property(x => x.RoomNumber).HasMaxLength(50).IsRequired();
@@ -98,7 +103,7 @@ public sealed class PropertiesDbContext(DbContextOptions<PropertiesDbContext> op
             room.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
             room.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
             room.HasIndex(x => new { x.PropertyId, x.RoomNumber }).IsUnique()
-                .HasDatabaseName("ux_rooms_property_number");
+                .HasDatabaseName("ux_rooms_property_number").HasFilter("deleted_at IS NULL");
             room.HasIndex(x => x.PropertyId).HasFilter("status = 'AVAILABLE'")
                 .HasDatabaseName("ix_rooms_available_by_property");
             room.HasOne(x => x.Property).WithMany(x => x.Rooms).HasForeignKey(x => x.PropertyId)
@@ -111,8 +116,22 @@ public sealed class PropertiesDbContext(DbContextOptions<PropertiesDbContext> op
             amenity.HasKey(x => x.Id);
             amenity.Property(x => x.Name).HasMaxLength(100).IsRequired();
             amenity.Property(x => x.Code).HasMaxLength(50).IsRequired();
+            amenity.Property(x => x.IsActive).HasDefaultValue(true);
             amenity.HasIndex(x => x.Name).IsUnique().HasDatabaseName("ux_amenities_name");
             amenity.HasIndex(x => x.Code).IsUnique().HasDatabaseName("ux_amenities_code");
+        });
+
+        modelBuilder.Entity<RoomTypeCatalog>(roomType =>
+        {
+            roomType.ToTable("room_types", "properties");
+            roomType.HasKey(x => x.Id);
+            roomType.Property(x => x.Code).HasMaxLength(50).IsRequired();
+            roomType.Property(x => x.Name).HasMaxLength(100).IsRequired();
+            roomType.Property(x => x.IsActive).HasDefaultValue(true);
+            roomType.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+            roomType.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
+            roomType.HasIndex(x => x.Code).IsUnique().HasDatabaseName("ux_room_types_code");
+            roomType.HasIndex(x => x.Name).IsUnique().HasDatabaseName("ux_room_types_name");
         });
 
         modelBuilder.Entity<RoomAmenity>(roomAmenity =>

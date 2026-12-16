@@ -22,8 +22,7 @@ public static class SlugHelper
         if (slug.Length > 200)
             slug = slug[..200].TrimEnd('-');
 
-        var suffix = Guid.NewGuid().ToString("n")[..6];
-        return $"{slug}-{suffix}";
+        return slug;
     }
 
     public static string RemoveVietnameseDiacritics(string text)

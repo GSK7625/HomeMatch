@@ -1,86 +1,109 @@
 import { LeasingContractStatus, LeasingDepositStatus } from "@/types";
 
+export type LeasingBadgeVariant =
+  | "success"
+  | "warning"
+  | "danger"
+  | "info"
+  | "neutral"
+  | "primary";
+
 export interface StatusMeta {
   label: string;
-  badgeClass: string;
   dotClass: string;
+  badgeVariant: LeasingBadgeVariant;
   step: number; // 0..4 for lifecycle stepper, -1 for aborted
 }
 
 export const CONTRACT_STATUS_META: Record<string, StatusMeta> = {
   DRAFT: {
     label: "Bản nháp",
-    badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
-    dotClass: "bg-slate-400",
+    dotClass: "bg-stone-500",
+    badgeVariant: "neutral",
     step: 0,
   },
   PENDING_SIGNATURE: {
     label: "Chờ ký OTP",
-    badgeClass: "bg-amber-50 text-amber-700 border-amber-200",
-    dotClass: "bg-amber-500",
+    dotClass: "bg-amber-600",
+    badgeVariant: "warning",
     step: 1,
   },
   SIGNED: {
     label: "Đã ký 2 bên",
-    badgeClass: "bg-indigo-50 text-indigo-700 border-indigo-200",
-    dotClass: "bg-indigo-500",
+    dotClass: "bg-primary-600",
+    badgeVariant: "primary",
     step: 2,
   },
   ACTIVE: {
     label: "Đang hiệu lực",
-    badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
-    dotClass: "bg-emerald-500",
+    dotClass: "bg-emerald-600",
+    badgeVariant: "success",
     step: 3,
   },
   EXPIRED_PENDING_HANDOVER: {
     label: "Hết hạn · Chờ bàn giao",
-    badgeClass: "bg-orange-50 text-orange-700 border-orange-200",
-    dotClass: "bg-orange-500",
+    dotClass: "bg-amber-600",
+    badgeVariant: "warning",
     step: 3,
   },
   HANDOVER_OVERDUE: {
     label: "Quá hạn bàn giao",
-    badgeClass: "bg-rose-50 text-rose-700 border-rose-200",
-    dotClass: "bg-rose-500",
+    dotClass: "bg-rose-600",
+    badgeVariant: "danger",
     step: 3,
   },
   TERMINATED: {
     label: "Chấm dứt · Chờ bàn giao",
-    badgeClass: "bg-rose-50 text-rose-700 border-rose-200",
-    dotClass: "bg-rose-500",
+    dotClass: "bg-rose-600",
+    badgeVariant: "danger",
     step: 3,
   },
   COMPLETED: {
     label: "Đã hoàn tất",
-    badgeClass: "bg-teal-50 text-teal-700 border-teal-200",
-    dotClass: "bg-teal-500",
+    dotClass: "bg-primary-600",
+    badgeVariant: "primary",
     step: 4,
   },
   REJECTED: {
     label: "Bị từ chối",
-    badgeClass: "bg-red-50 text-red-700 border-red-200",
-    dotClass: "bg-red-500",
+    dotClass: "bg-rose-600",
+    badgeVariant: "danger",
     step: -1,
   },
   SIGNATURE_EXPIRED: {
     label: "Quá hạn ký",
-    badgeClass: "bg-slate-100 text-slate-600 border-slate-200",
-    dotClass: "bg-slate-400",
+    dotClass: "bg-stone-500",
+    badgeVariant: "neutral",
     step: -1,
   },
   CANCELLED: {
     label: "Đã hủy",
-    badgeClass: "bg-slate-100 text-slate-500 border-slate-200",
-    dotClass: "bg-slate-400",
+    dotClass: "bg-stone-400",
+    badgeVariant: "neutral",
     step: -1,
   },
 };
 
-export const DEPOSIT_STATUS_META: Record<string, { label: string; className: string }> = {
-  PENDING: { label: "Chưa thu cọc", className: "bg-amber-50 text-amber-700 border-amber-200" },
-  PAID: { label: "Đã thu cọc", className: "bg-emerald-50 text-emerald-700 border-emerald-200" },
-  REFUNDED: { label: "Đã hoàn cọc", className: "bg-blue-50 text-blue-700 border-blue-200" },
-  FORFEITED: { label: "Đã khấu trừ hết", className: "bg-rose-50 text-rose-700 border-rose-200" },
+export const DEPOSIT_STATUS_META: Record<
+  string,
+  { label: string; badgeVariant: LeasingBadgeVariant }
+> = {
+  PENDING: {
+    label: "Chưa thu cọc",
+    badgeVariant: "warning",
+  },
+  PAID: {
+    label: "Đã thu cọc",
+    badgeVariant: "success",
+  },
+  REFUNDED: {
+    label: "Đã hoàn cọc",
+    badgeVariant: "info",
+  },
+  FORFEITED: {
+    label: "Đã khấu trừ hết",
+    badgeVariant: "danger",
+  },
 };
 
 export const STATUS_FILTER_TABS = [
@@ -101,8 +124,8 @@ export function getStatusMeta(status: LeasingContractStatus): StatusMeta {
   return (
     CONTRACT_STATUS_META[status] ?? {
       label: status,
-      badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
-      dotClass: "bg-slate-400",
+      dotClass: "bg-stone-500",
+      badgeVariant: "neutral",
       step: 0,
     }
   );
@@ -112,7 +135,7 @@ export function getDepositMeta(status: LeasingDepositStatus) {
   return (
     DEPOSIT_STATUS_META[status] ?? {
       label: status,
-      className: "bg-slate-100 text-slate-600 border-slate-200",
+      badgeVariant: "neutral" as LeasingBadgeVariant,
     }
   );
 }

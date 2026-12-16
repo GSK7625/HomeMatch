@@ -28,6 +28,14 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\HomeMatch.Shared\HomeMatch.Shared.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Identity\HomeMatch.Modules.Identity.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Properties\HomeMatch.Modules.Properties.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Listings\HomeMatch.Modules.Listings.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Viewings\HomeMatch.Modules.Viewings.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Messaging\HomeMatch.Modules.Messaging.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Leasing\HomeMatch.Modules.Leasing.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Billing\HomeMatch.Modules.Billing.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Notifications\HomeMatch.Modules.Notifications.csproj" />
     <ProjectReference Include="..\..\src\HomeMatch.Api\HomeMatch.Api.csproj" />
   </ItemGroup>
 

@@ -54,6 +54,9 @@ public sealed class ConfirmViewingAppointmentHandler
             return Result.Failure<ViewingAppointmentDto>(ViewingErrors.Forbidden);
         }
 
+        if (listing.DeletedAt.HasValue)
+            return Result.Failure<ViewingAppointmentDto>(ViewingErrors.ListingDeleted);
+
         if (appointment.Status != ViewingAppointmentStatus.Pending)
         {
             return Result.Failure<ViewingAppointmentDto>(
@@ -96,15 +99,18 @@ public sealed class ConfirmViewingAppointmentHandler
             }
         }
 
-        await _appointmentRepository.SaveChangesAsync(cancellationToken);
+        if (!await _appointmentRepository.TrySaveChangesAsync(appointment, ViewingAppointmentStatus.Pending, cancellationToken))
+            return Result.Failure<ViewingAppointmentDto>(ViewingErrors.AppointmentChanged);
 
         var tenant = await _userReader.GetUserByIdAsync(appointment.TenantId, cancellationToken);
         var landlord = await _userReader.GetUserByIdAsync(listing.LandlordId, cancellationToken);
 
+        var appointmentTimeVn = appointment.AppointmentTime.ToOffset(TimeSpan.FromHours(7));
+
         await _notificationPublisher.PublishAsync(
             userId: appointment.TenantId,
             title: "Lịch xem phòng đã được xác nhận",
-            content: $"Chủ nhà {landlord?.FullName ?? ""} đã xác nhận lịch xem phòng '{listing.Title}' vào lúc {appointment.AppointmentTime:dd/MM/yyyy HH:mm} UTC.",
+            content: $"Chủ nhà {landlord?.FullName ?? ""} đã xác nhận lịch xem phòng '{listing.Title}' vào lúc {appointmentTimeVn:dd/MM/yyyy HH:mm} (UTC+7).",
             type: "VIEWING_CONFIRMED",
             referenceType: "VIEWING_APPOINTMENT",
             referenceId: appointment.Id,

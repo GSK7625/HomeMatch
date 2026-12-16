@@ -1,7 +1,14 @@
+using HomeMatch.Modules.Listings.Application.Features.AdminDashboard;
+using HomeMatch.Modules.Listings.Application.Features.Comparisons.AddComparisonItem;
+using HomeMatch.Modules.Listings.Application.Features.Comparisons.ClearComparisons;
+using HomeMatch.Modules.Listings.Application.Features.Comparisons.GetMyComparisons;
+using HomeMatch.Modules.Listings.Application.Features.Comparisons.RemoveComparisonItem;
 using HomeMatch.Modules.Listings.Application.Features.ListingImages.AddListingImage;
+using HomeMatch.Modules.Listings.Application.Features.ListingImages.UploadListingImage;
 using HomeMatch.Modules.Listings.Application.Features.ListingImages.DeleteListingImage;
 using HomeMatch.Modules.Listings.Application.Features.ListingImages.UpdateListingImage;
 using HomeMatch.Modules.Listings.Application.Features.Listings.CreateListing;
+using HomeMatch.Modules.Listings.Application.Features.Listings.DeleteListing;
 using HomeMatch.Modules.Listings.Application.Features.Listings.CompareRooms;
 using HomeMatch.Modules.Listings.Application.Features.Listings.EstimateRoomPrice;
 using HomeMatch.Modules.Listings.Application.Features.Listings.GetMyListingById;
@@ -9,13 +16,17 @@ using HomeMatch.Modules.Listings.Application.Features.Listings.GetMyListings;
 using HomeMatch.Modules.Listings.Application.Features.Listings.GetPublicListingById;
 using HomeMatch.Modules.Listings.Application.Features.Listings.GetPublicListings;
 using HomeMatch.Modules.Listings.Application.Features.Listings.SearchListings;
+using HomeMatch.Modules.Listings.Application.Features.Listings.SearchMapPins;
 using HomeMatch.Modules.Listings.Application.Features.Listings.HideListing;
 using HomeMatch.Modules.Listings.Application.Features.Listings.SubmitListing;
+using HomeMatch.Modules.Listings.Application.Features.Moderation.AdminHideListing;
 using HomeMatch.Modules.Listings.Application.Features.Moderation.ApproveListing;
+using HomeMatch.Modules.Listings.Application.Features.Moderation.GetAdminListings;
 using HomeMatch.Modules.Listings.Application.Features.Moderation.RejectListing;
 using HomeMatch.Modules.Listings.Application.Features.Moderation.GetPendingListings;
 using HomeMatch.Modules.Listings.Application.Features.Moderation.GetReviewListing;
 using HomeMatch.Modules.Listings.Application.Features.Listings.UpdateListing;
+using HomeMatch.Modules.Listings.Application.Features.Reports;
 using HomeMatch.Modules.Listings.Application.Features.SavedListings.GetSavedListings;
 using HomeMatch.Modules.Listings.Application.Features.SavedListings.ToggleSaveListing;
 using HomeMatch.Modules.Listings.Application.Interfaces;
@@ -23,7 +34,6 @@ using HomeMatch.Modules.Listings.Infrastructure.Persistence;
 using HomeMatch.Modules.Listings.Infrastructure.Persistence.Repositories;
 using HomeMatch.Modules.Listings.Infrastructure.Services;
 using HomeMatch.Modules.Listings.Infrastructure.BackgroundServices;
-using HomeMatch.Modules.Listings.Infrastructure.Services;
 using HomeMatch.Modules.Listings.Presentation.Endpoints;
 using HomeMatch.Shared.Contracts;
 using HomeMatch.Shared.Contracts.Listings;
@@ -53,15 +63,24 @@ public static class ListingsModuleExtensions
             }
         });
 
+        services.AddScoped<DeleteListingHandler>();
+        services.AddScoped<IListingDeletionWriter, ListingDeletionWriter>();
         services.AddScoped<IListingRepository, ListingRepository>();
+        services.AddScoped<IViolationReportRepository, ViolationReportRepository>();
         services.AddHostedService<ListingExpirationService>();
         services.AddScoped<IListingImageRepository, ListingImageRepository>();
+        services.Configure<ListingR2Settings>(configuration.GetSection("R2"));
+        services.AddSingleton<IListingImageStorage, R2ImageStorage>();
+        services.AddSingleton<IListingImageProcessor, ImageSharpWebpProcessor>();
+        services.AddScoped<UploadListingImageHandler>();
         services.AddScoped<ISavedListingRepository, SavedListingRepository>();
+        services.AddScoped<IComparisonRepository, ComparisonRepository>();
 
         // Cross-module writers & readers
         services.AddScoped<IListingVisibilityWriter, ListingVisibilityWriter>();
         services.AddScoped<IRoomListingEditReader, ListingContractReader>();
         services.AddScoped<IListingContractReader, ListingContractReader>();
+        services.AddScoped<IListingDashboardReader, ListingDashboardReader>();
         services.AddScoped<ITenantListingActivityReader, TenantListingActivityReader>();
 
         // Listings Handlers
@@ -71,10 +90,17 @@ public static class ListingsModuleExtensions
         services.AddScoped<ApproveListingHandler>();
         services.AddScoped<RejectListingHandler>();
         services.AddScoped<GetPendingListingsHandler>();
+        services.AddScoped<GetAdminListingsHandler>();
         services.AddScoped<GetReviewListingHandler>();
+        services.AddScoped<AdminHideListingHandler>();
+        services.AddScoped<GetAdminDashboardHandler>();
+        services.AddScoped<CreateViolationReportHandler>();
+        services.AddScoped<GetViolationReportsHandler>();
+        services.AddScoped<ResolveViolationReportHandler>();
         services.AddScoped<HideListingHandler>();
         services.AddScoped<GetPublicListingsHandler>();
         services.AddScoped<SearchListingsHandler>();
+        services.AddScoped<SearchMapPinsHandler>();
         services.AddScoped<GetPublicListingByIdHandler>();
         services.AddScoped<CompareRoomsHandler>();
         services.AddScoped<GetMyListingsHandler>();
@@ -101,6 +127,12 @@ public static class ListingsModuleExtensions
         services.AddScoped<ToggleSaveListingHandler>();
         services.AddScoped<GetSavedListingsHandler>();
 
+        // Comparisons Handlers
+        services.AddScoped<GetMyComparisonsHandler>();
+        services.AddScoped<AddComparisonItemHandler>();
+        services.AddScoped<RemoveComparisonItemHandler>();
+        services.AddScoped<ClearComparisonsHandler>();
+
         return services;
     }
 
@@ -113,6 +145,7 @@ public static class ListingsModuleExtensions
         group.MapListingEndpoints();
         group.MapListingImageEndpoints();
         endpoints.MapAdminListingEndpoints();
+        endpoints.MapViolationReportEndpoints();
 
         return endpoints;
     }

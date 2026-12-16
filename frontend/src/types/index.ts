@@ -1,6 +1,7 @@
 // Common API response matching ASP.NET Core ApiResponse<T>
 export interface ApiResponse<T> {
   isSuccess: boolean;
+  status?: number;
   data?: T;
   error?: {
     code: string;
@@ -8,20 +9,6 @@ export interface ApiResponse<T> {
     details?: Array<{ field: string; message: string }>;
   };
   timestamp: string;
-}
-
-export interface SystemStatus {
-  application: string;
-  version: string;
-  modules: string[];
-  status: string;
-  serverTime: string;
-}
-
-export interface HealthCheck {
-  status: string;
-  timestamp: string;
-  environment: string;
 }
 
 // User & Auth types
@@ -38,20 +25,13 @@ export interface CurrentUserProfile {
   role: UserRole;
   phoneNumber?: string | null;
   avatarUrl?: string;
+  dateOfBirth?: string | null;
+  gender?: "MALE" | "FEMALE" | "OTHER" | string | null;
+  notifyPush?: boolean;
   emailConfirmed?: boolean;
   emailVerified?: boolean;
   createdAt: string;
   updatedAt?: string;
-}
-
-export interface AuthTokens {
-  accessToken: string;
-  expiresInSeconds?: number;
-}
-
-export interface LoginResponse {
-  token: string;
-  user?: CurrentUserProfile;
 }
 
 // Listing / Property types
@@ -74,7 +54,11 @@ export interface TenantReview {
 }
 
 export interface PropertyListing {
+  distanceMeters?: number | null;
+  propertyType?: string | null;
   id: string;
+  slug?: string | null;
+  roomId?: number;
   title: string;
   description: string;
   address: string;
@@ -83,14 +67,14 @@ export interface PropertyListing {
   city: string;
   price: number; // VND/month
   deposit: number; // VND
-  area: number; // m2
-  roomType: "Phòng trọ" | "Chung cư mini" | "Căn hộ dịch vụ" | "Nhà nguyên căn" | "Ở ghép" | "Studio";
+  area: number | null; // m2
+  roomType: string;
   status: RoomStatus;
   images: string[];
   amenities: string[];
   landlordId: string;
-  landlordName: string;
-  landlordPhone: string;
+  landlordName?: string | null;
+  landlordPhone?: string | null;
   landlordAvatar?: string;
   isVerifiedLandlord?: boolean;
   rating?: number;
@@ -99,130 +83,14 @@ export interface PropertyListing {
   tags?: string[];
   nearbyPOIs?: NearbyPOI[];
   reviews?: TenantReview[];
-  electricityPrice: number; // VND/kWh
-  waterPrice: number; // VND/m3
-  serviceFee: number; // VND/month
-  latitude: number;
-  longitude: number;
+  electricityPrice?: number | null; // VND/kWh
+  waterPrice?: number | null; // VND/m3
+  serviceFee?: number | null; // VND/month
+  latitude?: number | null;
+  longitude?: number | null;
   createdAt: string;
   viewCount: number;
   isFeatured?: boolean;
-}
-
-// Viewing Appointment types
-export type ViewingStatus = "Chờ xác nhận" | "Đã xác nhận" | "Đã hủy" | "Đã hoàn thành";
-
-export interface ViewingAppointment {
-  id: string;
-  listingId: string;
-  listingTitle: string;
-  listingAddress: string;
-  listingImage: string;
-  tenantId: string;
-  tenantName: string;
-  tenantPhone: string;
-  landlordId: string;
-  scheduledTime: string; // ISO date string
-  note?: string;
-  status: ViewingStatus;
-  createdAt: string;
-}
-
-// Contract & Leasing types
-export type ContractStatus = "Còn hiệu lực" | "Sắp hết hạn" | "Đã kết thúc" | "Đã hủy";
-
-export interface LeaseContract {
-  id: string;
-  contractNumber: string;
-  listingId: string;
-  roomName: string;
-  tenantId: string;
-  tenantName: string;
-  tenantPhone: string;
-  tenantCccd?: string;
-  landlordId: string;
-  startDate: string;
-  endDate: string;
-  monthlyRent: number;
-  depositAmount: number;
-  paymentCycle: number; // Số tháng thanh toán 1 lần (1, 3, 6)
-  status: ContractStatus;
-  terms?: string;
-  daysRemaining?: number;
-}
-
-// Billing & Utilities types
-export type BillStatus = "Chưa thanh toán" | "Thanh toán một phần" | "Đã thanh toán" | "Quá hạn";
-
-export interface UtilityReading {
-  id: string;
-  roomId: string;
-  roomName: string;
-  period: string; // MM/YYYY
-  electricityStart: number;
-  electricityEnd: number;
-  electricityUsed: number;
-  waterStart: number;
-  waterEnd: number;
-  waterUsed: number;
-  recordedAt: string;
-}
-
-export interface MonthlyBill {
-  id: string;
-  contractId: string;
-  roomName: string;
-  tenantName: string;
-  period: string; // MM/YYYY
-  rentAmount: number;
-  electricityUsage: number;
-  electricityCost: number;
-  waterUsage: number;
-  waterCost: number;
-  serviceCost: number;
-  totalDue: number;
-  paidAmount: number;
-  remainingDebt: number; // Conno = Tongphaithu - Tongdathanhtoan
-  dueDate: string;
-  status: BillStatus;
-}
-
-// Messaging types
-export interface ChatMessage {
-  id: string;
-  senderId: string;
-  senderName: string;
-  receiverId: string;
-  content: string;
-  timestamp: string;
-  isRead: boolean;
-  listingId?: string;
-}
-
-export interface ChatConversation {
-  id: string;
-  partnerId: string;
-  partnerName: string;
-  partnerRole: UserRole;
-  partnerAvatar?: string;
-  lastMessage: string;
-  lastMessageTime: string;
-  unreadCount: number;
-  listingTitle?: string;
-}
-
-// Admin types
-export interface SystemReport {
-  id: string;
-  targetId: string;
-  targetType: "Tin đăng" | "Chủ nhà" | "Người dùng";
-  targetTitle: string;
-  reporterName: string;
-  reporterEmail: string;
-  reason: string;
-  evidence?: string;
-  status: "Chờ xử lý" | "Đã xử lý" | "Đã bác bỏ";
-  createdAt: string;
 }
 
 // ============================================================================
@@ -451,6 +319,14 @@ export interface AmenityDto {
   id: number;
   code: string;
   name: string;
+  isActive?: boolean;
+}
+
+export interface RoomTypeDto {
+  id: number;
+  code: string;
+  name: string;
+  isActive: boolean;
 }
 
 export interface ProvinceDto {
@@ -464,6 +340,19 @@ export interface WardDto {
   name: string;
   fullName: string;
   provinceCode: string;
+}
+
+export interface GeocodingResult {
+  latitude: number;
+  longitude: number;
+  formattedAddress: string;
+  addressDetail: string;
+  provinceCode: string | null;
+  provinceName: string | null;
+  wardCode: string | null;
+  wardName: string | null;
+  matchStatus: "MATCHED" | "PARTIAL" | "NEEDS_CONFIRMATION";
+  precision: "BUILDING" | "STREET" | "AREA";
 }
 
 export interface CreatePropertyBody {
@@ -515,6 +404,7 @@ export interface TariffItemBody {
 }
 
 export interface SetPropertyTariffsBody {
+  roomId?: number | null;
   tariffs: TariffItemBody[];
 }
 
@@ -522,6 +412,10 @@ export interface SetPropertyTariffsBody {
 // Listings Module DTOs (/api/v1/listings)
 // ============================================================================
 export interface ListingSummaryDto {
+  distanceMeters?: number | null;
+  roomTypeName?: string | null;
+  wardName?: string | null;
+  propertyType?: string | null;
   id: number;
   roomId: number;
   title: string;
@@ -544,6 +438,10 @@ export interface ListingSummaryDto {
 }
 
 export interface SearchListingsParams {
+  propertyType?: string;
+  latitude?: number;
+  longitude?: number;
+  radiusMeters?: number;
   minPrice?: number;
   maxPrice?: number;
   provinceCode?: string;
@@ -563,6 +461,47 @@ export interface SearchListingsDto {
   page: number;
   pageSize: number;
   totalCount: number;
+}
+
+export interface ListingMapPinDto {
+  id: number;
+  roomId: number;
+  title: string;
+  slug?: string | null;
+  price: number;
+  coverImageUrl?: string | null;
+  areaSqm?: number | null;
+  roomType?: string | null;
+  roomTypeName?: string | null;
+  addressDetail?: string | null;
+  wardName?: string | null;
+  districtName?: string | null;
+  provinceName?: string | null;
+  latitude: number;
+  longitude: number;
+  distanceMeters?: number | null;
+}
+
+export interface MapViewportBounds {
+  minLat: number;
+  maxLat: number;
+  minLng: number;
+  maxLng: number;
+}
+
+export interface SearchMapPinsParams extends Omit<SearchListingsParams, "page" | "pageSize"> {
+  minLat?: number;
+  maxLat?: number;
+  minLng?: number;
+  maxLng?: number;
+  limit?: number;
+}
+
+export interface SearchMapPinsDto {
+  items: ListingMapPinDto[];
+  totalCount: number | null;
+  limit: number;
+  truncated: boolean;
 }
 
 export interface ListingImageDto {
@@ -614,6 +553,7 @@ export interface PublicListingDetailDto extends ListingDetailDto {
     floor: number;
     areaSqm: number;
     roomType: string;
+    roomTypeName?: string | null;
     maxOccupants: number;
     status: string;
     availableFrom: string;
@@ -779,6 +719,147 @@ export interface LandlordDashboardData {
   viewingsToday: LandlordViewingItem[];
 }
 
+// ============================================================================
+// Admin Management DTOs (/api/v1/admin/* & /api/v1/reports)
+// ============================================================================
+export interface AdminDashboardSummaryDto {
+  period: string;
+  fromUtc?: string | null;
+  users: {
+    totalUsers: number;
+    totalTenants: number;
+    totalLandlords: number;
+    suspendedUsers: number;
+    newUsersInPeriod: number;
+  };
+  properties: {
+    totalProperties: number;
+    totalRooms: number;
+    availableRooms: number;
+    rentedRooms: number;
+    suspendedRooms: number;
+    newRoomsInPeriod: number;
+  };
+  listings: {
+    totalListings: number;
+    publishedListings: number;
+    pendingApprovalListings: number;
+    hiddenListings: number;
+    rejectedListings: number;
+    draftListings: number;
+    expiredListings: number;
+    totalViews: number;
+    newListingsInPeriod: number;
+  };
+  reports: {
+    totalReports: number;
+    pendingReports: number;
+    resolvedReports: number;
+    dismissedReports: number;
+    newReportsInPeriod: number;
+  };
+}
+
+export interface AdminUserItemDto {
+  id: number;
+  fullName: string;
+  email: string;
+  phoneNumber?: string | null;
+  role: string;
+  status: string;
+  emailConfirmed: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PagedAdminUsersDto {
+  items: AdminUserItemDto[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+}
+
+export interface AdminListingItemDto {
+  id: number;
+  roomId: number;
+  landlordId: number;
+  landlordName: string;
+  title: string;
+  slug: string;
+  price: number;
+  depositAmount: number;
+  status: string;
+  coverImageUrl?: string | null;
+  areaSqm?: number | null;
+  roomType?: string | null;
+  addressDetail?: string | null;
+  viewCount: number;
+  rejectionReason?: string | null;
+  publishedAt?: string | null;
+  expiresAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PagedAdminListingsDto {
+  items: AdminListingItemDto[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+}
+
+export interface ViolationReportDto {
+  id: number;
+  targetType: "LISTING" | "LANDLORD" | string;
+  targetId: number;
+  listingId?: number | null;
+  targetTitle: string;
+  reporterUserId: number;
+  reporterName: string;
+  reporterEmail: string;
+  reason: string;
+  description?: string | null;
+  evidenceUrl?: string | null;
+  status: "PENDING" | "RESOLVED" | "DISMISSED" | string;
+  adminNote?: string | null;
+  resolvedBy?: number | null;
+  resolvedAt?: string | null;
+  createdAt: string;
+}
+
+export interface PagedViolationReportsDto {
+  items: ViolationReportDto[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+}
+
+export interface CreateViolationReportBody {
+  targetType: "LISTING" | "LANDLORD";
+  targetId: number;
+  listingId?: number | null;
+  reason: string;
+  description?: string;
+  evidenceUrl?: string;
+}
+
+export interface ResolveViolationReportBody {
+  resolution: "RESOLVED" | "DISMISSED";
+  adminNote?: string;
+  hideListing?: boolean;
+}
+
+export interface CreateCatalogItemBody {
+  code: string;
+  name: string;
+  isActive?: boolean;
+}
+
+export interface UpdateCatalogItemBody {
+  code?: string;
+  name?: string;
+  isActive?: boolean;
+}
 
 // ============================================================================
 // Leasing Module DTOs (/api/v1/leasing/contracts)
@@ -895,4 +976,207 @@ export interface CreateLeasingContractPayload {
   documentSnapshot?: string;
   signatureExpiresAt?: string;
   handoverDueAt?: string;
+}
+
+// ============================================================================
+// Billing Module DTOs (/api/v1/billing)
+// ============================================================================
+export type BillingInvoiceStatus = "UNPAID" | "OVERDUE" | "PAID" | "CANCELLED" | string;
+export type BillingPaymentStatus = "PENDING" | "SUCCESS" | "FAILED" | "EXPIRED" | string;
+export type BillingPaymentMethod = "VNPAY" | "BANK_TRANSFER" | "CASH" | "MOMO" | string;
+
+export interface BillingInvoiceDto {
+  id: number;
+  invoiceCode: string;
+  contractId: number;
+  landlordId: number;
+  tenantId: number;
+  roomId: number;
+  propertyId: number;
+  billingMonth: number;
+  billingYear: number;
+  rentAmount: number;
+  electricityAmount: number;
+  waterAmount: number;
+  serviceAmount: number;
+  discountAmount: number;
+  totalAmount: number;
+  paidAmount: number;
+  dueDate: string;
+  paidAt?: string | null;
+  status: BillingInvoiceStatus;
+  cancelReason?: string | null;
+  cancelledAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BillingPaymentDto {
+  id: number;
+  paymentCode: string;
+  invoiceId: number;
+  amount: number;
+  paymentMethod: BillingPaymentMethod;
+  gatewayTransactionNo?: string | null;
+  bankCode?: string | null;
+  cardType?: string | null;
+  gatewayResponseCode?: string | null;
+  paymentUrl?: string | null;
+  status: BillingPaymentStatus;
+  expiredAt: string;
+  completedAt?: string | null;
+  createdAt: string;
+}
+
+export interface BillingUtilityReadingDto {
+  id: number;
+  propertyId: number;
+  roomId: number;
+  contractId: number;
+  landlordId: number;
+  tenantId: number;
+  recordedBy: number;
+  billingMonth: number;
+  billingYear: number;
+  electricityOld: number;
+  electricityNew: number;
+  electricityUsage: number;
+  electricityUnitPrice: number;
+  electricityCost: number;
+  waterOld: number;
+  waterNew: number;
+  waterUsage: number;
+  waterUnitPrice: number;
+  waterCost: number;
+  serviceCost: number;
+  readingDate: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RecordUtilityReadingPayload {
+  contractId: number;
+  billingMonth: number;
+  billingYear: number;
+  electricityOld: number;
+  electricityNew: number;
+  waterOld: number;
+  waterNew: number;
+  electricityUnitPriceOverride?: number | null;
+  waterUnitPriceOverride?: number | null;
+  serviceCostOverride?: number | null;
+  readingDate?: string | null;
+}
+
+export interface BillingInvoiceDetailDto extends BillingInvoiceDto {
+  contractCode?: string | null;
+  payments: BillingPaymentDto[];
+  utilityReading?: BillingUtilityReadingDto | null;
+}
+
+export interface BillingPagedInvoicesDto {
+  items: BillingInvoiceDto[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+}
+
+export interface BillingDebtAgingGroupDto {
+  groupCode: string;
+  groupName: string;
+  invoiceCount: number;
+  totalAmount: number;
+}
+
+export interface BillingDebtSummaryDto {
+  totalUnpaidDebt: number;
+  totalOverdueDebt: number;
+  totalUnpaidInvoices: number;
+  totalOverdueInvoices: number;
+  agingGroups: BillingDebtAgingGroupDto[];
+}
+
+export interface BillingDebtInvoiceDto {
+  id: number;
+  invoiceCode: string;
+  contractId: number;
+  landlordId: number;
+  tenantId: number;
+  roomId: number;
+  propertyId: number;
+  billingMonth: number;
+  billingYear: number;
+  totalAmount: number;
+  dueDate: string;
+  daysOverdue: number;
+  agingGroup: string;
+  status: BillingInvoiceStatus;
+  createdAt: string;
+}
+
+export interface BillingPagedDebtInvoicesDto {
+  items: BillingDebtInvoiceDto[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+}
+
+export interface VNPayIpnResult {
+  rspCode: string;
+  message: string;
+}
+
+// ============================================================================
+// Messaging Leads DTOs (/api/v1/messaging/leads)
+// ============================================================================
+export type LeadStatus =
+  | "NEW"
+  | "CONTACTED"
+  | "VIEWING_SCHEDULED"
+  | "CONTRACT_SIGNED"
+  | "LOST";
+
+export interface LandlordLeadDto {
+  id: number;
+  tenantId: number;
+  tenantName: string;
+  tenantPhone?: string | null;
+  tenantEmail?: string | null;
+  listingId: number;
+  listingTitle: string;
+  roomId?: number | null;
+  roomNumber?: string | null;
+  propertyId?: number | null;
+  propertyName?: string | null;
+  status: LeadStatus;
+  source: string;
+  notes?: string | null;
+  conversationId?: number | null;
+  createdAt: string;
+}
+
+export interface LandlordLeadFilterOptionDto {
+  listingId: number;
+  listingTitle: string;
+  roomId?: number | null;
+  roomNumber?: string | null;
+  propertyName?: string | null;
+}
+
+export interface LandlordLeadStatusSummaryDto {
+  total: number;
+  newCount: number;
+  contactedCount: number;
+  viewingScheduledCount: number;
+  contractSignedCount: number;
+  lostCount: number;
+}
+
+export interface LandlordLeadsResponseDto {
+  items: LandlordLeadDto[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  summary: LandlordLeadStatusSummaryDto;
+  listingOptions: LandlordLeadFilterOptionDto[];
 }

@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
+import { RoleGuard } from "@/features/auth/RoleGuard";
 import { useAuth } from "@/features/auth/AuthContext";
-import { listingService } from "@/lib/services";
 import { propertiesApi, catalogsApi, getStoredToken } from "@/lib/api-client";
 import {
   PropertyDto,
@@ -11,37 +12,50 @@ import {
   ProvinceDto,
   WardDto,
   AmenityDto,
-  PropertyListing,
-  RoomStatus,
 } from "@/types";
 import { useToast } from "@/components/Toast";
 import { Modal } from "@/components/Modal";
-import { MapLocationPickerModal } from "@/components/MapLocationPickerModal";
-import { MapLocationViewer } from "@/components/MapLocationViewer";
+import { Badge } from "@/components/Badge";
+import { Button } from "@/components/Button";
+import { Input } from "@/components/Input";
+import { Select } from "@/components/Select";
+import { EmptyState, Skeleton } from "@/components/FeedbackStates";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/Table";
 import { SearchableSelect } from "@/components/SearchableSelect";
 import { AddressAutocompleteInput } from "@/components/AddressAutocompleteInput";
+
+const MapLocationPickerModal = dynamic(
+  () => import("@/components/MapLocationPickerModal").then((mod) => mod.MapLocationPickerModal),
+  { ssr: false }
+);
+
+const MapLocationViewer = dynamic(
+  () => import("@/components/MapLocationViewer").then((mod) => mod.MapLocationViewer),
+  {
+    ssr: false,
+    loading: () => <Skeleton className="h-[260px] w-full rounded-2xl" />,
+  }
+);
 import {
   Home,
   Plus,
   Edit2,
   Trash2,
   MapPin,
-  Maximize2,
-  Zap,
-  Droplet,
-  Eye,
-  ArrowRight,
   Building2,
   Layers,
   Sparkles,
   RefreshCw,
   SlidersHorizontal,
-  DollarSign,
-  AlertCircle,
   Check,
-  Search,
   Compass,
-  ChevronDown,
 } from "lucide-react";
 import { cn, formatAmenityName } from "@/lib/utils";
 
@@ -60,93 +74,7 @@ const ROOM_TYPES = [
   { value: "DORMITORY", label: "Ký túc xá / Ở ghép" },
 ];
 
-const FALLBACK_PROVINCES: ProvinceDto[] = [
-  { code: "01", name: "Hà Nội", fullName: "Thành phố Hà Nội" },
-  { code: "79", name: "Hồ Chí Minh", fullName: "Thành phố Hồ Chí Minh" },
-  { code: "48", name: "Đà Nẵng", fullName: "Thành phố Đà Nẵng" },
-  { code: "31", name: "Hải Phòng", fullName: "Thành phố Hải Phòng" },
-  { code: "92", name: "Cần Thơ", fullName: "Thành phố Cần Thơ" },
-  { code: "74", name: "Bình Dương", fullName: "Tỉnh Bình Dương" },
-  { code: "75", name: "Đồng Nai", fullName: "Tỉnh Đồng Nai" },
-  { code: "77", name: "Bà Rịa - Vũng Tàu", fullName: "Tỉnh Bà Rịa - Vũng Tàu" },
-  { code: "56", name: "Khánh Hòa", fullName: "Tỉnh Khánh Hòa" },
-  { code: "49", name: "Quảng Nam", fullName: "Tỉnh Quảng Nam" },
-  { code: "46", name: "Thừa Thiên Huế", fullName: "Tỉnh Thừa Thiên Huế" },
-  { code: "30", name: "Hải Dương", fullName: "Tỉnh Hải Dương" },
-  { code: "27", name: "Bắc Ninh", fullName: "Tỉnh Bắc Ninh" },
-];
-
-const FALLBACK_WARDS_HN: WardDto[] = [
-  // Các phường mới sáp nhập theo Nghị quyết của Quốc hội
-  { code: "00181", name: "Văn Miếu - Quốc Tử Giám", fullName: "Phường Văn Miếu - Quốc Tử Giám (Đống Đa)", provinceCode: "01" },
-  { code: "00226", name: "Phương Liên - Trung Tự", fullName: "Phường Phương Liên - Trung Tự (Đống Đa)", provinceCode: "01" },
-  { code: "00202", name: "Khâm Thiên", fullName: "Phường Khâm Thiên (Đống Đa)", provinceCode: "01" },
-  { code: "00187", name: "Láng Thượng", fullName: "Phường Láng Thượng (Đống Đa)", provinceCode: "01" },
-  { code: "00199", name: "Láng Hạ", fullName: "Phường Láng Hạ (Đống Đa)", provinceCode: "01" },
-  { code: "00190", name: "Ô Chợ Dừa", fullName: "Phường Ô Chợ Dừa (Đống Đa)", provinceCode: "01" },
-  // Cầu Giấy
-  { code: "00167", name: "Dịch Vọng Hậu", fullName: "Phường Dịch Vọng Hậu (Cầu Giấy)", provinceCode: "01" },
-  { code: "00169", name: "Quan Hoa", fullName: "Phường Quan Hoa (Cầu Giấy)", provinceCode: "01" },
-  { code: "00166", name: "Dịch Vọng", fullName: "Phường Dịch Vọng (Cầu Giấy)", provinceCode: "01" },
-  { code: "00172", name: "Yên Hoà", fullName: "Phường Yên Hoà (Cầu Giấy)", provinceCode: "01" },
-  { code: "00175", name: "Trung Hoà", fullName: "Phường Trung Hoà (Cầu Giấy)", provinceCode: "01" },
-  { code: "00163", name: "Mai Dịch", fullName: "Phường Mai Dịch (Cầu Giấy)", provinceCode: "01" },
-  { code: "00157", name: "Nghĩa Đô", fullName: "Phường Nghĩa Đô (Cầu Giấy)", provinceCode: "01" },
-  { code: "00160", name: "Nghĩa Tân", fullName: "Phường Nghĩa Tân (Cầu Giấy)", provinceCode: "01" },
-  // Nam Từ Liêm & Bắc Từ Liêm
-  { code: "00625", name: "Mỹ Đình 1", fullName: "Phường Mỹ Đình 1 (Nam Từ Liêm)", provinceCode: "01" },
-  { code: "00626", name: "Mỹ Đình 2", fullName: "Phường Mỹ Đình 2 (Nam Từ Liêm)", provinceCode: "01" },
-  { code: "00631", name: "Mễ Trì", fullName: "Phường Mễ Trì (Nam Từ Liêm)", provinceCode: "01" },
-  { code: "00632", name: "Phú Đô", fullName: "Phường Phú Đô (Nam Từ Liêm)", provinceCode: "01" },
-  { code: "00637", name: "Trung Văn", fullName: "Phường Trung Văn (Nam Từ Liêm)", provinceCode: "01" },
-  { code: "00616", name: "Cổ Nhuế 1", fullName: "Phường Cổ Nhuế 1 (Bắc Từ Liêm)", provinceCode: "01" },
-  { code: "00617", name: "Cổ Nhuế 2", fullName: "Phường Cổ Nhuế 2 (Bắc Từ Liêm)", provinceCode: "01" },
-  { code: "00619", name: "Phú Diễn", fullName: "Phường Phú Diễn (Bắc Từ Liêm)", provinceCode: "01" },
-  { code: "00610", name: "Xuân Đỉnh", fullName: "Phường Xuân Đỉnh (Bắc Từ Liêm)", provinceCode: "01" },
-  // Thanh Xuân & Hai Bà Trưng
-  { code: "00343", name: "Nhân Chính", fullName: "Phường Nhân Chính (Thanh Xuân)", provinceCode: "01" },
-  { code: "00355", name: "Thanh Xuân Trung", fullName: "Phường Thanh Xuân Trung (Thanh Xuân)", provinceCode: "01" },
-  { code: "00346", name: "Thượng Đình", fullName: "Phường Thượng Đình (Thanh Xuân)", provinceCode: "01" },
-  { code: "00277", name: "Bách Khoa", fullName: "Phường Bách Khoa (Hai Bà Trưng)", provinceCode: "01" },
-  { code: "00280", name: "Đồng Tâm", fullName: "Phường Đồng Tâm (Hai Bà Trưng)", provinceCode: "01" },
-  { code: "00244", name: "Bạch Đằng", fullName: "Phường Bạch Đằng (Hai Bà Trưng)", provinceCode: "01" },
-  { code: "00271", name: "Thanh Nhàn", fullName: "Phường Thanh Nhàn (Hai Bà Trưng)", provinceCode: "01" },
-  { code: "00283", name: "Vĩnh Tuy", fullName: "Phường Vĩnh Tuy (Hai Bà Trưng)", provinceCode: "01" },
-  // Ba Đình, Hoàn Kiếm, Tây Hồ
-  { code: "00004", name: "Trúc Bạch", fullName: "Phường Trúc Bạch (Ba Đình)", provinceCode: "01" },
-  { code: "00007", name: "Cống Vị", fullName: "Phường Cống Vị (Ba Đình)", provinceCode: "01" },
-  { code: "00028", name: "Kim Mã", fullName: "Phường Kim Mã (Ba Đình)", provinceCode: "01" },
-  { code: "00031", name: "Giảng Võ", fullName: "Phường Giảng Võ (Ba Đình)", provinceCode: "01" },
-  { code: "00073", name: "Cửa Nam", fullName: "Phường Cửa Nam (Hoàn Kiếm)", provinceCode: "01" },
-  { code: "00079", name: "Tràng Tiền", fullName: "Phường Tràng Tiền (Hoàn Kiếm)", provinceCode: "01" },
-  { code: "00100", name: "Quảng An", fullName: "Phường Quảng An (Tây Hồ)", provinceCode: "01" },
-  // Hà Đông & Hoàng Mai
-  { code: "09541", name: "Mộ Lao", fullName: "Phường Mộ Lao (Hà Đông)", provinceCode: "01" },
-  { code: "09544", name: "Vạn Phúc", fullName: "Phường Vạn Phúc (Hà Đông)", provinceCode: "01" },
-  { code: "09542", name: "Văn Quán", fullName: "Phường Văn Quán (Hà Đông)", provinceCode: "01" },
-  { code: "00337", name: "Hoàng Liệt", fullName: "Phường Hoàng Liệt (Hoàng Mai)", provinceCode: "01" },
-  { code: "00307", name: "Định Công", fullName: "Phường Định Công (Hoàng Mai)", provinceCode: "01" },
-];
-
-const FALLBACK_WARDS_HCM: WardDto[] = [
-  // Quận 1, 3 & TP. Thủ Đức mới
-  { code: "26734", name: "Bến Nghé", fullName: "Phường Bến Nghé (Quận 1)", provinceCode: "79" },
-  { code: "26737", name: "Bến Thành", fullName: "Phường Bến Thành (Quận 1)", provinceCode: "79" },
-  { code: "26740", name: "Nguyễn Thái Bình", fullName: "Phường Nguyễn Thái Bình (Quận 1)", provinceCode: "79" },
-  { code: "26830", name: "Thảo Điền", fullName: "Phường Thảo Điền (TP. Thủ Đức)", provinceCode: "79" },
-  { code: "26833", name: "An Phú", fullName: "Phường An Phú (TP. Thủ Đức)", provinceCode: "79" },
-  { code: "26836", name: "Hiệp Phú", fullName: "Phường Hiệp Phú (TP. Thủ Đức)", provinceCode: "79" },
-  { code: "26839", name: "Tăng Nhơn Phú A", fullName: "Phường Tăng Nhơn Phú A (TP. Thủ Đức)", provinceCode: "79" },
-  // Bình Thạnh, Gò Vấp, Tân Bình
-  { code: "27145", name: "Phường 25", fullName: "Phường 25 (Bình Thạnh)", provinceCode: "79" },
-  { code: "27148", name: "Phường 26", fullName: "Phường 26 (Bình Thạnh)", provinceCode: "79" },
-  { code: "27139", name: "Phường 19", fullName: "Phường 19 (Bình Thạnh)", provinceCode: "79" },
-  { code: "27202", name: "Phường 01", fullName: "Phường 01 (Gò Vấp)", provinceCode: "79" },
-  { code: "27205", name: "Phường 03", fullName: "Phường 03 (Gò Vấp)", provinceCode: "79" },
-  { code: "27118", name: "Phường 02", fullName: "Phường 02 (Tân Bình)", provinceCode: "79" },
-];
-
-export default function LandlordPropertiesPage() {
+function LandlordPropertiesPageContent() {
   const { user, role } = useAuth();
   const { showToast } = useToast();
 
@@ -155,6 +83,7 @@ export default function LandlordPropertiesPage() {
   const [selectedPropertyId, setSelectedPropertyId] = useState<number | null>(null);
   const [rooms, setRooms] = useState<RoomDto[]>([]);
   const [amenities, setAmenities] = useState<AmenityDto[]>([]);
+  const [roomTypes, setRoomTypes] = useState<{ value: string; label: string }[]>(ROOM_TYPES);
   const [provinces, setProvinces] = useState<ProvinceDto[]>([]);
   const [wards, setWards] = useState<WardDto[]>([]);
   const [loading, setLoading] = useState(false);
@@ -170,6 +99,13 @@ export default function LandlordPropertiesPage() {
   const [isPickerOpenForCreate, setIsPickerOpenForCreate] = useState(false);
   const [isPickerOpenForEdit, setIsPickerOpenForEdit] = useState(false);
   const [isShowPropertyMap, setIsShowPropertyMap] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    kind: "property" | "room";
+    id: number;
+    propertyId: number;
+    name: string;
+  } | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Form: Create Property
   const [newPropName, setNewPropName] = useState("");
@@ -180,6 +116,9 @@ export default function LandlordPropertiesPage() {
   const [newPropLat, setNewPropLat] = useState<number | null>(null);
   const [newPropLng, setNewPropLng] = useState<number | null>(null);
   const [savingProp, setSavingProp] = useState(false);
+  const [newLocationConfirmed, setNewLocationConfirmed] = useState(false);
+  const newWardRequest = useRef(0);
+  const pendingNewWard = useRef<string | null>(null);
 
   // Form: Edit Property
   const [editPropName, setEditPropName] = useState("");
@@ -191,6 +130,9 @@ export default function LandlordPropertiesPage() {
   const [editPropLat, setEditPropLat] = useState<number | null>(null);
   const [editPropLng, setEditPropLng] = useState<number | null>(null);
   const [updatingProp, setUpdatingProp] = useState(false);
+  const [editLocationConfirmed, setEditLocationConfirmed] = useState(false);
+  const editWardRequest = useRef(0);
+  const pendingEditWard = useRef<string | null>(null);
 
   // Form: Create Room
   const [newRoomNumber, setNewRoomNumber] = useState("");
@@ -223,15 +165,19 @@ export default function LandlordPropertiesPage() {
   const loadCatalogs = useCallback(async () => {
     setLoadingCatalogs(true);
     try {
-      const [provRes, amenRes] = await Promise.all([
+      const [provRes, amenRes, rtRes] = await Promise.all([
         catalogsApi.getProvinces(),
         catalogsApi.getAmenities(),
+        catalogsApi.getRoomTypes(),
       ]);
       if (provRes.isSuccess && provRes.data && provRes.data.length > 0) {
         setProvinces(provRes.data);
       }
       if (amenRes.isSuccess && amenRes.data && amenRes.data.length > 0) {
         setAmenities(amenRes.data);
+      }
+      if (rtRes.isSuccess && rtRes.data && rtRes.data.length > 0) {
+        setRoomTypes(rtRes.data.map((rt) => ({ value: rt.code, label: rt.name })));
       }
     } catch (err) {
       console.warn("Could not load catalogs from backend", err);
@@ -245,42 +191,43 @@ export default function LandlordPropertiesPage() {
   }, [loadCatalogs]);
 
   // Load wards for Create Property Form
-  const loadWardsForProvince = useCallback(async (provinceCode: string) => {
+  const loadWardsForProvince = useCallback(async (provinceCode: string, targetWardCode?: string) => {
+    const revision = ++newWardRequest.current;
+    if (targetWardCode !== undefined) {
+      pendingNewWard.current = targetWardCode;
+    }
     if (!provinceCode) {
       setWards([]);
       setNewPropWard("");
+      setLoadingWards(false);
       return;
     }
     setLoadingWards(true);
     try {
       const wardRes = await catalogsApi.getWards(provinceCode);
+      if (revision !== newWardRequest.current) return;
       if (wardRes.isSuccess && wardRes.data && wardRes.data.length > 0) {
         const wardList = wardRes.data;
         setWards(wardList);
+        const targetWard = pendingNewWard.current;
+        pendingNewWard.current = null;
         setNewPropWard((prev) => {
-          const exists = wardList.some((w) => w.code === prev);
-          return exists ? prev : wardList[0].code;
+          const wardToSet = targetWard !== null ? targetWard : prev;
+          const exists = wardList.some((w) => w.code === wardToSet);
+          return exists ? wardToSet : "";
         });
         return;
       }
     } catch (err) {
       console.warn("Could not load wards from backend", err);
     } finally {
-      setLoadingWards(false);
+      if (revision === newWardRequest.current) setLoadingWards(false);
     }
 
-    // Fallback if backend returned empty or network lagged
-    const fallbackList =
-      provinceCode === "01"
-        ? FALLBACK_WARDS_HN
-        : provinceCode === "79"
-        ? FALLBACK_WARDS_HCM
-        : [];
-    setWards(fallbackList);
-    setNewPropWard((prev) => {
-      const exists = fallbackList.some((w) => w.code === prev);
-      return exists ? prev : fallbackList.length > 0 ? fallbackList[0].code : "";
-    });
+    if (revision === newWardRequest.current) {
+      setWards([]);
+      setNewPropWard("");
+    }
   }, []);
 
   useEffect(() => {
@@ -288,40 +235,47 @@ export default function LandlordPropertiesPage() {
   }, [newPropProvince, loadWardsForProvince]);
 
   // Load wards for Edit Property Form
-  const loadEditWardsForProvince = useCallback(async (provinceCode: string) => {
+  const loadEditWardsForProvince = useCallback(async (provinceCode: string, targetWardCode?: string) => {
+    const revision = ++editWardRequest.current;
+    if (targetWardCode !== undefined) {
+      pendingEditWard.current = targetWardCode;
+    }
     if (!provinceCode) {
       setEditPropWards([]);
+      setEditPropWard("");
+      setLoadingEditWards(false);
       return;
     }
     setLoadingEditWards(true);
     try {
       const wardRes = await catalogsApi.getWards(provinceCode);
+      if (revision !== editWardRequest.current) return;
       if (wardRes.isSuccess && wardRes.data && wardRes.data.length > 0) {
         const wardList = wardRes.data;
         setEditPropWards(wardList);
+        const targetWard = pendingEditWard.current;
+        pendingEditWard.current = null;
         setEditPropWard((prev) => {
-          const exists = wardList.some((w) => w.code === prev);
-          return exists ? prev : wardList[0].code;
+          const wardToSet = targetWard !== null ? targetWard : prev;
+          const exists = wardList.some((w) => w.code === wardToSet);
+          return exists ? wardToSet : "";
         });
         return;
       }
     } catch (err) {
       console.warn("Could not load edit wards from backend", err);
     } finally {
-      setLoadingEditWards(false);
+      if (revision === editWardRequest.current) setLoadingEditWards(false);
     }
 
-    const fallbackList =
-      provinceCode === "01"
-        ? FALLBACK_WARDS_HN
-        : provinceCode === "79"
-        ? FALLBACK_WARDS_HCM
-        : [];
-    setEditPropWards(fallbackList);
+    if (revision === editWardRequest.current) {
+      setEditPropWards([]);
+      setEditPropWard("");
+    }
   }, []);
 
   useEffect(() => {
-    if (isEditPropOpen && editPropProvince) {
+    if (isEditPropOpen) {
       loadEditWardsForProvince(editPropProvince);
     }
   }, [editPropProvince, isEditPropOpen, loadEditWardsForProvince]);
@@ -390,24 +344,49 @@ export default function LandlordPropertiesPage() {
     }
   }, [selectedPropertyId, loadRooms]);
 
+  const handleDelete = async () => {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    try {
+      const res = deleteTarget.kind === "property"
+        ? await propertiesApi.deleteProperty(deleteTarget.id)
+        : await propertiesApi.deleteRoom(deleteTarget.propertyId, deleteTarget.id);
+      if (!res.isSuccess) {
+        showToast(res.error?.message || "Không thể xóa. Vui lòng thử lại.", "error");
+        return;
+      }
+      showToast(`Đã xóa ${deleteTarget.name}.`, "success");
+      setDeleteTarget(null);
+      if (deleteTarget.kind === "property") {
+        setRooms([]);
+        setIsShowPropertyMap(false);
+        await loadProperties();
+      } else {
+        await loadRooms(deleteTarget.propertyId);
+      }
+    } catch {
+      showToast("Không thể kết nối máy chủ. Vui lòng thử lại.", "error");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   if (!user || role === "Tenant") {
     return (
-      <div className="max-w-md mx-auto px-4 py-20 text-center space-y-4">
-        <div className="w-16 h-16 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto shadow-xs">
-          <Home className="w-8 h-8" />
-        </div>
-        <h2 className="text-xl font-black text-slate-900">Quản Lý Căn & Phòng Cho Thuê</h2>
-        <p className="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
-          Vui lòng đăng nhập với tài khoản <strong>Chủ nhà (Landlord)</strong> để quản lý danh sách phòng và trạng thái cho thuê.
-        </p>
-        <div className="pt-2">
-          <Link
-            href="/auth/login?redirect=/landlord/properties"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 text-white font-bold text-xs hover:bg-blue-700 shadow-md shadow-blue-500/20 transition-all"
-          >
-            <span>Đăng nhập tài khoản Chủ nhà</span>
-          </Link>
-        </div>
+      <div className="max-w-md mx-auto px-4 py-20">
+        <EmptyState
+          icon={<Home className="w-6 h-6 text-primary-600" aria-hidden="true" />}
+          title="Quản Lý Căn & Phòng Cho Thuê"
+          description="Vui lòng đăng nhập với tài khoản Chủ nhà (Landlord) để quản lý danh sách phòng và trạng thái cho thuê."
+          action={
+            <Link
+              href="/auth/login?redirect=/landlord/properties"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-600 text-white font-bold text-xs hover:bg-primary-700 shadow-card transition-all"
+            >
+              <span>Đăng nhập tài khoản Chủ nhà</span>
+            </Link>
+          }
+        />
       </div>
     );
   }
@@ -419,9 +398,13 @@ export default function LandlordPropertiesPage() {
       showToast("Vui lòng điền đầy đủ tên và địa chỉ tòa nhà!", "error");
       return;
     }
-    const finalWard = newPropWard || (wards.length > 0 ? wards[0].code : "00001");
+    const finalWard = newPropWard;
     if (!finalWard) {
       showToast("Vui lòng chọn Phường / Xã!", "error");
+      return;
+    }
+    if (!newLocationConfirmed || newPropLat == null || newPropLng == null) {
+      showToast("Vui lòng mở bản đồ và xác nhận vị trí của địa chỉ hiện tại.", "error");
       return;
     }
     setSavingProp(true);
@@ -437,14 +420,23 @@ export default function LandlordPropertiesPage() {
       });
 
       if (res.isSuccess && res.data) {
+        const createdProperty = res.data;
         showToast("Tạo mới bất động sản thành công!", "success");
         setIsCreatePropOpen(false);
         setNewPropName("");
         setNewPropAddress("");
         setNewPropLat(null);
         setNewPropLng(null);
+        setNewLocationConfirmed(false);
+        setIsBackendConnected(true);
+        setProperties((prev) => [
+          createdProperty,
+          ...prev.filter((p) => p.id !== createdProperty.id),
+        ]);
+        setSelectedPropertyId(createdProperty.id);
+        setRooms([]);
         await loadProperties();
-        setSelectedPropertyId(res.data.id);
+        setSelectedPropertyId(createdProperty.id);
       } else {
         const detailMsg = res.error?.details
           ?.map((d) => (d.field ? `${d.field}: ${d.message}` : d.message))
@@ -466,6 +458,7 @@ export default function LandlordPropertiesPage() {
 
   // Open Edit Property Modal
   const handleOpenEditProperty = async (prop: PropertyDto) => {
+    setEditLocationConfirmed(prop.latitude != null && prop.longitude != null);
     setEditPropName(prop.name);
     setEditPropType(prop.propertyType || "BOARDING_HOUSE");
     setEditPropProvince(prop.provinceCode || "01");
@@ -484,6 +477,7 @@ export default function LandlordPropertiesPage() {
         setEditPropAddress(res.data.addressDetail);
         setEditPropLat(res.data.latitude ?? null);
         setEditPropLng(res.data.longitude ?? null);
+        setEditLocationConfirmed(res.data.latitude != null && res.data.longitude != null);
       }
     } catch {
       // fallback to local prop
@@ -496,6 +490,10 @@ export default function LandlordPropertiesPage() {
     if (!selectedPropertyId) return;
     if (!editPropName.trim() || !editPropAddress.trim()) {
       showToast("Vui lòng nhập đầy đủ tên và địa chỉ tòa nhà!", "error");
+      return;
+    }
+    if (!editPropWard || !editLocationConfirmed || editPropLat == null || editPropLng == null) {
+      showToast("Vui lòng chọn phường/xã và xác nhận lại vị trí trên bản đồ.", "error");
       return;
     }
     setUpdatingProp(true);
@@ -662,63 +660,51 @@ export default function LandlordPropertiesPage() {
 
   const selectedProperty = properties.find((p) => p.id === selectedPropertyId);
 
-  const availableProvinces = provinces.length > 0 ? provinces : FALLBACK_PROVINCES;
-  const availableWards =
-    wards.length > 0
-      ? wards
-      : newPropProvince === "01"
-      ? FALLBACK_WARDS_HN
-      : newPropProvince === "79"
-      ? FALLBACK_WARDS_HCM
-      : [];
-  const availableEditWards =
-    editPropWards.length > 0
-      ? editPropWards
-      : editPropProvince === "01"
-      ? FALLBACK_WARDS_HN
-      : editPropProvince === "79"
-      ? FALLBACK_WARDS_HCM
-      : [];
+  const availableProvinces = provinces;
+  const availableWards = wards;
+  const availableEditWards = editPropWards;
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full flex-1 space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-stone-200">
         <div>
-          <div className="flex items-center gap-2 text-blue-600 text-xs font-bold uppercase tracking-wider mb-1">
+          <div className="flex items-center gap-2 text-primary-700 text-xs font-bold uppercase tracking-wider mb-1">
             <Building2 className="w-4 h-4" />
-            <span>Quản Lý Bất Động Sản & Phòng Cho Thuê</span>
+            <span>Quản Lý Bất Động Sản &amp; Phòng Cho Thuê</span>
           </div>
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight">
-            Danh Sách Tòa Nhà & Phòng Trọ
+          <h1 className="font-heading text-2xl font-black text-ink-primary tracking-tight">
+            Danh Sách Tòa Nhà &amp; Phòng Trọ
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-ink-muted mt-1">
             Quản lý cấu trúc tòa nhà, phân chia phòng, thiết lập biểu giá và liên kết tin đăng.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={() => setIsCreatePropOpen(true)}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition-colors"
+            leftIcon={<Plus className="w-4 h-4" />}
           >
-            <Plus className="w-4 h-4" />
-            <span>Thêm Tòa Nhà / Dãy Trọ</span>
-          </button>
+            Thêm Tòa Nhà / Dãy Trọ
+          </Button>
 
           {selectedPropertyId && (
-            <button
+            <Button
+              variant="primary"
+              size="sm"
               onClick={() => setIsCreateRoomOpen(true)}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md shadow-blue-500/20 transition-all"
+              leftIcon={<Plus className="w-4 h-4" />}
             >
-              <Plus className="w-4 h-4" />
-              <span>Thêm Phòng Mới</span>
-            </button>
+              Thêm Phòng Mới
+            </Button>
           )}
 
           <Link
             href="/landlord/listings"
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition-colors"
+            className="h-9 px-3 rounded-lg bg-primary-50 hover:bg-primary-100 border border-primary-100 text-primary-700 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
           >
             <Sparkles className="w-4 h-4" />
             <span>Tạo tin đăng phòng</span>
@@ -728,43 +714,39 @@ export default function LandlordPropertiesPage() {
 
       {/* Properties Selector & Summary */}
       {properties.length > 0 && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+        <div className="bg-surface rounded-2xl border border-stone-200 p-4 shadow-card flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
           <div className="flex items-center gap-3 w-full md:w-auto">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-primary-50 text-primary-600 flex items-center justify-center shrink-0">
               <Building2 className="w-5 h-5" />
             </div>
             <div className="flex-1 min-w-0">
-              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                Đang xem bất động sản:
-              </label>
-              <div className="relative inline-flex items-center w-full max-w-sm sm:max-w-md">
-                <select
-                  value={selectedPropertyId || ""}
-                  onChange={(e) => setSelectedPropertyId(Number(e.target.value))}
-                  className="w-full appearance-none bg-slate-50 hover:bg-slate-100/80 active:bg-slate-100 text-slate-900 font-bold text-sm pl-3 pr-9 py-2 rounded-xl border border-slate-200/90 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer select-none transition-all truncate"
-                >
-                  {properties.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.addressDetail})
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="w-4 h-4 text-slate-500 absolute right-3 pointer-events-none" />
-              </div>
+              <Select
+                label="Đang xem bất động sản"
+                containerClassName="max-w-sm sm:max-w-md"
+                value={selectedPropertyId || ""}
+                onChange={(e) => setSelectedPropertyId(Number(e.target.value))}
+                className="truncate"
+              >
+                {properties.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.addressDetail})
+                  </option>
+                ))}
+              </Select>
             </div>
           </div>
 
           {selectedProperty && (
             <div className="space-y-3">
-              <div className="flex items-center gap-3 text-xs text-slate-500 flex-wrap">
+              <div className="flex items-center gap-3 text-xs text-ink-muted flex-wrap">
                 <span className="flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                  <MapPin className="w-3.5 h-3.5 text-ink-muted" />
                   {selectedProperty.addressDetail}
                   {selectedProperty.latitude != null && selectedProperty.longitude != null ? (
                     <button
                       type="button"
                       onClick={() => setIsShowPropertyMap((prev) => !prev)}
-                      className="text-[10px] text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded-md font-semibold ml-1 inline-flex items-center gap-1 transition-colors border border-emerald-200/60"
+                      className="text-xs text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded-md font-semibold ml-1 inline-flex items-center gap-1 transition-colors border border-emerald-200 cursor-pointer"
                       title="Bấm để xem/ẩn bản đồ vị trí"
                     >
                       <Compass className="w-3 h-3 text-emerald-600" />
@@ -774,7 +756,7 @@ export default function LandlordPropertiesPage() {
                     <button
                       type="button"
                       onClick={() => handleOpenEditProperty(selectedProperty)}
-                      className="text-[10px] text-amber-700 bg-amber-50 hover:bg-amber-100 px-2 py-0.5 rounded-md font-semibold ml-1 inline-flex items-center gap-1 transition-colors border border-amber-200/60"
+                      className="text-xs text-amber-800 bg-amber-50 hover:bg-amber-100 px-2 py-0.5 rounded-md font-semibold ml-1 inline-flex items-center gap-1 transition-colors border border-amber-200 cursor-pointer"
                       title="Tòa nhà này chưa có tọa độ GPS, bấm để ghim vị trí"
                     >
                       <Compass className="w-3 h-3 text-amber-600" />
@@ -783,22 +765,32 @@ export default function LandlordPropertiesPage() {
                   )}
                 </span>
                 <span>•</span>
-                <span className="font-bold text-slate-700">
+                <span className="font-bold text-ink-secondary">
                   {rooms.length} phòng trực thuộc
                 </span>
                 <span>•</span>
                 <button
                   type="button"
                   onClick={() => handleOpenEditProperty(selectedProperty)}
-                  className="text-slate-700 hover:text-blue-600 font-bold flex items-center gap-1 transition-colors"
+                  className="text-ink-secondary hover:text-primary-700 font-bold flex items-center gap-1 transition-colors cursor-pointer"
                 >
                   <Edit2 className="w-3.5 h-3.5" />
                   <span>Sửa tòa nhà</span>
                 </button>
                 <span>•</span>
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget({ kind: "property", id: selectedProperty.id, propertyId: selectedProperty.id, name: selectedProperty.name })}
+                  disabled={deleting || loading}
+                  className="text-rose-700 hover:text-rose-800 font-bold flex items-center gap-1 transition-colors disabled:opacity-50 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Xóa tòa nhà</span>
+                </button>
+                <span>•</span>
                 <Link
                   href={`/landlord/utilities?propertyId=${selectedProperty.id}`}
-                  className="text-blue-600 font-bold hover:underline flex items-center gap-1"
+                  className="text-primary-700 font-bold hover:underline flex items-center gap-1"
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5" />
                   <span>Cấu hình biểu phí điện nước</span>
@@ -807,16 +799,16 @@ export default function LandlordPropertiesPage() {
 
               {/* Collapsible Property Map Viewer */}
               {isShowPropertyMap && selectedProperty.latitude != null && selectedProperty.longitude != null && (
-                <div className="p-3 bg-slate-50 border border-slate-200/80 rounded-2xl">
+                <div className="p-3 bg-subtle border border-stone-200 rounded-2xl">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-blue-600" />
+                    <span className="text-xs font-bold text-ink-primary flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-primary-600" />
                       <span>Vị trí ghim tòa nhà {selectedProperty.name}</span>
                     </span>
                     <button
                       type="button"
                       onClick={() => setIsShowPropertyMap(false)}
-                      className="text-[11px] text-slate-500 hover:text-slate-700"
+                      className="text-xs text-ink-muted hover:text-ink-primary cursor-pointer"
                     >
                       Đóng bản đồ
                     </button>
@@ -838,158 +830,275 @@ export default function LandlordPropertiesPage() {
 
       {/* Backend Rooms Table */}
       {isBackendConnected && selectedPropertyId ? (
-        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-x-auto">
-          <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-            <h3 className="font-black text-slate-900 text-sm flex items-center gap-2">
-              <Layers className="w-4 h-4 text-blue-600" />
+        <div className="bg-surface rounded-2xl border border-stone-200 shadow-card overflow-hidden">
+          <div className="p-4 border-b border-stone-100 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-heading font-black text-ink-primary text-sm flex items-center gap-2">
+              <Layers className="w-4 h-4 text-primary-600 shrink-0" />
               <span>Danh Sách Phòng Tại {selectedProperty?.name}</span>
             </h3>
-            <button
-              onClick={() => selectedPropertyId && loadRooms(selectedPropertyId)}
-              className="text-xs font-bold text-slate-500 hover:text-blue-600 flex items-center gap-1"
-            >
-              <RefreshCw className={cn("w-3.5 h-3.5", loading && "animate-spin")} />
-              <span>Làm mới</span>
-            </button>
           </div>
 
-          <table className="w-full text-xs text-left border-collapse min-w-[800px]">
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50/70 text-slate-500 uppercase tracking-wider">
-                <th className="p-4">Số phòng & Tầng</th>
-                <th className="p-4">Loại phòng & Diện tích</th>
-                <th className="p-4">Số người tối đa</th>
-                <th className="p-4">Ngày trống & Tiện ích</th>
-                <th className="p-4">Trạng thái</th>
-                <th className="p-4 text-right">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {rooms.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="p-12 text-center text-slate-400">
-                    Chưa có phòng nào trong bất động sản này. Bấm &quot;Thêm Phòng Mới&quot; để bắt đầu!
-                  </td>
-                </tr>
-              ) : (
-                rooms.map((room) => {
-                  const roomTypeLabel =
-                    ROOM_TYPES.find((t) => t.value === room.roomType)?.label || room.roomType;
-                  const roomAmenityNames = (room.amenityIds || [])
-                    .map((id) => amenities.find((a) => a.id === id)?.name)
-                    .filter(Boolean) as string[];
-                  return (
-                    <tr key={room.id} className="hover:bg-slate-50/60 transition-colors">
-                      <td className="p-4">
-                        <div className="font-bold text-slate-900 text-sm">Phòng {room.roomNumber}</div>
-                        <div className="text-[11px] text-slate-400">Tầng {room.floor} • Mã #{room.id}</div>
-                      </td>
-                      <td className="p-4">
-                        <div className="font-bold text-slate-800">{roomTypeLabel}</div>
-                        <div className="text-[11px] text-slate-500">{room.areaSqm} m²</div>
-                      </td>
-                      <td className="p-4 font-medium text-slate-700">{room.maxOccupants} người</td>
-                      <td className="p-4">
-                        <div className="text-xs font-bold text-slate-700">
-                          Trống từ:{" "}
-                          <span className="text-blue-600">
-                            {room.availableFrom
-                              ? new Date(room.availableFrom).toLocaleDateString("vi-VN")
-                              : "Sẵn sàng"}
-                          </span>
+          {/* Mobile & Tablet Card View (< lg) */}
+          <div className="lg:hidden divide-y divide-stone-100">
+            {rooms.length === 0 ? (
+              <div className="p-6 text-center text-xs text-ink-muted">
+                Chưa có phòng nào trong bất động sản này. Bấm &quot;Thêm Phòng Mới&quot; để bắt đầu!
+              </div>
+            ) : (
+              rooms.map((room) => {
+                const roomTypeLabel =
+                  roomTypes.find((t) => t.value === room.roomType)?.label || room.roomType;
+                const roomAmenityNames = (room.amenityIds || [])
+                  .map((id) => amenities.find((a) => a.id === id)?.name)
+                  .filter(Boolean) as string[];
+                return (
+                  <div key={room.id} className="p-4 space-y-3 text-xs bg-surface">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-bold text-ink-primary text-sm">Phòng {room.roomNumber}</div>
+                        <div className="text-xs text-ink-muted">
+                          Tầng {room.floor} • Mã #{room.id} • {room.maxOccupants} người
                         </div>
-                        {roomAmenityNames.length > 0 ? (
-                          <div className="flex flex-wrap gap-1 mt-1">
-                            {roomAmenityNames.slice(0, 3).map((name) => (
-                              <span
-                                key={name}
-                                className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold"
-                              >
-                                {name}
-                              </span>
-                            ))}
-                            {roomAmenityNames.length > 3 && (
-                              <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-600 text-[10px] font-bold">
-                                +{roomAmenityNames.length - 3}
-                              </span>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-[11px] text-slate-400">
-                            {(room.amenityIds || []).length > 0
-                              ? `${room.amenityIds.length} tiện ích`
-                              : "Chưa chọn tiện ích"}
-                          </span>
+                      </div>
+                      <Select
+                        aria-label={`Trạng thái phòng ${room.roomNumber}`}
+                        value={room.status}
+                        onChange={(e) =>
+                          handleUpdateStatus(
+                            room.id,
+                            e.target.value as "AVAILABLE" | "RENTED" | "SUSPENDED"
+                          )
+                        }
+                        containerClassName="shrink-0"
+                        className={cn(
+                          "h-8 sm:h-8 text-xs sm:text-xs font-bold rounded-lg pr-8",
+                          room.status === "AVAILABLE" &&
+                            "bg-emerald-50 text-emerald-700 border-emerald-300",
+                          room.status === "RENTED" &&
+                            "bg-subtle text-ink-secondary border-stone-300",
+                          room.status === "SUSPENDED" &&
+                            "bg-rose-50 text-rose-700 border-rose-300"
                         )}
-                      </td>
-                      <td className="p-4">
-                        <select
-                          value={room.status}
-                          onChange={(e) =>
-                            handleUpdateStatus(
-                              room.id,
-                              e.target.value as "AVAILABLE" | "RENTED" | "SUSPENDED"
-                            )
-                          }
-                          className={cn(
-                            "px-3 py-1.5 rounded-xl text-xs font-bold border focus:outline-none cursor-pointer",
-                            room.status === "AVAILABLE" &&
-                              "bg-emerald-50 text-emerald-700 border-emerald-300",
-                            room.status === "RENTED" &&
-                              "bg-slate-100 text-slate-700 border-slate-300",
-                            room.status === "SUSPENDED" &&
-                              "bg-rose-50 text-rose-700 border-rose-300"
+                      >
+                        <option value="AVAILABLE">Còn trống</option>
+                        <option value="RENTED">Đã thuê</option>
+                        <option value="SUSPENDED">Tạm ngừng</option>
+                      </Select>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-subtle border border-stone-200">
+                      <div>
+                        <span className="text-xs uppercase font-bold text-ink-muted block">Loại &amp; Diện tích</span>
+                        <span className="font-bold text-ink-primary">{roomTypeLabel} · {room.areaSqm} m²</span>
+                      </div>
+                      <div>
+                        <span className="text-xs uppercase font-bold text-ink-muted block">Trống từ</span>
+                        <span className="font-bold text-primary-700">
+                          {room.availableFrom
+                            ? new Date(room.availableFrom).toLocaleDateString("vi-VN")
+                            : "Sẵn sàng"}
+                        </span>
+                      </div>
+                    </div>
+
+                    {roomAmenityNames.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {roomAmenityNames.slice(0, 4).map((name) => (
+                          <span
+                            key={name}
+                            className="px-1.5 py-0.5 rounded bg-subtle text-ink-secondary text-xs font-semibold"
+                          >
+                            {name}
+                          </span>
+                        ))}
+                        {roomAmenityNames.length > 4 && (
+                          <Badge variant="primary">+{roomAmenityNames.length - 4}</Badge>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => handleOpenEditRoom(room)}
+                        leftIcon={<Edit2 className="w-3.5 h-3.5" />}
+                        className="flex-1"
+                      >
+                        Sửa
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setDeleteTarget({ kind: "room", id: room.id, propertyId: selectedPropertyId, name: `phòng ${room.roomNumber}` })}
+                        disabled={deleting}
+                        leftIcon={<Trash2 className="w-3.5 h-3.5" />}
+                        className="flex-1 text-rose-700 border-rose-200 hover:bg-rose-50"
+                      >
+                        Xóa
+                      </Button>
+                      <Link
+                        href={`/landlord/listings?roomId=${room.id}`}
+                        className="flex-1 h-9 px-3 rounded-lg bg-primary-50 text-primary-700 hover:bg-primary-100 border border-primary-100 font-semibold text-xs inline-flex items-center justify-center gap-1 transition-colors"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>Đăng tin</span>
+                      </Link>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Desktop Table (>= lg) */}
+          <div className="hidden lg:block">
+            <Table className="text-xs min-w-[800px]">
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead>Số phòng &amp; Tầng</TableHead>
+                  <TableHead>Loại phòng &amp; Diện tích</TableHead>
+                  <TableHead>Số người tối đa</TableHead>
+                  <TableHead>Ngày trống &amp; Tiện ích</TableHead>
+                  <TableHead>Trạng thái</TableHead>
+                  <TableHead className="text-right">Thao tác</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rooms.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={6} className="p-12 text-center text-xs text-ink-muted">
+                      Chưa có phòng nào trong bất động sản này. Bấm &quot;Thêm Phòng Mới&quot; để bắt đầu!
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  rooms.map((room) => {
+                    const roomTypeLabel =
+                      roomTypes.find((t) => t.value === room.roomType)?.label || room.roomType;
+                    const roomAmenityNames = (room.amenityIds || [])
+                      .map((id) => amenities.find((a) => a.id === id)?.name)
+                      .filter(Boolean) as string[];
+                    return (
+                      <TableRow key={room.id}>
+                        <TableCell>
+                          <div className="font-bold text-ink-primary text-sm">Phòng {room.roomNumber}</div>
+                          <div className="text-xs text-ink-muted">Tầng {room.floor} • Mã #{room.id}</div>
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          <div className="font-bold text-ink-primary">{roomTypeLabel}</div>
+                          <div className="text-xs text-ink-muted tabular-nums">{room.areaSqm} m²</div>
+                        </TableCell>
+                        <TableCell className="text-xs font-medium text-ink-secondary">{room.maxOccupants} người</TableCell>
+                        <TableCell className="text-xs">
+                          <div className="text-xs font-bold text-ink-secondary">
+                            Trống từ:{" "}
+                            <span className="text-primary-700">
+                              {room.availableFrom
+                                ? new Date(room.availableFrom).toLocaleDateString("vi-VN")
+                                : "Sẵn sàng"}
+                            </span>
+                          </div>
+                          {roomAmenityNames.length > 0 ? (
+                            <div className="flex flex-wrap gap-1 mt-1">
+                              {roomAmenityNames.slice(0, 3).map((name) => (
+                                <span
+                                  key={name}
+                                  className="px-1.5 py-0.5 rounded bg-subtle text-ink-secondary text-xs font-semibold"
+                                >
+                                  {name}
+                                </span>
+                              ))}
+                              {roomAmenityNames.length > 3 && (
+                                <Badge variant="primary">+{roomAmenityNames.length - 3}</Badge>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-xs text-ink-muted">
+                              {(room.amenityIds || []).length > 0
+                                ? `${room.amenityIds.length} tiện ích`
+                                : "Chưa chọn tiện ích"}
+                            </span>
                           )}
-                        >
-                          <option value="AVAILABLE">Còn trống</option>
-                          <option value="RENTED">Đã thuê</option>
-                          <option value="SUSPENDED">Tạm ngừng</option>
-                        </select>
-                      </td>
-                      <td className="p-4 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditRoom(room)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 font-bold text-[11px] transition-colors"
+                        </TableCell>
+                        <TableCell>
+                          <Select
+                            aria-label={`Trạng thái phòng ${room.roomNumber}`}
+                            value={room.status}
+                            onChange={(e) =>
+                              handleUpdateStatus(
+                                room.id,
+                                e.target.value as "AVAILABLE" | "RENTED" | "SUSPENDED"
+                              )
+                            }
+                            className={cn(
+                              "h-8 sm:h-8 text-xs sm:text-xs font-bold rounded-lg pr-8",
+                              room.status === "AVAILABLE" &&
+                                "bg-emerald-50 text-emerald-700 border-emerald-300",
+                              room.status === "RENTED" &&
+                                "bg-subtle text-ink-secondary border-stone-300",
+                              room.status === "SUSPENDED" &&
+                                "bg-rose-50 text-rose-700 border-rose-300"
+                            )}
                           >
-                            <Edit2 className="w-3.5 h-3.5" />
-                            <span>Sửa phòng</span>
-                          </button>
-                          <Link
-                            href={`/landlord/listings?roomId=${room.id}`}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 font-bold text-[11px] transition-colors"
-                          >
-                            <Sparkles className="w-3.5 h-3.5" />
-                            <span>Đăng tin</span>
-                          </Link>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+                            <option value="AVAILABLE">Còn trống</option>
+                            <option value="RENTED">Đã thuê</option>
+                            <option value="SUSPENDED">Tạm ngừng</option>
+                          </Select>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex items-center justify-end gap-2">
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => handleOpenEditRoom(room)}
+                              leftIcon={<Edit2 className="w-3.5 h-3.5" />}
+                            >
+                              Sửa phòng
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setDeleteTarget({ kind: "room", id: room.id, propertyId: selectedPropertyId, name: `phòng ${room.roomNumber}` })}
+                              disabled={deleting}
+                              leftIcon={<Trash2 className="w-3.5 h-3.5" />}
+                              className="text-rose-700 border-rose-200 hover:bg-rose-50"
+                            >
+                              Xóa phòng
+                            </Button>
+                            <Link
+                              href={`/landlord/listings?roomId=${room.id}`}
+                              className="h-9 px-3 rounded-lg bg-primary-50 text-primary-700 hover:bg-primary-100 border border-primary-100 font-semibold text-xs inline-flex items-center gap-1 transition-colors"
+                            >
+                              <Sparkles className="w-3.5 h-3.5" />
+                              <span>Đăng tin</span>
+                            </Link>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+          </div>
         </div>
       ) : (
-        <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-12 text-center max-w-2xl mx-auto space-y-4">
-          <div className="w-16 h-16 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto shadow-xs">
-            <Building2 className="w-8 h-8" />
-          </div>
-          <div>
-            <h3 className="text-lg font-bold text-slate-900">Bạn chưa có tòa nhà / dãy trọ nào</h3>
-            <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto leading-relaxed">
-              Bắt đầu số hóa khu trọ của bạn bằng cách thêm tòa nhà đầu tiên, phân chia từng phòng và thiết lập biểu giá điện nước.
-            </p>
-          </div>
-          <button
-            onClick={() => setIsCreatePropOpen(true)}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-md shadow-blue-500/20"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Thêm Tòa Nhà / Dãy Trọ Mới</span>
-          </button>
+        <div className="max-w-2xl mx-auto">
+          <EmptyState
+            icon={<Building2 className="w-6 h-6 text-primary-600" aria-hidden="true" />}
+            title="Bạn chưa có tòa nhà / dãy trọ nào"
+            description="Bắt đầu số hóa khu trọ của bạn bằng cách thêm tòa nhà đầu tiên, phân chia từng phòng và thiết lập biểu giá điện nước."
+            action={
+              <Button
+                variant="primary"
+                size="md"
+                onClick={() => setIsCreatePropOpen(true)}
+                leftIcon={<Plus className="w-4 h-4" />}
+              >
+                Thêm Tòa Nhà / Dãy Trọ Mới
+              </Button>
+            }
+          />
         </div>
       )}
 
@@ -1001,42 +1110,36 @@ export default function LandlordPropertiesPage() {
           title="Tạo Mới Tòa Nhà / Khu Bất Động Sản"
           maxWidth="md"
         >
-          <form onSubmit={handleCreateProperty} className="space-y-4">
+          <form onSubmit={handleCreateProperty} noValidate className="space-y-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                Tên Tòa Nhà / Dãy Trọ *
-              </label>
-              <input
+              <Input
+                label="Tên Tòa Nhà / Dãy Trọ"
                 type="text"
                 required
                 placeholder="VD: Chung Cư Mini Cầu Giấy 1"
                 value={newPropName}
                 onChange={(e) => setNewPropName(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Mô hình bất động sản
-                </label>
-                <select
+                <Select
+                  label="Mô hình bất động sản"
                   value={newPropType}
                   onChange={(e) => setNewPropType(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
                 >
                   {PROPERTY_TYPES.map((t) => (
                     <option key={t.value} value={t.value}>
                       {t.label}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
 
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-bold text-slate-700 uppercase">
+                  <label htmlFor="new-property-province" className="block text-xs font-bold text-ink-secondary uppercase">
                     Tỉnh / Thành Phố *
                   </label>
                   {provinces.length === 0 && (
@@ -1044,34 +1147,41 @@ export default function LandlordPropertiesPage() {
                       type="button"
                       onClick={() => loadCatalogs()}
                       disabled={loadingCatalogs}
-                      className="text-[10px] text-blue-600 hover:underline inline-flex items-center gap-0.5"
+                      className="text-xs text-primary-600 hover:underline inline-flex items-center gap-0.5"
                     >
                       <RefreshCw className={cn("w-2.5 h-2.5", loadingCatalogs && "animate-spin")} />
                       <span>{loadingCatalogs ? "Đang tải..." : "Tải lại"}</span>
                     </button>
                   )}
                 </div>
-                <select
+                <Select
+                  id="new-property-province"
                   value={newPropProvince}
-                  onChange={(e) => setNewPropProvince(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  onChange={(e) => {
+                    newWardRequest.current += 1;
+                    setNewPropProvince(e.target.value);
+                    setNewPropWard("");
+                    setWards([]);
+                    setNewLocationConfirmed(false);
+                  }}
                 >
+                  <option value="">Chọn tỉnh / thành phố...</option>
                   {availableProvinces.map((p) => (
                     <option key={p.code} value={p.code}>
                       {p.fullName || p.name}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             </div>
 
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="block text-xs font-bold text-slate-700 uppercase">
+                <label className="block text-xs font-bold text-ink-secondary uppercase">
                   Phường / Xã *
                 </label>
                 {loadingWards && (
-                  <span className="text-[10px] text-blue-600 font-medium inline-flex items-center gap-1">
+                  <span className="text-xs text-primary-600 font-medium inline-flex items-center gap-1">
                     <RefreshCw className="w-2.5 h-2.5 animate-spin" />
                     <span>Đang tải...</span>
                   </span>
@@ -1079,7 +1189,7 @@ export default function LandlordPropertiesPage() {
               </div>
               <SearchableSelect
                 value={newPropWard}
-                onChange={(code) => setNewPropWard(code)}
+                onChange={(code) => { setNewPropWard(code); setNewLocationConfirmed(false); }}
                 options={availableWards.map((w) => ({
                   value: w.code,
                   label: w.fullName || w.name,
@@ -1093,12 +1203,12 @@ export default function LandlordPropertiesPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+              <label className="block text-xs font-bold text-ink-secondary uppercase mb-1">
                 Địa chỉ chi tiết (Số nhà, ngõ, tên đường) *
               </label>
               <AddressAutocompleteInput
                 value={newPropAddress}
-                onChange={(val) => setNewPropAddress(val)}
+                onChange={(val) => { setNewPropAddress(val); setNewLocationConfirmed(false); }}
                 onSelectCoords={(lat, lng) => {
                   setNewPropLat(lat);
                   setNewPropLng(lng);
@@ -1115,26 +1225,26 @@ export default function LandlordPropertiesPage() {
             </div>
 
             {/* GPS Location Picker Block */}
-            <div className="p-3 bg-slate-50 border border-slate-200/80 rounded-xl space-y-2">
-              <div className="flex items-center justify-between">
-                <label className="text-[11px] font-bold text-slate-700 uppercase flex items-center gap-1.5">
-                  <MapPin className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Tọa độ vị trí GPS (Khuyến nghị)</span>
+            <div className="p-3 bg-subtle border border-stone-200 rounded-xl space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-bold text-ink-secondary uppercase flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-primary-600" />
+                  <span>Tọa độ vị trí GPS (Bắt buộc xác nhận)</span>
                 </label>
                 <button
                   type="button"
                   onClick={() => setIsPickerOpenForCreate(true)}
-                  className="text-xs text-blue-600 font-bold hover:underline inline-flex items-center gap-1"
+                  className="text-xs text-primary-700 font-bold hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Compass className="w-3.5 h-3.5" />
-                  <span>{newPropLat && newPropLng ? "Chỉnh sửa ghim" : "Ghim trên bản đồ"}</span>
+                  <span>{newPropLat != null && newPropLng != null ? "Kiểm tra / chỉnh ghim" : "Tìm địa chỉ / ghim bản đồ"}</span>
                 </button>
               </div>
 
-              {newPropLat && newPropLng ? (
-                <div className="flex items-center justify-between bg-white px-3 py-2 rounded-lg border border-slate-200 text-xs">
-                  <div className="font-mono text-slate-700">
-                    <span className="text-emerald-600 font-bold mr-1.5">Đã ghim:</span>
+              {newPropLat != null && newPropLng != null ? (
+                <div className="flex items-center justify-between bg-surface px-3 py-2 rounded-lg border border-stone-200 text-xs">
+                  <div className="font-mono text-ink-secondary">
+                    <span className="text-emerald-700 font-bold mr-1.5">Đã ghim:</span>
                     {newPropLat.toFixed(6)}, {newPropLng.toFixed(6)}
                   </div>
                   <button
@@ -1142,34 +1252,39 @@ export default function LandlordPropertiesPage() {
                     onClick={() => {
                       setNewPropLat(null);
                       setNewPropLng(null);
+                      setNewLocationConfirmed(false);
                     }}
-                    className="text-[11px] text-red-500 hover:underline font-medium"
+                    className="text-xs text-rose-700 hover:underline font-medium cursor-pointer"
                   >
                     Xóa tọa độ
                   </button>
                 </div>
               ) : (
-                <p className="text-[11px] text-slate-500 leading-relaxed">
-                  Nếu chưa ghim, hệ thống sẽ tự động định vị theo tên đường & phường/xã. Bạn có thể bấm <strong>&quot;Ghim trên bản đồ&quot;</strong> để chọn chính xác số nhà / ngõ trọ.
+                <p className="text-xs text-ink-muted leading-relaxed">
+                  Mở bản đồ để tìm vị trí từ địa chỉ hoặc ghim thủ công, rồi xác nhận trước khi tạo tòa nhà.
                 </p>
               )}
             </div>
 
-            <div className="flex gap-3 pt-3 border-t border-slate-100">
-              <button
-                type="button"
+            {!newLocationConfirmed && <p className="text-xs text-amber-700">Địa chỉ hiện tại chưa được xác nhận vị trí trên bản đồ.</p>}
+            <div className="flex gap-3 pt-3 border-t border-stone-100">
+              <Button
+                variant="outline"
+                size="md"
                 onClick={() => setIsCreatePropOpen(false)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                className="flex-1"
               >
                 Hủy
-              </button>
-              <button
+              </Button>
+              <Button
                 type="submit"
-                disabled={savingProp}
-                className="flex-1 py-2.5 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-50"
+                variant="primary"
+                size="md"
+                loading={savingProp}
+                className="flex-1"
               >
                 {savingProp ? "Đang lưu..." : "Xác nhận tạo"}
-              </button>
+              </Button>
             </div>
           </form>
         </Modal>
@@ -1183,105 +1298,85 @@ export default function LandlordPropertiesPage() {
           title={`Thêm Phòng Trọ Mới vào ${selectedProperty?.name}`}
           maxWidth="lg"
         >
-          <form onSubmit={handleCreateRoom} className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
+          <form onSubmit={handleCreateRoom} noValidate className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Số hiệu phòng *
-                </label>
-                <input
+                <Input
+                  label="Số hiệu phòng"
                   type="text"
                   required
                   placeholder="VD: P.202"
                   value={newRoomNumber}
                   onChange={(e) => setNewRoomNumber(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Tầng số
-                </label>
-                <input
+                <Input
+                  label="Tầng số"
                   type="number"
                   min={0}
                   value={newRoomFloor}
                   onChange={(e) => setNewRoomFloor(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Loại phòng
-                </label>
-                <select
+                <Select
+                  label="Loại phòng"
                   value={newRoomType}
                   onChange={(e) => setNewRoomType(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
                 >
-                  {ROOM_TYPES.map((t) => (
+                  {roomTypes.map((t) => (
                     <option key={t.value} value={t.value}>
                       {t.label}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Diện tích (m²)
-                </label>
-                <input
+                <Input
+                  label="Diện tích (m²)"
                   type="number"
                   min={5}
                   value={newRoomArea}
                   onChange={(e) => setNewRoomArea(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Số người tối đa
-                </label>
-                <input
+                <Input
+                  label="Số người tối đa"
                   type="number"
                   min={1}
                   value={newRoomMaxOccupants}
                   onChange={(e) => setNewRoomMaxOccupants(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                Ngày bắt đầu trống (Available From) *
-              </label>
-              <input
+              <Input
+                label="Ngày bắt đầu trống (Available From)"
                 type="date"
                 required
                 value={newRoomAvailableFrom}
                 onChange={(e) => setNewRoomAvailableFrom(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
               />
             </div>
 
             {amenities.length > 0 && (
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <label className="block text-xs font-bold text-slate-700 uppercase">
+                  <label className="block text-xs font-bold text-ink-secondary uppercase">
                     Tiện ích trong phòng
                   </label>
-                  <span className="text-[11px] font-bold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-200">
-                    {newRoomAmenities.length} đã chọn
-                  </span>
+                  <Badge variant="primary">{newRoomAmenities.length} đã chọn</Badge>
                 </div>
-                <div className="flex flex-wrap gap-2 max-h-48 overflow-y-auto p-3 rounded-2xl border border-slate-200/90 bg-slate-50/50">
+                <div className="flex flex-wrap gap-2 max-h-48 overflow-y-auto p-3 rounded-2xl border border-stone-200 bg-subtle/50">
                   {amenities.map((amenity) => {
                     const checked = newRoomAmenities.includes(amenity.id);
                     return (
@@ -1290,10 +1385,10 @@ export default function LandlordPropertiesPage() {
                         key={amenity.id}
                         onClick={() => toggleAmenitySelection(amenity.id, false)}
                         className={cn(
-                          "px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 shadow-2xs",
+                          "px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 shadow-card cursor-pointer",
                           checked
-                            ? "bg-blue-600 text-white border-blue-600 shadow-sm shadow-blue-500/20"
-                            : "bg-white text-slate-700 border-slate-200/90 hover:border-slate-300 hover:bg-slate-100/60"
+                            ? "bg-primary-600 text-white border-primary-600 shadow-card"
+                            : "bg-surface text-ink-secondary border-stone-200 hover:border-stone-300 hover:bg-subtle"
                         )}
                       >
                         {checked && <Check className="w-3.5 h-3.5 shrink-0" />}
@@ -1305,21 +1400,24 @@ export default function LandlordPropertiesPage() {
               </div>
             )}
 
-            <div className="flex gap-3 pt-3 border-t border-slate-100">
-              <button
-                type="button"
+            <div className="flex gap-3 pt-3 border-t border-stone-100">
+              <Button
+                variant="outline"
+                size="md"
                 onClick={() => setIsCreateRoomOpen(false)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                className="flex-1"
               >
                 Hủy
-              </button>
-              <button
+              </Button>
+              <Button
                 type="submit"
-                disabled={savingRoom}
-                className="flex-1 py-2.5 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-50"
+                variant="primary"
+                size="md"
+                loading={savingRoom}
+                className="flex-1"
               >
                 {savingRoom ? "Đang lưu..." : "Xác nhận thêm"}
-              </button>
+              </Button>
             </div>
           </form>
         </Modal>
@@ -1333,41 +1431,35 @@ export default function LandlordPropertiesPage() {
           title="Cập Nhật Thông Tin Tòa Nhà / Dãy Trọ"
           maxWidth="md"
         >
-          <form onSubmit={handleUpdateProperty} className="space-y-4">
+          <form onSubmit={handleUpdateProperty} noValidate className="space-y-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                Tên Tòa Nhà / Dãy Trọ *
-              </label>
-              <input
+              <Input
+                label="Tên Tòa Nhà / Dãy Trọ"
                 type="text"
                 required
                 value={editPropName}
                 onChange={(e) => setEditPropName(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Mô hình bất động sản
-                </label>
-                <select
+                <Select
+                  label="Mô hình bất động sản"
                   value={editPropType}
                   onChange={(e) => setEditPropType(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
                 >
                   {PROPERTY_TYPES.map((t) => (
                     <option key={t.value} value={t.value}>
                       {t.label}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
 
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-bold text-slate-700 uppercase">
+                  <label htmlFor="edit-property-province" className="block text-xs font-bold text-ink-secondary uppercase">
                     Tỉnh / Thành Phố *
                   </label>
                   {provinces.length === 0 && (
@@ -1375,34 +1467,41 @@ export default function LandlordPropertiesPage() {
                       type="button"
                       onClick={() => loadCatalogs()}
                       disabled={loadingCatalogs}
-                      className="text-[10px] text-blue-600 hover:underline inline-flex items-center gap-0.5"
+                      className="text-xs text-primary-600 hover:underline inline-flex items-center gap-0.5"
                     >
                       <RefreshCw className={cn("w-2.5 h-2.5", loadingCatalogs && "animate-spin")} />
                       <span>{loadingCatalogs ? "Đang tải..." : "Tải lại"}</span>
                     </button>
                   )}
                 </div>
-                <select
+                <Select
+                  id="edit-property-province"
                   value={editPropProvince}
-                  onChange={(e) => setEditPropProvince(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  onChange={(e) => {
+                    editWardRequest.current += 1;
+                    setEditPropProvince(e.target.value);
+                    setEditPropWard("");
+                    setEditPropWards([]);
+                    setEditLocationConfirmed(false);
+                  }}
                 >
+                  <option value="">Chọn tỉnh / thành phố...</option>
                   {availableProvinces.map((p) => (
                     <option key={p.code} value={p.code}>
                       {p.fullName || p.name}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             </div>
 
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="block text-xs font-bold text-slate-700 uppercase">
+                <label className="block text-xs font-bold text-ink-secondary uppercase">
                   Phường / Xã *
                 </label>
                 {loadingEditWards && (
-                  <span className="text-[10px] text-blue-600 font-medium inline-flex items-center gap-1">
+                  <span className="text-xs text-primary-600 font-medium inline-flex items-center gap-1">
                     <RefreshCw className="w-2.5 h-2.5 animate-spin" />
                     <span>Đang tải...</span>
                   </span>
@@ -1410,7 +1509,7 @@ export default function LandlordPropertiesPage() {
               </div>
               <SearchableSelect
                 value={editPropWard}
-                onChange={(code) => setEditPropWard(code)}
+                onChange={(code) => { setEditPropWard(code); setEditLocationConfirmed(false); }}
                 options={availableEditWards.map((w) => ({
                   value: w.code,
                   label: w.fullName || w.name,
@@ -1424,12 +1523,12 @@ export default function LandlordPropertiesPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+              <label className="block text-xs font-bold text-ink-secondary uppercase mb-1">
                 Địa chỉ chi tiết (Số nhà, ngõ, tên đường) *
               </label>
               <AddressAutocompleteInput
                 value={editPropAddress}
-                onChange={(val) => setEditPropAddress(val)}
+                onChange={(val) => { setEditPropAddress(val); setEditLocationConfirmed(false); }}
                 onSelectCoords={(lat, lng) => {
                   setEditPropLat(lat);
                   setEditPropLng(lng);
@@ -1446,26 +1545,26 @@ export default function LandlordPropertiesPage() {
             </div>
 
             {/* GPS Location Picker Block for Edit */}
-            <div className="p-3 bg-slate-50 border border-slate-200/80 rounded-xl space-y-2">
-              <div className="flex items-center justify-between">
-                <label className="text-[11px] font-bold text-slate-700 uppercase flex items-center gap-1.5">
-                  <MapPin className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Tọa độ vị trí GPS (Khuyến nghị)</span>
+            <div className="p-3 bg-subtle border border-stone-200 rounded-xl space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-bold text-ink-secondary uppercase flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-primary-600" />
+                  <span>Tọa độ vị trí GPS (Bắt buộc xác nhận)</span>
                 </label>
                 <button
                   type="button"
                   onClick={() => setIsPickerOpenForEdit(true)}
-                  className="text-xs text-blue-600 font-bold hover:underline inline-flex items-center gap-1"
+                  className="text-xs text-primary-700 font-bold hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Compass className="w-3.5 h-3.5" />
-                  <span>{editPropLat && editPropLng ? "Chỉnh sửa ghim" : "Ghim trên bản đồ"}</span>
+                  <span>{editPropLat != null && editPropLng != null ? "Kiểm tra / chỉnh ghim" : "Tìm địa chỉ / ghim bản đồ"}</span>
                 </button>
               </div>
 
-              {editPropLat && editPropLng ? (
-                <div className="flex items-center justify-between bg-white px-3 py-2 rounded-lg border border-slate-200 text-xs">
-                  <div className="font-mono text-slate-700">
-                    <span className="text-emerald-600 font-bold mr-1.5">Đã ghim:</span>
+              {editPropLat != null && editPropLng != null ? (
+                <div className="flex items-center justify-between bg-surface px-3 py-2 rounded-lg border border-stone-200 text-xs">
+                  <div className="font-mono text-ink-secondary">
+                    <span className="text-emerald-700 font-bold mr-1.5">Đã ghim:</span>
                     {editPropLat.toFixed(6)}, {editPropLng.toFixed(6)}
                   </div>
                   <button
@@ -1473,35 +1572,40 @@ export default function LandlordPropertiesPage() {
                     onClick={() => {
                       setEditPropLat(null);
                       setEditPropLng(null);
+                      setEditLocationConfirmed(false);
                     }}
-                    className="text-[11px] text-red-500 hover:underline font-medium"
+                    className="text-xs text-rose-700 hover:underline font-medium cursor-pointer"
                   >
                     Xóa tọa độ
                   </button>
                 </div>
               ) : (
-                <p className="text-[11px] text-slate-500 leading-relaxed">
+                <p className="text-xs text-ink-muted leading-relaxed">
                   Tòa nhà hiện chưa có tọa độ ghim tay. Bấm <strong>&quot;Ghim trên bản đồ&quot;</strong> để chọn vị trí chính xác trên bản đồ.
                 </p>
               )}
             </div>
 
-            <div className="flex gap-3 pt-3 border-t border-slate-100">
-              <button
-                type="button"
+            <div className="flex gap-3 pt-3 border-t border-stone-100">
+              <Button
+                variant="outline"
+                size="md"
                 onClick={() => setIsEditPropOpen(false)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                className="flex-1"
               >
                 Hủy
-              </button>
-              <button
+              </Button>
+              <Button
                 type="submit"
-                disabled={updatingProp}
-                className="flex-1 py-2.5 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-50"
+                variant="primary"
+                size="md"
+                loading={updatingProp}
+                className="flex-1"
               >
                 {updatingProp ? "Đang cập nhật..." : "Lưu thay đổi"}
-              </button>
+              </Button>
             </div>
+            {!editLocationConfirmed && <p className="text-xs text-amber-700">Địa chỉ hiện tại chưa được xác nhận vị trí trên bản đồ.</p>}
           </form>
         </Modal>
       )}
@@ -1514,104 +1618,84 @@ export default function LandlordPropertiesPage() {
           title={`Chỉnh Sửa Thông Tin Phòng ${editRoomNumber}`}
           maxWidth="lg"
         >
-          <form onSubmit={handleUpdateRoom} className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
+          <form onSubmit={handleUpdateRoom} noValidate className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Số hiệu phòng *
-                </label>
-                <input
+                <Input
+                  label="Số hiệu phòng"
                   type="text"
                   required
                   value={editRoomNumber}
                   onChange={(e) => setEditRoomNumber(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Tầng số
-                </label>
-                <input
+                <Input
+                  label="Tầng số"
                   type="number"
                   min={0}
                   value={editRoomFloor}
                   onChange={(e) => setEditRoomFloor(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Loại phòng
-                </label>
-                <select
+                <Select
+                  label="Loại phòng"
                   value={editRoomType}
                   onChange={(e) => setEditRoomType(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
                 >
-                  {ROOM_TYPES.map((t) => (
+                  {roomTypes.map((t) => (
                     <option key={t.value} value={t.value}>
                       {t.label}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Diện tích (m²)
-                </label>
-                <input
+                <Input
+                  label="Diện tích (m²)"
                   type="number"
                   min={5}
                   value={editRoomArea}
                   onChange={(e) => setEditRoomArea(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Số người tối đa
-                </label>
-                <input
+                <Input
+                  label="Số người tối đa"
                   type="number"
                   min={1}
                   value={editRoomMaxOccupants}
                   onChange={(e) => setEditRoomMaxOccupants(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                Ngày bắt đầu trống (Available From) *
-              </label>
-              <input
+              <Input
+                label="Ngày bắt đầu trống (Available From)"
                 type="date"
                 required
                 value={editRoomAvailableFrom}
                 onChange={(e) => setEditRoomAvailableFrom(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
               />
             </div>
 
             {amenities.length > 0 && (
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <label className="block text-xs font-bold text-slate-700 uppercase">
+                  <label className="block text-xs font-bold text-ink-secondary uppercase">
                     Tiện ích trong phòng
                   </label>
-                  <span className="text-[11px] font-bold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-200">
-                    {editRoomAmenities.length} đã chọn
-                  </span>
+                  <Badge variant="primary">{editRoomAmenities.length} đã chọn</Badge>
                 </div>
-                <div className="flex flex-wrap gap-2 max-h-48 overflow-y-auto p-3 rounded-2xl border border-slate-200/90 bg-slate-50/50">
+                <div className="flex flex-wrap gap-2 max-h-48 overflow-y-auto p-3 rounded-2xl border border-stone-200 bg-subtle/50">
                   {amenities.map((amenity) => {
                     const checked = editRoomAmenities.includes(amenity.id);
                     return (
@@ -1620,10 +1704,10 @@ export default function LandlordPropertiesPage() {
                         key={amenity.id}
                         onClick={() => toggleAmenitySelection(amenity.id, true)}
                         className={cn(
-                          "px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 shadow-2xs",
+                          "px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 shadow-card cursor-pointer",
                           checked
-                            ? "bg-blue-600 text-white border-blue-600 shadow-sm shadow-blue-500/20"
-                            : "bg-white text-slate-700 border-slate-200/90 hover:border-slate-300 hover:bg-slate-100/60"
+                            ? "bg-primary-600 text-white border-primary-600 shadow-card"
+                            : "bg-surface text-ink-secondary border-stone-200 hover:border-stone-300 hover:bg-subtle"
                         )}
                       >
                         {checked && <Check className="w-3.5 h-3.5 shrink-0" />}
@@ -1635,21 +1719,24 @@ export default function LandlordPropertiesPage() {
               </div>
             )}
 
-            <div className="flex gap-3 pt-3 border-t border-slate-100">
-              <button
-                type="button"
+            <div className="flex gap-3 pt-3 border-t border-stone-100">
+              <Button
+                variant="outline"
+                size="md"
                 onClick={() => setIsEditRoomOpen(false)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                className="flex-1"
               >
                 Hủy
-              </button>
-              <button
+              </Button>
+              <Button
                 type="submit"
-                disabled={updatingRoom}
-                className="flex-1 py-2.5 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-50"
+                variant="primary"
+                size="md"
+                loading={updatingRoom}
+                className="flex-1"
               >
                 {updatingRoom ? "Đang cập nhật..." : "Lưu thay đổi phòng"}
-              </button>
+              </Button>
             </div>
           </form>
         </Modal>
@@ -1662,6 +1749,7 @@ export default function LandlordPropertiesPage() {
           onClose={() => setIsPickerOpenForCreate(false)}
           initialLatitude={newPropLat}
           initialLongitude={newPropLng}
+          addressQuery={{ addressDetail: newPropAddress, provinceCode: newPropProvince, wardCode: newPropWard }}
           addressContext={[
             newPropAddress,
             availableWards.find((w) => w.code === newPropWard)?.name,
@@ -1670,12 +1758,52 @@ export default function LandlordPropertiesPage() {
           ]
             .filter(Boolean)
             .join(", ")}
-          onConfirm={({ latitude, longitude }) => {
+          onConfirm={({ latitude, longitude, address }) => {
             setNewPropLat(latitude);
             setNewPropLng(longitude);
+            setNewLocationConfirmed(true);
+            if (address) {
+              const detail = address.addressDetail?.trim();
+              if (detail) {
+                setNewPropAddress(detail);
+              }
+              if (address.provinceCode) {
+                pendingNewWard.current = address.wardCode ?? null;
+                setNewPropProvince(address.provinceCode);
+                loadWardsForProvince(address.provinceCode, address.wardCode ?? undefined);
+              } else if (address.wardCode) {
+                setNewPropWard(address.wardCode);
+              }
+            }
             showToast(`Đã ghim tọa độ GPS: ${latitude}, ${longitude}`, "success");
           }}
         />
+      )}
+
+      {deleteTarget && (
+        <Modal
+          isOpen={true}
+          onClose={() => { if (!deleting) setDeleteTarget(null); }}
+          title={deleteTarget.kind === "property" ? "Xóa tòa nhà" : "Xóa phòng"}
+          maxWidth="sm"
+        >
+          <p className="text-sm text-ink-primary break-words">
+            Bạn muốn xóa <strong>{deleteTarget.name}</strong> khỏi danh sách quản lý?
+          </p>
+          <p className="text-xs text-ink-muted mt-2">
+            {deleteTarget.kind === "room"
+              ? "Tin đăng liên quan cũng sẽ bị xóa và lịch xem đang chờ hoặc đã xác nhận sẽ bị hủy. Lịch sử xem phòng và hội thoại vẫn được giữ lại."
+              : "Bạn cần xóa các phòng trước khi xóa tòa nhà."}
+          </p>
+          <div className="flex gap-3 mt-5">
+            <Button variant="outline" size="md" disabled={deleting} onClick={() => setDeleteTarget(null)} className="flex-1">
+              Hủy
+            </Button>
+            <Button variant="danger" size="md" loading={deleting} onClick={handleDelete} className="flex-1">
+              {deleting ? "Đang xóa..." : "Xác nhận xóa"}
+            </Button>
+          </div>
+        </Modal>
       )}
 
       {/* Map Location Picker Modal for Edit Property */}
@@ -1685,6 +1813,7 @@ export default function LandlordPropertiesPage() {
           onClose={() => setIsPickerOpenForEdit(false)}
           initialLatitude={editPropLat}
           initialLongitude={editPropLng}
+          addressQuery={{ addressDetail: editPropAddress, provinceCode: editPropProvince, wardCode: editPropWard }}
           addressContext={[
             editPropAddress,
             availableEditWards.find((w) => w.code === editPropWard)?.name,
@@ -1693,13 +1822,31 @@ export default function LandlordPropertiesPage() {
           ]
             .filter(Boolean)
             .join(", ")}
-          onConfirm={({ latitude, longitude }) => {
+          onConfirm={({ latitude, longitude, address }) => {
             setEditPropLat(latitude);
             setEditPropLng(longitude);
+            setEditLocationConfirmed(true);
+            if (address) {
+              const detail = address.addressDetail?.trim();
+              if (detail) {
+                setEditPropAddress(detail);
+              }
+              if (address.provinceCode) {
+                pendingEditWard.current = address.wardCode ?? null;
+                setEditPropProvince(address.provinceCode);
+                loadEditWardsForProvince(address.provinceCode, address.wardCode ?? undefined);
+              } else if (address.wardCode) {
+                setEditPropWard(address.wardCode);
+              }
+            }
             showToast(`Đã cập nhật tọa độ GPS: ${latitude}, ${longitude}`, "success");
           }}
         />
       )}
     </div>
   );
+}
+
+export default function LandlordPropertiesPage() {
+  return <RoleGuard role="Landlord"><LandlordPropertiesPageContent /></RoleGuard>;
 }

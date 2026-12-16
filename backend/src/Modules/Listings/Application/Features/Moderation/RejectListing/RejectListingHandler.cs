@@ -1,10 +1,13 @@
 using HomeMatch.Modules.Listings.Application.Interfaces;
 using HomeMatch.Modules.Listings.Application.DTOs;
 using HomeMatch.Shared.Common;
+using HomeMatch.Shared.Contracts.Notifications;
 
 namespace HomeMatch.Modules.Listings.Application.Features.Moderation.RejectListing;
 
-public sealed class RejectListingHandler(IListingRepository listings)
+public sealed class RejectListingHandler(
+    IListingRepository listings,
+    INotificationPublisher? notifications = null)
 {
     public async Task<Result<ListingDto>> HandleAsync(RejectListingCommand command, CancellationToken cancellationToken = default)
     {
@@ -20,6 +23,14 @@ public sealed class RejectListingHandler(IListingRepository listings)
         listing.UpdatedAt = listing.ReviewedAt.Value;
         var saved = await listings.SaveChangesAsync(cancellationToken);
         if (saved.IsFailure) return Result.Failure<ListingDto>(saved.Error);
+        await ModerationNotificationHelper.TryNotifyLandlordAsync(
+            notifications,
+            listing.LandlordId,
+            listing.Id,
+            "Tin đăng bị từ chối",
+            $"Tin đăng \"{listing.Title}\" chưa đạt yêu cầu kiểm duyệt. Lý do: {listing.RejectionReason}",
+            "LISTING_REJECTED",
+            cancellationToken);
         return Result.Success(ListingMapping.ToResult(listing, await listings.GetCoordinatesAsync(listing.Id, cancellationToken)));
     }
 }

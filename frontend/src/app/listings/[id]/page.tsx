@@ -24,6 +24,7 @@ import { useAuth } from "@/features/auth/AuthContext";
 import { useFavorites } from "@/features/favorites/FavoritesContext";
 import { useToast } from "@/components/Toast";
 import { Badge } from "@/components/Badge";
+import { HomeMatchMascot } from "@/components/HomeMatchMascot";
 import { ErrorState, Skeleton } from "@/components/FeedbackStates";
 import { ListingMedia } from "@/features/listings/ListingMedia";
 import {
@@ -36,7 +37,6 @@ import {
 } from "@/features/listings/ListingDetailModals";
 import {
   AlertTriangle,
-  Sparkles,
   Info,
   Loader2,
   ArrowLeft,
@@ -957,8 +957,11 @@ export default function ListingDetailPage() {
             {!isLandlord && !isAdmin && (
             <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-indigo-50/90 via-blue-50/70 to-white border border-indigo-200/80 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />
+                <div className="flex items-center gap-2.5">
+                  <HomeMatchMascot
+                    mood={analyzingPrice ? "thinking" : showPriceAssistant && priceBenchmark ? "happy" : "idle"}
+                    size={42}
+                  />
                   <h3 className="text-xs sm:text-sm font-bold text-indigo-950">
                     Định khoảng giá thuê cùng trợ lý HomeMatch
                   </h3>
@@ -1069,7 +1072,8 @@ export default function ListingDetailPage() {
 
               {showPriceAssistant && analyzingPrice && (
                 <div className="p-4 rounded-xl bg-white/90 border border-indigo-100 space-y-3 animate-in fade-in duration-200">
-                  <div className="flex items-center gap-2.5 text-xs font-bold text-indigo-700">
+                  <div className="flex items-center gap-3 text-xs font-bold text-indigo-700">
+                    <HomeMatchMascot mood="thinking" size={34} />
                     <Loader2 className="w-4 h-4 animate-spin text-indigo-600 shrink-0" />
                     <span>
                       {analysisStep === 0 && "Đang thu thập & xử lý dữ liệu phòng..."}
